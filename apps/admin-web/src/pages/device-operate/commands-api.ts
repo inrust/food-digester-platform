@@ -9,7 +9,6 @@ import { translate } from '../../i18n/i18n.js';
  */
 import type { ApiClient } from '../../api/http-client.js';
 import type {
-  ActivityExportView,
   ActivityItemView,
   ActivityKind,
   ActivityLevel,
@@ -111,24 +110,4 @@ export async function fetchDeviceActivities(
     };
   }>(`/admin/devices/${encodeURIComponent(deviceId)}/activities${buildQuery({ ...filter }, cursor)}`);
   return { rows: response.data, nextCursor: response.meta.nextCursor };
-}
-export async function createActivityExport(
-  api: ApiClient,
-  deviceId: string,
-  filter: ActivityListFilter = {},
-): Promise<ActivityExportView> {
-  const body: Record<string, string> = {};
-  for (const [key, value] of Object.entries(filter)) {
-    if (value !== undefined && value !== null && value !== '') body[key] = value;
-  }
-  const response = await api.request<{
-    data: ActivityExportView;
-  }>(`/admin/devices/${encodeURIComponent(deviceId)}/activities/export`, { method: 'POST', body });
-  return response.data;
-}
-export async function fetchActivityExport(api: ApiClient, exportId: string): Promise<ActivityExportView> {
-  const response = await api.request<{
-    data: ActivityExportView;
-  }>(`/admin/activity-exports/${encodeURIComponent(exportId)}`);
-  return response.data;
 }

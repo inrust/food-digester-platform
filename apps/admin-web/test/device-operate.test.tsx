@@ -87,7 +87,6 @@ function renderPage(overrides: Partial<DeviceOperatePageProps> = {}) {
     refreshed: 0,
     selectedCommand: [] as string[],
     activityFilterApplied: [] as unknown[],
-    activityExported: [] as unknown[],
     mediaRefreshed: 0,
     deviceSelected: [] as (string | null)[],
   };
@@ -129,11 +128,6 @@ function renderPage(overrides: Partial<DeviceOperatePageProps> = {}) {
     activityFilter: {},
     onApplyActivityFilter: (f) => calls.activityFilterApplied.push(f),
     onLoadMoreActivities: () => {},
-    activityExport: null,
-    onExportActivities: async (f) => {
-      calls.activityExported.push(f);
-    },
-    onCheckActivityExport: () => {},
     latestMedia: { mediaId: 'media-1', mediaType: 'IMAGE', captureTime: '2026-09-06T03:50:00Z' },
     onRefreshMedia: () => {
       calls.mediaRefreshed += 1;
@@ -424,7 +418,7 @@ test('媒体面板：仅最新 Media + 手动刷新；无播放/停止按钮（D
   assert.equal(calls.mediaRefreshed, 1);
 });
 
-test('活动日志：级别/类型筛选应用；导出快照与当前筛选一致；表格渲染', async () => {
+test('活动日志保留筛选与表格，操作页移除别名和导出入口', async () => {
   const user = userEvent.setup();
   const { calls } = renderPage();
   const table = screen.getByRole('table', { name: '操作日志' });
@@ -436,8 +430,8 @@ test('活动日志：级别/类型筛选应用；导出快照与当前筛选一�
   await user.click(screen.getByTestId('activity-filter-search'));
   assert.deepEqual(calls.activityFilterApplied, [{ level: 'CRITICAL', kind: 'ALARM' }]);
 
-  await user.click(screen.getByTestId('activity-export-csv'));
-  assert.deepEqual(calls.activityExported, [{}], '导出快照 = 当前已应用筛选');
+  assert.equal(screen.queryByTestId('activity-export-csv'), null);
+  assert.equal(screen.queryByTestId('goto-alias'), null);
 });
 
 // ---------- API 装配 ----------

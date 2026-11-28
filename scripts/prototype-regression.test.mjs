@@ -54,8 +54,8 @@ function fixture() {
 test('receipt covers all 128 decisions in two viewports', () => {
   const f = fixture();
   const c = summarize(f.report, f.rows, () => 'fixture-hash');
-  assert.equal(c.positiveAssertions, 242);
-  assert.equal(c.absenceAssertions, 14);
+  assert.equal(c.positiveAssertions, 240);
+  assert.equal(c.absenceAssertions, 16);
 });
 for (const [label, change] of [
   ['missing page', (f) => f.report.suites[0].specs.pop()],

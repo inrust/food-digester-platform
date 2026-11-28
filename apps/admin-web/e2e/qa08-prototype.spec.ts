@@ -171,7 +171,9 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
       await expect(page).toHaveURL(/\/configurations$/);
       break;
     case 'device-operate.alias':
-      await page.getByTestId('goto-alias').click();
+      await expect(page.getByTestId('goto-alias')).toHaveCount(0);
+      await page.goto('/devices/groups');
+      await page.getByTestId(`manage-${f.deviceId}`).click();
       await page.getByTestId('alias-edit').click();
       await page.getByTestId('alias-input').fill(`${f.prefix}-EDITED`);
       await page.getByTestId('alias-save').click();
@@ -179,8 +181,9 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
       expect(q.calls.find((c) => c.path.endsWith('/metadata'))?.body).toEqual({ alias: `${f.prefix}-EDITED` });
       f.device.alias = f.alias;
       await switchRole(page, 'CustomerAdmin');
-      await go();
-      await expect(page.getByTestId('goto-alias')).toHaveCount(0);
+      await page.goto(`/devices/manage?deviceId=${encodeURIComponent(f.deviceId)}`);
+      await expect(page.getByTestId('device-manage-page')).toBeVisible();
+      await expect(page.getByTestId('alias-edit')).toBeDisabled();
       await switchRole(page, 'PlatformSuperAdmin');
       q.guards.entryPermissions = true;
       break;
@@ -192,8 +195,7 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
       await expect
         .poll(() => q.calls.some((c) => c.path.endsWith('/activities') && c.query.level === 'INFO'))
         .toBe(true);
-      await page.getByTestId('activity-export-csv').click();
-      await expect(page.getByTestId('activity-export-download')).toHaveAttribute('href', '/fixture.csv');
+      await expect(page.getByTestId('activity-export-csv')).toHaveCount(0);
       break;
     case 'device-group.filters':
       await page.getByTestId('device-keyword').fill(f.alias);
@@ -349,6 +351,7 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
     case 'contract-modify.columns':
       await columns(page, 'contract-list', ['合约编号', '客户', '设备数量', '服务期限', '状态（合约）']);
       await expect(page.getByTestId('contract-list')).toContainText(f.contractNumber);
+      await expect(page.getByTestId('contract-open-customers')).toHaveCount(0);
       await expect(page.getByTestId('contract-list')).toContainText(f.customer);
       await expect(page.getByTestId(`contract-device-count-${f.contractId}`)).toHaveText('1');
       await expect(page.getByTestId(`contract-status-${f.contractId}`)).toContainText('生效');
@@ -360,6 +363,7 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
     case 'contract-modify.detail':
       await page.getByTestId(`contract-open-${f.contractId}`).click();
       await expect(page.getByTestId('contract-devices-table')).toContainText(f.deviceId);
+      await expect(page.getByTestId('contract-open-licenses')).toHaveCount(0);
       await page.getByTestId('contract-edit-open').click();
       await expect(page.getByTestId('contract-edit-name')).toHaveValue(f.contractName);
       await close(page);

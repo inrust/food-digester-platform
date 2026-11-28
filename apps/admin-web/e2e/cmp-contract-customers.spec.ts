@@ -183,8 +183,8 @@ test('C/T09 R12 R16 duplicate recovery opens the saved draft and makes the custo
   await expect(page.getByTestId('menu-item-/customers')).toHaveCount(0);
   const crumb = page.getByRole('navigation', { name: '面包屑' });
   await crumb.getByRole('link', { name: '合约查询及修改' }).click();
-  await page.getByTestId('contract-open-customers').click();
-  await expect(page).toHaveURL(/\/contracts\/customers$/);
+  await expect(page).toHaveURL(/\/contracts$/);
+  await expect(page.getByTestId('contract-open-customers')).toHaveCount(0);
 
   const viewer = await qa05.newPage();
   await seedSession(viewer, 'CustomerViewer');

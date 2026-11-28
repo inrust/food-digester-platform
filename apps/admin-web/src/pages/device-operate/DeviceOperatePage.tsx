@@ -16,10 +16,8 @@ import { translate } from '../../i18n/i18n.js';
  */
 import { useEffect, useRef, useState } from 'react';
 import type { Role } from '@fdp/auth/browser';
-import { hasPermission } from '@fdp/auth/browser';
 import { CursorTable } from '../../components/CursorTable.js';
 import { ErrorNotice } from '../../components/ErrorNotice.js';
-import { ExportPanel } from '../../components/ExportPanel.js';
 import { Modal } from '../../components/Modal.js';
 import { DeviceScopePicker } from '../../components/DeviceScopePicker.js';
 import type { DevicePickerOptions, DevicePickerState } from '../../components/DeviceScopePicker.js';
@@ -48,7 +46,6 @@ import {
   validateTimeoutSec,
 } from './command-state.js';
 import type {
-  ActivityExportView,
   ActivityItemView,
   ActivityKind,
   ActivityLevel,
@@ -111,9 +108,6 @@ export interface DeviceOperatePageProps {
   readonly activityFilter: ActivityListFilter;
   readonly onApplyActivityFilter: (filter: ActivityListFilter) => void;
   readonly onLoadMoreActivities: (cursor: string) => void;
-  readonly activityExport: ActivityExportView | null;
-  readonly onExportActivities: (filter: ActivityListFilter) => Promise<unknown>;
-  readonly onCheckActivityExport: (exportId: string) => void;
   /** 最新授权 Media（DEC-009：非实时画面；无数据稳定 null）。 */
   readonly latestMedia: {
     readonly mediaId: string;
@@ -148,9 +142,6 @@ export function DeviceOperatePage({
   activityFilter,
   onApplyActivityFilter,
   onLoadMoreActivities,
-  activityExport,
-  onExportActivities,
-  onCheckActivityExport,
   latestMedia,
   onRefreshMedia,
   onNavigate,
@@ -390,16 +381,6 @@ export function DeviceOperatePage({
       </section>
 
       {!draftChanged ? liveImagePreview : null}
-      {commandDevice && hasPermission(role, 'device:write') ? (
-        <Button
-          type="button"
-          data-testid="goto-alias"
-          onClick={() => onNavigate(`/devices/manage?deviceId=${encodeURIComponent(commandDevice.id)}`)}
-        >
-          {translate('qa08.manageAlias')}
-        </Button>
-      ) : null}
-
       {notice !== null ? (
         <p className="action-notice" role="status" data-testid="action-notice">
           {notice}
@@ -806,27 +787,7 @@ export function DeviceOperatePage({
           onRefresh={onRefresh}
           emptyText={translate('page.44060e77b11c')}
         />
-        <div data-testid="activity-export">
-          {selectedDeviceId !== null && canExportRole(role) ? (
-            <ExportPanel
-              testidPrefix="activity"
-              canExport
-              busy={busy}
-              job={activityExport}
-              onExport={() => {
-                setBusy(true);
-                void onExportActivities(activityFilter)
-                  .catch((err) => setActionError(err))
-                  .finally(() => setBusy(false));
-              }}
-              onCheckStatus={onCheckActivityExport}
-            />
-          ) : null}
-        </div>
       </section>
     </div>
   );
-}
-function canExportRole(role: Role): boolean {
-  return hasPermission(role, 'export:create');
 }

@@ -37,11 +37,7 @@ export const GROUPS = {
   ],
   'device-operate.configuration': ['device-operate.button.updateThreshold'],
   'device-operate.alias': ['device-operate.button.saveAlias'],
-  'device-operate.activities': [
-    'device-operate.table.activityLog',
-    'device-operate.button.logFilter',
-    'device-operate.button.logExport',
-  ],
+  'device-operate.activities': ['device-operate.table.activityLog', 'device-operate.button.logFilter'],
   'device-group.filters': ['device-group.button.search', 'device-group.button.reset'],
   'device-group.columns': [
     'device-group.column.seq',
@@ -151,6 +147,7 @@ export const GROUPS = {
 // Defer/Reject means asserting the original feature is absent, not asserting it is implemented.
 export const ABSENCE = {
   'device-operate.button.updateStrategy': '更新策略',
+  'device-operate.button.logExport': '导出\\s*CSV',
   'device-group.column.enabledFlag': '是否启用',
   'device-group.column.enabledStatus': '启用状态',
   'device-group.req.column.creator': '录入人',

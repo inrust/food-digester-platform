@@ -33,7 +33,7 @@ export function semanticSummary(matrix, executions) {
         };
       }),
   );
-  if (elements.length !== 121 || new Set(elements.map((e) => e.id)).size !== 121) throw Error('INVALID_121_INVENTORY');
+  if (elements.length !== 120 || new Set(elements.map((e) => e.id)).size !== 120) throw Error('INVALID_120_INVENTORY');
   const absence = Object.keys(ABSENCE).map((id) => {
     const rows = VIEWPORTS.map((width) => executions.find((r) => r.group === 'absence:' + id && r.width === width));
     return {
@@ -452,8 +452,9 @@ export async function runNonActiveBrowser(ctx, output) {
           await page.getByTestId(id).click();
           await expect(page).toHaveURL(new RegExp(suffix));
         };
-        const exportCsv = async (testid, kind, expectedMarker) => {
-          const endpoint = kind === 'activity' ? `/devices/${own}/activities/export` : '/esg/exports';
+        const exportCsv = async (testid, expectedMarker) => {
+          const kind = 'esg';
+          const endpoint = '/esg/exports';
           const pending = page.waitForResponse(
             (res) => res.request().method() === 'POST' && new URL(res.url()).pathname === base + endpoint,
           );
@@ -485,12 +486,7 @@ export async function runNonActiveBrowser(ctx, output) {
             if (await refresh.count()) await refresh.click();
           }
           const finished = (
-            await api(
-              'semantic-export-readback-' + job.exportId,
-              'GET',
-              (kind === 'activity' ? '/activity-exports/' : '/esg/exports/') + job.exportId,
-              200,
-            )
+            await api('semantic-export-readback-' + job.exportId, 'GET', '/esg/exports/' + job.exportId, 200)
           ).data;
           if (finished.status !== 'COMPLETED' || finished.rowCount !== 1) throw Error('EXPORT_ROWS_OR_STATUS_MISMATCH');
           const downloadPromise = page.waitForEvent('download');
@@ -625,7 +621,8 @@ export async function runNonActiveBrowser(ctx, output) {
                   await navigate('goto-config-threshold', '/configurations$');
                   break;
                 case 'device-operate.alias':
-                  await page.getByTestId('goto-alias').click();
+                  await expect(page.getByTestId('goto-alias')).toHaveCount(0);
+                  await page.goto(new URL('/devices/manage?deviceId=' + encodeURIComponent(own), page.url()).href);
                   await page.getByTestId('alias-edit').click();
                   await page.getByTestId('alias-input').fill(ctx.prefix + '-alias');
                   await page.getByTestId('alias-save').click();
@@ -661,8 +658,8 @@ export async function runNonActiveBrowser(ctx, output) {
                   await page.getByTestId('activity-filter-search').click();
                   await page.waitForLoadState('networkidle');
                   await expect(page.getByTestId('activity-table')).toContainText('QA09_SYNTHETIC_ACTIVITY');
-                  row.export = await exportCsv('activity', 'activity', ctx.prefix);
-                  row.proof = 'OWN_INFO_EVENT_FILTER_AND_COMPLETED_CSV_DOWNLOAD';
+                  await expect(page.getByTestId('activity-export-csv')).toHaveCount(0);
+                  row.proof = 'OWN_INFO_EVENT_FILTER';
                   break;
                 case 'device-group.filters':
                   await page.getByTestId('device-keyword').fill(ctx.prefix);
@@ -893,7 +890,7 @@ export async function runNonActiveBrowser(ctx, output) {
                   break;
                 case 'esg-overview.export':
                 case 'esg-device.export':
-                  row.export = await exportCsv(group.startsWith('esg-device') ? 'esg-device' : 'esg', 'esg', own);
+                  row.export = await exportCsv(group.startsWith('esg-device') ? 'esg-device' : 'esg', own);
                   row.proof = 'OWN_SCOPE_COMPLETED_EXPORT_AND_DOWNLOADED_CSV';
                   break;
                 case 'settings.platform':

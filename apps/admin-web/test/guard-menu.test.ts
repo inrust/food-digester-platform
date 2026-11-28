@@ -24,7 +24,7 @@ function sessionOf(role: Role): SessionSnapshot {
   return { username: 'user@example.com', roles: [role], customerId };
 }
 
-// 五种角色看到正确路由（验收基准）：CT-06 矩阵 9 条 + 扩展路由（B/T08 /business-settings；C/T10 站点由设备上下文入口承接；FE-15 /audit-logs 仅 SuperAdmin/Auditor）
+// 五种角色看到正确路由（验收基准）：CT-06 矩阵 9 条 + 扩展路由（C/T10 站点由设备上下文入口承接；FE-15 /audit-logs 仅 SuperAdmin/Auditor）
 const EXPECTED_MENUS: Record<Role, string[]> = {
   PlatformSuperAdmin: [
     '/dashboard',
@@ -36,7 +36,6 @@ const EXPECTED_MENUS: Record<Role, string[]> = {
     '/esg/devices',
     '/contracts',
     '/settings',
-    '/business-settings',
     '/audit-logs',
   ],
   PlatformOperator: [
@@ -57,7 +56,6 @@ const EXPECTED_MENUS: Record<Role, string[]> = {
     '/esg/devices',
     '/contracts',
     '/settings',
-    '/business-settings',
     '/audit-logs',
   ],
   CustomerAdmin: [
@@ -106,17 +104,17 @@ test('T09 客户资料从合约上下文访问，旧路径保留共享读取权�
     }
   }
 });
-test('T08 平台用户与业务设置入口按共享 RBAC 独立守卫，旧标签定位固定路由', () => {
-  for (const [path, permission] of [
-    ['/settings', 'user:read'],
-    ['/business-settings', 'settings:read'],
-  ] as const) {
-    assert.equal(resolveRoute(path, null).kind, 'redirect-login');
-    for (const role of ROLES) {
-      assert.equal(resolveRoute(path, sessionOf(role)).kind, hasPermission(role, permission) ? 'allow' : 'forbidden');
-    }
+test('平台用户按 user:read 守卫，原业务设置标签定位平台用户页', () => {
+  assert.equal(resolveRoute('/settings', null).kind, 'redirect-login');
+  for (const role of ROLES) {
+    assert.equal(
+      resolveRoute('/settings', sessionOf(role)).kind,
+      hasPermission(role, 'user:read') ? 'allow' : 'forbidden',
+    );
+    assert.isFalse(menuPaths([role]).includes('/business-settings'));
   }
-  assert.equal(legacySettingsTarget('/settings', '', '#business-settings'), '/business-settings');
+  assert.equal(legacySettingsTarget('/settings', '', '#business-settings'), '/settings');
+  assert.equal(legacySettingsTarget('/settings', '?tab=business-settings', ''), '/settings');
   assert.equal(legacySettingsTarget('/settings', '?tab=platform-users', ''), '/settings');
   assert.equal(
     legacySettingsTarget('/settings', '?tab=device-users&deviceId=d&deviceUserId=u&next=https://example.test', ''),
@@ -178,7 +176,7 @@ test('根路径作为后台入口：未登录转登录并以 dashboard 为返回
 test('角色不符 → forbidden（403 无权界面），会话保留', () => {
   const verdict = resolveRoute('/contracts', sessionOf('CustomerViewer'));
   assert.equal(verdict.kind, 'forbidden');
-  const verdict2 = resolveRoute('/business-settings', sessionOf('CustomerAdmin'));
+  const verdict2 = resolveRoute('/settings', sessionOf('CustomerAdmin'));
   assert.equal(verdict2.kind, 'forbidden');
 });
 

@@ -379,5 +379,4 @@ export const DEVICE_OPERATE_COVERAGE: Readonly<Record<string, string>> = {
   'device-operate.button.saveAlias': 'alias-edit',
   'device-operate.table.activityLog': 'activity-table',
   'device-operate.button.logFilter': 'activity-filter-search',
-  'device-operate.button.logExport': 'activity-export',
 };

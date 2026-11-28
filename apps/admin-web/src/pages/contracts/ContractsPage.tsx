@@ -34,7 +34,6 @@ export interface ContractsPageProps {
   /** 缺省表示尚无计数，null 表示读取失败。 */
   readonly deviceCounts?: Readonly<Record<string, number | null>>;
   readonly onOpenNew: () => void;
-  readonly onOpenCustomers?: () => void;
   readonly onOpenDetail: (contractId: string) => void;
   readonly onRefresh: () => void;
 }
@@ -49,7 +48,6 @@ export function ContractsPage({
   customerOptions,
   deviceCounts,
   onOpenNew,
-  onOpenCustomers,
   onOpenDetail,
   onRefresh,
 }: ContractsPageProps) {
@@ -76,11 +74,6 @@ export function ContractsPage({
           >
             {translate('page.44c75e312909')}
           </Button>
-          {onOpenCustomers ? (
-            <Button type="button" data-testid="contract-open-customers" onClick={onOpenCustomers}>
-              {translate('contract.manageCustomers')}
-            </Button>
-          ) : null}
         </div>
       </div>
 

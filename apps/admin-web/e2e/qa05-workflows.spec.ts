@@ -26,7 +26,6 @@ const routes: [string, Role[]][] = [
   ['/contracts/detail', platform],
   ['/consumables', ['PlatformSuperAdmin', 'PlatformOperator', 'CustomerAdmin', 'CustomerViewer']],
   ['/settings', ['PlatformSuperAdmin', 'Auditor']],
-  ['/business-settings', ['PlatformSuperAdmin', 'Auditor']],
   ['/ota/packages', platform],
   ['/ota/campaigns', platform],
 ];

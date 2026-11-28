@@ -1,17 +1,15 @@
 import { translate } from '../../i18n/i18n.js';
 /**
- * FE-16 用户/角色与业务设置纯逻辑：封闭角色集、邀请校验、设置 key 目录、CT-06 锚点。
+ * FE-16 用户与角色纯逻辑：封闭角色集、邀请校验、CT-06 锚点。
  *
  * - 平台用户管理按 R18 展示双角色候选，从 AUTH-01 共享权限读取只读矩阵。
  * - 存量平台角色只读保留，客户账号仍使用所属类型的角色集。
- * - 业务设置封闭 key 集四项；command.confirmation 的确认方式由 DEC-023 固定——UI 只读展示；
  * - 高风险权限变更（角色/停用/重置）必须明确确认。
  */
 import { PLATFORM_ROLES, hasPermission, isPlatformDeliveryRole } from '@fdp/auth/browser';
 import type { Role } from '@fdp/auth/browser';
-import { validateBusinessSettingValue } from '@fdp/contracts/settings/business-settings-v1.js';
 import { roleDisplayName as sessionRoleDisplayName } from '../../menu/menu.js';
-import type { SettingKey, SettingRuntimeStatus, UserStatus } from './types.js';
+import type { UserStatus } from './types.js';
 // ---------- 用户（BE-RBAC-01） ----------
 export function roleDisplayName(role: Role): string {
   return role === 'PlatformOperator' ? translate('settings.roles.operator') : sessionRoleDisplayName(role);
@@ -59,49 +57,6 @@ export function validateRoleAssign(roles: readonly Role[]): string | null {
   if (platformCount > 0 && platformCount < roles.length) return translate('ui.589ed5e42df0');
   return null;
 }
-// ---------- 业务设置（BE-SET-01） ----------
-export const SETTING_KEYS: readonly SettingKey[] = [
-  'alarm.thresholds',
-  'command.confirmation',
-  'dictionary.displayNames',
-  'notification.business',
-];
-export const SETTING_KEY_LABELS: Readonly<Record<SettingKey, string>> = {
-  get 'alarm.thresholds'() {
-    return translate('ui.3d5cd1b64484');
-  },
-  get 'command.confirmation'() {
-    return translate('ui.9e3f876d35e6');
-  },
-  get 'dictionary.displayNames'() {
-    return translate('ui.0149c574da9a');
-  },
-  get 'notification.business'() {
-    return translate('ui.8406bd86ff55');
-  },
-};
-export const RUNTIME_STATUS_LABELS: Readonly<Record<SettingRuntimeStatus, string>> = {
-  get ACTIVE() {
-    return translate('ui.4b3acb8ea3dd');
-  },
-  get STORED_ONLY() {
-    return translate('ui.f370566d31ef');
-  },
-};
-/** DEC-023：命令确认方式固定——该 key 在 UI 只读展示，不提供编辑入口。 */
-export const SETTING_READONLY_KEYS: readonly SettingKey[] = ['command.confirmation'];
-/** 设置值 JSON 文本校验：前后端共享版本化 Schema，并返回精确字段路径。 */
-export function validateSettingJson(key: SettingKey, raw: string): string | null {
-  if (raw.trim() === '') return translate('ui.1b1cc8a947c1');
-  try {
-    const issues = validateBusinessSettingValue(key, JSON.parse(raw));
-    if (issues.length === 0) return null;
-    const first = issues[0]!;
-    return `${first.path}: ${first.message}`;
-  } catch {
-    return translate('ui.3383f0e0c815');
-  }
-}
 // ---------- 门控 ----------
 export function canManageUsers(role: Role): boolean {
   return hasPermission(role, 'user:write');
@@ -111,9 +66,6 @@ export function canReadUsers(role: Role): boolean {
 }
 export function canReadSettings(role: Role): boolean {
   return hasPermission(role, 'settings:read');
-}
-export function canWriteSettings(role: Role): boolean {
-  return hasPermission(role, 'settings:write');
 }
 // ---------- CT-06 锚点（settings 页 FE-16 自有元素；Reject/Defer 不入表） ----------
 export const SETTINGS_COVERAGE: Readonly<Record<string, string>> = {

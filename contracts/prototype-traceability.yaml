@@ -19,7 +19,7 @@
     { "menuId": "menu.esg-overview", "label": "ESG概览", "pageState": "esg-overview", "routeId": "/esg/overview", "feTask": "FE-11", "roles": ["PlatformSuperAdmin", "PlatformOperator", "Auditor", "CustomerAdmin", "CustomerViewer"], "disposition": "Adopt", "source": { "taskId": "FE-11" } },
     { "menuId": "menu.esg-device", "label": "设备ESG信息", "pageState": "esg-device", "routeId": "/esg/devices", "feTask": "FE-11", "roles": ["PlatformSuperAdmin", "PlatformOperator", "Auditor", "CustomerAdmin", "CustomerViewer"], "disposition": "Adopt", "source": { "taskId": "FE-11" } },
     { "menuId": "menu.contract-modify", "label": "合约查询及修改", "pageState": "contract-modify", "routeId": "/contracts", "feTask": "FE-17", "roles": ["PlatformSuperAdmin", "PlatformOperator", "Auditor"], "disposition": "Adopt", "source": { "taskId": "FE-17" } },
-    { "menuId": "menu.settings", "label": "用户管理", "runtimeLabel": "平台用户管理", "pageState": "settings", "routeId": "/settings", "feTask": "FE-16", "roles": ["PlatformSuperAdmin", "Auditor"], "disposition": "Adapt", "basis": "CMP B/T08 R18：平台用户管理独立于业务设置", "source": { "taskId": "FE-16" } }
+    { "menuId": "menu.settings", "label": "用户管理", "runtimeLabel": "平台用户管理", "pageState": "settings", "routeId": "/settings", "feTask": "FE-16", "roles": ["PlatformSuperAdmin", "Auditor"], "disposition": "Adapt", "basis": "平台用户管理按 user:read 守卫", "source": { "taskId": "FE-16" } }
   ],
   "pages": [
     {
@@ -82,12 +82,12 @@
         { "id": "device-operate.button.factoryReset", "kind": "button", "name": "恢复出厂设置", "disposition": "Adapt", "basis": "CT-04：FACTORY_RESET（高风险，需确认凭证）", "source": { "taskId": "BE-CMD-01", "api": "createDeviceCommand", "commandCode": "FACTORY_RESET" } },
         { "id": "device-operate.button.updateStrategy", "kind": "button", "name": "更新策略（旋转间隔 M/时长 N）", "disposition": "Reject", "basis": "DEC-018@1.0.0：旋转间隔/时长属于候选扩展，不进入 Configuration V1，也不生成设备命令" },
         { "id": "device-operate.button.updateThreshold", "kind": "button", "name": "更新阈值（温度阈值）", "disposition": "Adapt", "basis": "FE-12：温度阈值改走 Configuration 版本发布", "source": { "taskId": "BE-CFG-01", "api": "publishConfigurationVersion" } },
-        { "id": "device-operate.button.saveAlias", "kind": "button", "name": "保存别名", "disposition": "Adapt", "basis": "BE-DEV-06：alias 白名单 + If-Match + 审计", "source": { "taskId": "BE-DEV-06", "api": "patchDeviceMetadata", "field": "alias" } },
+        { "id": "device-operate.button.saveAlias", "kind": "button", "name": "保存别名", "disposition": "Adapt", "basis": "BE-DEV-06：从设备管理详情维护别名，操作设备页移除快捷入口；alias 白名单 + If-Match + 审计", "source": { "taskId": "BE-DEV-06", "api": "patchDeviceMetadata", "field": "alias" } },
         { "id": "device-operate.button.camPlay", "kind": "button", "name": "摄像头播放", "disposition": "Adapt", "basis": "DEC-009@2.1.0：图片预览开始与退出，由 IMG-14 后交付", "source": { "taskId": "IMG-14" } },
         { "id": "device-operate.button.camStop", "kind": "button", "name": "摄像头停止", "disposition": "Adapt", "basis": "DEC-009@2.1.0：图片预览开始与退出，由 IMG-14 后交付", "source": { "taskId": "IMG-14" } },
         { "id": "device-operate.table.activityLog", "kind": "table-column", "name": "操作日志（时间/级别/内容）", "disposition": "Adapt", "basis": "BE-DEV-05：设备活动日志按级别和时间筛选", "source": { "taskId": "BE-DEV-05", "api": "listDeviceActivities", "field": "data" } },
         { "id": "device-operate.button.logFilter", "kind": "button", "name": "日志筛选", "disposition": "Adopt", "source": { "taskId": "BE-DEV-05", "api": "listDeviceActivities" } },
-        { "id": "device-operate.button.logExport", "kind": "button", "name": "日志导出", "disposition": "Adapt", "basis": "BE-DEV-05：异步 CSV 导出，复用 Customer scope 与审计", "source": { "taskId": "BE-DEV-05", "api": "exportDeviceActivities" } }
+        { "id": "device-operate.button.logExport", "kind": "button", "name": "日志导出", "disposition": "Reject", "basis": "Part2：操作设备页移除 CSV 导出入口；保留 BE-DEV-05 后端接口" }
       ]
     },
     {
@@ -255,7 +255,7 @@
       "feTasks": ["FE-16", "FE-09"],
       "beTasks": ["BE-RBAC-01", "BE-DUSR-01", "BE-DUSR-02"],
       "disposition": "Adapt",
-      "basis": "任务清单 §13.2：固定 RBAC；Cognito 邀请/重置。CMP B/T07：设备用户由单设备详情承接。CMP B/T08 R18：平台用户管理与 /business-settings 分开，分别按 user:read 与 settings:read 控制访问。CMP F/T13 R18：平台邀请、分配候选与只读权限视图收口为平台管理员及运维人员；用途范围及存量身份沿用共享权限",
+      "basis": "任务清单 §13.2：固定 RBAC；Cognito 邀请/重置。CMP B/T07：设备用户由单设备详情承接。Part2：移除业务设置页面，保留后端设置 API 与运行时消费。CMP F/T13 R18：平台邀请、分配候选与只读权限视图收口为平台管理员及运维人员；用途范围及存量身份沿用共享权限",
       "elements": [
         { "id": "settings.button.addPlatformUser", "kind": "button", "name": "新建平台用户", "disposition": "Adapt", "basis": "BE-RBAC-01 / CMP F/T13 R18：Cognito 平台邀请使用双角色候选，API 不接收管理员指定的永久密码", "source": { "taskId": "BE-RBAC-01", "api": "invitePlatformUser" } },
         { "id": "settings.button.resetPlatformUserPassword", "kind": "button", "name": "平台用户-重置密码", "disposition": "Adapt", "basis": "任务清单 §2.5：受控重置流程，不读取/回显/持久化密码", "source": { "taskId": "BE-RBAC-01", "api": "triggerPasswordReset" } },

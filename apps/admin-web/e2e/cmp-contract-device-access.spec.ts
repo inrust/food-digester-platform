@@ -140,6 +140,10 @@ test('B/T07 R10 R17 创建并分配可重试，解除当前设备不等于停用
 
 test('B/T07 R15 旧授权直达定位合约或存量设备，并拒绝迟到详情覆盖', async ({ page }) => {
   await seedSession(page, 'PlatformOperator');
+  await routeP0Apis(page);
+  await page.route('**/api/v1/admin/onboarding/requests**', (route) =>
+    json(route, { data: [], meta: { nextCursor: null } }),
+  );
   const contractId = 't07-contract';
   const bound = { deviceId, customerId, label: 'T07 当前关联', associationId: 'a-t07', canCreate: true };
   const fallback = { deviceId: peerId, customerId, label: 'T07 存量设备', associationId: null, canCreate: true };
@@ -203,7 +207,12 @@ test('B/T07 R15 旧授权直达定位合约或存量设备，并拒绝迟到详�
   });
 
   await page.goto('/licenses');
-  await expect(page.getByTestId('license-choose-contract')).toBeVisible();
+  await page.getByTestId('license-choose-device').click();
+  await expect(page).toHaveURL(/\/devices\/groups$/);
+  await page.getByTestId(`manage-${deviceId}`).click();
+  await page.getByTestId('manage-licenses').click();
+  await expect(page).toHaveURL(/contractId=t07-contract&deviceId=dev-p0$/);
+  await expect(page.getByTestId('license-detail-lic-t07')).toBeVisible();
   await page.goto('/licenses?licenseId=lic-t07-legacy');
   await expect(page).toHaveURL(/deviceId=dev-t07-peer&licenseId=lic-t07-legacy$/);
   await expect(page.getByTestId('license-id')).toHaveText(legacy.licenseId);

@@ -91,26 +91,6 @@ export const EN: Readonly<Record<string, string>> = {
   'rbac.module.replay': 'Replay',
   'media.sort.ascending': 'Sort by capture time, ascending',
   'media.sort.descending': 'Sort by capture time, descending',
-  'settings.runtime': 'Runtime status',
-  'settings.consumer': 'Runtime consumer',
-  'settings.consumer.FE-18': 'Consumable status page (FE-18)',
-  'settings.consumer.BE-CMD-01': 'High-risk command service (BE-CMD-01)',
-  'settings.consumer.none': 'No runtime consumer yet',
-  'settings.editability': 'Edit access',
-  'settings.editable': 'Editable with a version check',
-  'settings.readOnlyForRole': 'Read-only for this role',
-  'settings.purpose.alarm.thresholds': 'Maintains alarm threshold configuration.',
-  'settings.purpose.command.confirmation':
-    'Sets the recent authentication window and allowed clock skew for high-risk commands.',
-  'settings.purpose.dictionary.displayNames':
-    'Stores display-name mappings for commands, topic types, and notification types. The console uses built-in labels.',
-  'settings.purpose.notification.business':
-    'Stores business notification event types and selected channels. Delivery is pending integration.',
-  'settings.effect.FE-18':
-    'The consumable status page uses warning and major from CONSUMABLE_REMAINING_PERCENT when it can read a valid setting. Otherwise it uses default bands. Other thresholds and critical have no runtime consumer yet.',
-  'settings.effect.BE-CMD-01':
-    'The service checks authentication time against ttlSec and maxFutureSec for high-risk commands. Confirmation text must match the command name. The protocol defines the confirmation method and the high-risk command catalog.',
-  'settings.effect.stored': 'Saving validates the value and records its version and audit event.',
   'evidence.title': 'Archived image',
   'evidence.open': 'View archived image',
   'evidence.close': 'Close image',
@@ -257,7 +237,6 @@ export const EN: Readonly<Record<string, string>> = {
   'contract.openExisting': 'Open existing contract',
   'contract.checkSaved': 'Check if the contract was saved',
   'contract.noSavedContract': 'No contract was found with this number. You can keep your changes and retry.',
-  'contract.manageCustomers': 'Maintain customer records',
   'contract.deviceCountUnavailable': 'Temporarily unavailable',
   'contract.dateBasis': 'Dates use Shanghai time. Both the start and end dates are included.',
   'contract.currentEndDate': 'The current end date is {date}.',
@@ -385,9 +364,7 @@ export const EN: Readonly<Record<string, string>> = {
   'menu.device-operate': 'Operate Devices',
   'menu.device-group': 'Device Groups',
   'cmpT07.contractScope': 'Contract license scope {id}',
-  'cmpT07.chooseLicenseContext':
-    'Open Contract Details to manage licenses for its devices. For a device without an applicable contract, open Device Details.',
-  'cmpT07.chooseContract': 'Go to Contracts',
+  'cmpT07.chooseLicenseContext': 'Choose a device, then open Manage licenses from its device details.',
   'cmpT07.openLicenses': 'Manage licenses',
   'cmpT07.openDeviceUsers': 'Manage device users',
   'cmpT07.chooseDeviceUsers': 'Choose a device, then open Device Users from its management details.',
@@ -421,7 +398,6 @@ export const EN: Readonly<Record<string, string>> = {
   'menu.esg-device': 'Device ESG',
   'menu.contract-modify': 'Contracts',
   'menu.settings': 'Platform User Management',
-  'menu.business-settings': 'Business Settings',
   'menu.customers': 'Customers',
   'menu.sites': 'Sites',
   'menu.licenses': 'Licenses',

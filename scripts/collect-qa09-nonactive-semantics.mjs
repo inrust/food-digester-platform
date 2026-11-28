@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { legalWriteInventory } from './qa09-legal-write-inventory.mjs';
 import { semanticSummary, validateOwnCsv } from './qa09-nonactive-browser.mjs';
+import { VIEWPORTS } from './qa08-bindings.mjs';
 import { validateBusinessVersion, validateBusinessDatabaseReceipts } from './check-qa09-business-target.mjs';
 const hash = (b) => createHash('sha256').update(b).digest('hex');
 export function entityRows(receipt, parent) {
@@ -109,14 +110,15 @@ export function collectNonActive(root) {
     browser.dataFixture?.fixtureMode !== 'SYNTHETIC_RDS_READ_MODELS_NO_DEVICE_INGESTION_OR_AUTH_CLAIM' ||
     browser.dataScope.length !== 6 ||
     browser.dataScope.some((x) => x.result !== 'PASS') ||
-    browser.exports.length !== 6 ||
-    browser.exports.some((x) => x.result !== 'PASS' || x.dataRows !== 1 || !x.ownRowsVerified)
+    browser.exports.length !== 2 * VIEWPORTS.length ||
+    VIEWPORTS.some((width) => browser.exports.filter((x) => x.width === width).length !== 2) ||
+    browser.exports.some((x) => x.kind !== 'esg' || x.result !== 'PASS' || x.dataRows !== 1 || !x.ownRowsVerified)
   )
     throw Error('SYNTHETIC_DATA_AND_EXPORT_PROOF_REQUIRED');
   for (const e of browser.exports) {
     const bytes = readFileSync(e.csvReceipt);
     if (hash(bytes) !== e.sha256) throw Error('DOWNLOADED_CSV_HASH_MISMATCH');
-    validateOwnCsv(bytes, e.kind === 'activity' ? data.prefix : data.devices[0]);
+    validateOwnCsv(bytes, data.devices[0]);
     refs.push({ path: e.csvReceipt, sha256: hash(bytes) });
   }
   const rows = [...browser.executions];

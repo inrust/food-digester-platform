@@ -43,7 +43,8 @@ import {
 import { MEDIA_COVERAGE, MEDIA_STATUS_OPTIONS, MEDIA_TYPE_OPTIONS } from '../src/pages/media/media-state.js';
 import { AUDIT_RESULT_OPTIONS, SENSITIVE_KEY_PATTERN } from '../src/pages/audit/audit-state.js';
 import { SENSITIVE_KEY_PATTERN as OBSERVABILITY_SENSITIVE_KEY_PATTERN } from '../../../packages/observability/src/redaction.js';
-import { SETTINGS_COVERAGE, SETTING_KEYS, USER_STATUS_OPTIONS } from '../src/pages/settings/settings-state.js';
+import { BUSINESS_SETTING_KEYS } from '@fdp/contracts/settings/business-settings-v1.js';
+import { SETTINGS_COVERAGE, USER_STATUS_OPTIONS } from '../src/pages/settings/settings-state.js';
 import {
   CONTRACT_ACTION_MATRIX,
   CONTRACT_COVERAGE,
@@ -76,8 +77,8 @@ test('CT-06：9 个菜单项的 routeId/label/pageState/roles 与路由注册表
   assert.equal(matrix.menus.length, 9);
 
   const menuRoutes = APP_ROUTES.filter((route) => route.menuGroup !== null);
-  // 扩展路由（CT-06 矩阵外，按 APP_ROUTES 出现顺序）：B/T08 /business-settings；C/T10 隐藏 /sites 侧栏入口；FE-15 /audit-logs
-  const EXTENSION_ROUTES = ['/business-settings', '/audit-logs'];
+  // 扩展路由（CT-06 矩阵外）：FE-15 /audit-logs。
+  const EXTENSION_ROUTES = ['/audit-logs'];
   const matrixRoutes = menuRoutes.filter((r) => !EXTENSION_ROUTES.includes(r.path));
   assert.equal(matrixRoutes.length, matrix.menus.length);
   // 扩展路由必须在此显式登记，防止路由表无约束膨胀
@@ -523,7 +524,7 @@ test('FE-16：RoleCode/SettingKey/用户状态枚举与契约一致；settings �
   const settingsApi = readJson('contracts/rest/admin-settings-api.json') as {
     components: { schemas: { SettingKey: { enum: string[] } } };
   };
-  assert.deepEqual([...SETTING_KEYS], settingsApi.components.schemas.SettingKey.enum);
+  assert.deepEqual([...BUSINESS_SETTING_KEYS], settingsApi.components.schemas.SettingKey.enum);
 
   // CT-06 settings 页 FE-16 自有元素（BE-RBAC-01 平台用户三元素 + FE-16 筛选重置）⇄ 锚点精确一致
   const matrix = readJson('contracts/prototype-traceability.yaml') as {

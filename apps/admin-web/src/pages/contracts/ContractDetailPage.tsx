@@ -52,7 +52,6 @@ export interface ContractDetailPageProps {
   readonly licenses?: Readonly<Record<string, DeviceLicenseSummaryView | null>>;
   readonly licenseError?: unknown;
   readonly onOpenLicense: (licenseId: string, deviceId?: string) => void;
-  readonly onOpenLicenses?: () => void;
   readonly onListAvailable: () => Promise<readonly AvailableDeviceView[]>;
   readonly onEdit: (input: ContractUpdateInput, version: number) => Promise<ContractView>;
   readonly onActivate: (reason: string, version: number) => Promise<ContractView>;
@@ -85,7 +84,6 @@ export function ContractDetailPage({
   licenses,
   licenseError,
   onOpenLicense,
-  onOpenLicenses,
   onListAvailable,
   onEdit,
   onActivate,
@@ -352,11 +350,6 @@ export function ContractDetailPage({
         <div className="page-header">
           <h4>{translate('page.b113e4704c10')}</h4>
           <span className="action-row">
-            {onOpenLicenses ? (
-              <Button type="button" data-testid="contract-open-licenses" onClick={onOpenLicenses}>
-                {translate('cmpT07.openLicenses')}
-              </Button>
-            ) : null}
             <Button
               type="button"
               data-testid="contract-bind-open"

@@ -44,11 +44,10 @@ import type { ConsumableRequestFilter, ConsumableStatusFilter } from '../pages/c
 import { ConsumablesPage } from '../pages/consumables/ConsumablesPage.js';
 import type { ConsumableRequestView, ConsumableStatusView } from '../pages/consumables/types.js';
 import { fetchCustomers } from '../pages/customers/customers-api.js';
-import { getSetting, listSettings, updateSetting } from '../pages/settings/settings-api.js';
-import { canReadSettings, canReadUsers, canWriteSettings } from '../pages/settings/settings-state.js';
-import { BusinessSettingsPage } from '../pages/settings/BusinessSettingsPage.js';
+import { getSetting } from '../pages/settings/settings-api.js';
+import { canReadSettings, canReadUsers } from '../pages/settings/settings-state.js';
 import { SettingsPage } from '../pages/settings/SettingsPage.js';
-import type { SettingView, UserView } from '../pages/settings/types.js';
+import type { UserView } from '../pages/settings/types.js';
 import {
   assignUserRoles,
   disableUser,
@@ -153,43 +152,6 @@ export function SettingsController({
     />
   );
 }
-export function BusinessSettingsController({
-  api,
-  session,
-}: {
-  readonly api: ApiClient;
-  readonly session: SessionSnapshot;
-}) {
-  const writeSettings = session.roles.some(canWriteSettings);
-  const [settings, setSettings] = useState<{
-    rows: readonly SettingView[] | null;
-    error?: unknown;
-  }>({ rows: null });
-  const generation = useRef(0);
-  const loadSettings = useCallback(async () => {
-    const request = ++generation.current;
-    try {
-      const rows = await listSettings(api);
-      if (generation.current === request) setSettings({ rows });
-    } catch (error) {
-      if (generation.current === request) setSettings({ rows: [], error });
-    }
-  }, [api]);
-  useEffect(() => {
-    void loadSettings();
-    return () => {
-      generation.current += 1;
-    };
-  }, [loadSettings]);
-  return (
-    <BusinessSettingsPage
-      writeSettings={writeSettings}
-      settings={settings}
-      onUpdateSetting={(key, value, version) => updateSetting(api, key, value, version)}
-      onRefresh={loadSettings}
-    />
-  );
-}
 export function ContractsController({
   api,
   session,
@@ -261,9 +223,6 @@ export function ContractsController({
       customerOptions={customers}
       deviceCounts={deviceCounts}
       onOpenNew={() => onNavigate('/contracts/new')}
-      {...(session.roles.some((role) => hasPermission(role, 'customer:read'))
-        ? { onOpenCustomers: () => onNavigate('/contracts/customers') }
-        : {})}
       onOpenDetail={(contractId) => onNavigate(`/contracts/detail?contractId=${encodeURIComponent(contractId)}`)}
       onRefresh={() => void load()}
     />
@@ -444,9 +403,6 @@ export function ContractDetailController({
           }),
         )
       }
-      {...(canReadLicenses
-        ? { onOpenLicenses: () => onNavigate(licenseWorkbenchPath({ contractId: requireId() })) }
-        : {})}
       onListAvailable={() => listAvailableDevices(api, requireId())}
       onEdit={(input, version) => updateContract(api, requireId(), input, version)}
       onActivate={(reason, version) => activateContract(api, requireId(), reason, version)}

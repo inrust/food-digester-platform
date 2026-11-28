@@ -11,9 +11,7 @@ import type { FilterOption } from '../components/ScopeFilter.js';
 import { EMPTY_SCOPE_FILTER } from '../components/filter-state.js';
 import { fetchCustomers } from '../pages/customers/customers-api.js';
 import {
-  createActivityExport,
   createDeviceCommand,
-  fetchActivityExport,
   fetchCommand,
   fetchCommands,
   fetchDeviceActivities,
@@ -21,7 +19,7 @@ import {
 import type { ActivityListFilter, CommandListFilter } from '../pages/device-operate/commands-api.js';
 import { DeviceOperatePage } from '../pages/device-operate/DeviceOperatePage.js';
 import type { CommandDetailState, ListState } from '../pages/device-operate/DeviceOperatePage.js';
-import type { ActivityExportView, ActivityItemView, CommandListItemView } from '../pages/device-operate/types.js';
+import type { ActivityItemView, CommandListItemView } from '../pages/device-operate/types.js';
 import { fetchDevice, fetchDeviceConsole, fetchDevices } from '../pages/devices/devices-api.js';
 import type { DeviceView, LatestMediaView } from '../pages/devices/types.js';
 import {
@@ -354,10 +352,6 @@ export function DeviceOperateController({
     null,
   );
   const detailGeneration = useRef(0);
-  const [activityExport, setActivityExport] = useState<{
-    selection: typeof selection;
-    job: ActivityExportView;
-  } | null>(null);
   const refresh = () => setRevision((old) => old + 1);
   const refreshTarget = () => setTargetRevision((old) => old + 1);
 
@@ -505,18 +499,6 @@ export function DeviceOperateController({
           (error: unknown) => updateResult((old) => ({ ...old, activities: { ...old.activities, error } })),
         );
       }}
-      activityExport={activityExport?.selection === selection ? activityExport.job : null}
-      onExportActivities={async (filter) => {
-        if (!selectedId) throw new Error(translate('ui.7b372e6a09a3'));
-        const job = await createActivityExport(api, selectedId, filter);
-        if (currentRequests.current.request.selection === selection) setActivityExport({ selection, job });
-        return job;
-      }}
-      onCheckActivityExport={(id) =>
-        void fetchActivityExport(api, id).then((job) => {
-          if (currentRequests.current.request.selection === selection) setActivityExport({ selection, job });
-        })
-      }
       latestMedia={currentTarget?.media ?? null}
       onRefreshMedia={refreshTarget}
       onNavigate={onNavigate}

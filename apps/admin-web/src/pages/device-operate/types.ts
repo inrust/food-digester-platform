@@ -117,18 +117,3 @@ export interface ActivityItemView {
   readonly summary: string;
   readonly detail: Record<string, unknown>;
 }
-
-export interface ActivityExportView {
-  readonly exportId: string;
-  readonly deviceId: string;
-  readonly status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
-  readonly filters: Record<string, unknown>;
-  readonly rowCount: number | null;
-  readonly downloadUrl: string | null;
-  readonly urlExpiresAt: string | null;
-  readonly urlExpired: boolean;
-  readonly error: string | null;
-  readonly requestedBy: string;
-  readonly createdAt: string;
-  readonly completedAt: string | null;
-}

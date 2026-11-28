@@ -175,8 +175,8 @@ test('entry rebuilds current obligations without promoting historical proofs to 
     assert.equal(result.releaseDeferrals.length, 5);
     const scope = JSON.parse(readBoundFile(root, c.frozenScope));
     const inventory = JSON.parse(readBoundFile(root, c.inventory));
-    assert.equal(scope.prototype.requiredElements.length, 121);
-    assert.equal(scope.prototype.forbiddenOrReadonly.length, 7);
+    assert.equal(scope.prototype.requiredElements.length, 120);
+    assert.equal(scope.prototype.forbiddenOrReadonly.length, 8);
     assert.equal(inventory.operationRoleLedger.length, 112);
     assert.equal(inventory.prototypeLedger.length, 117);
     assert.equal(inventory.deduplicatedNeverRunGaps.length, 32);
@@ -184,7 +184,7 @@ test('entry rebuilds current obligations without promoting historical proofs to 
     assert.equal(result.qa09BusinessGate, 'PARTIAL');
     assert.equal(result.fullQa09Accepted, false);
   }));
-test('sealed historical 117-element scope cannot accept the current 121-element source', async () => {
+test('sealed historical 117-element scope cannot accept the current 120-element source', async () => {
   const c = context();
   assert.equal(JSON.parse(readBoundFile(root, c.frozenScope)).prototype.requiredElements.length, 117);
   await assert.rejects(checkAcceptanceEntry(root, c), /FROZEN_REQUIRED_SCOPE_DRIFT/);

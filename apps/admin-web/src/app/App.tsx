@@ -33,7 +33,6 @@ import { deviceGroupsReturnPath, deviceWorkbenchId, uniqueQueryId } from '../rou
 import { ValidatedDeviceWorkbench } from './DeviceWorkbench.js';
 import { safeReturnPath, useBrowserRouter } from './browser-router.js';
 import {
-  BusinessSettingsController,
   ConsumablesController,
   ContractDetailController,
   ContractNewController,
@@ -61,7 +60,6 @@ export const IMPLEMENTED_PAGE_STATES = [
   'media',
   'audit-logs',
   'settings',
-  'business-settings',
   'contract-modify',
   'contract-new',
   'contract-detail',
@@ -129,13 +127,15 @@ function AdminWebAppInner({ services }: { readonly services: AdminWebServices })
   }, [accountKey, services.api]);
   const verdict = resolveRoute(location.pathname, session);
   const legacyTarget =
-    session === null
-      ? null
-      : location.pathname === '/customers' && verdict.kind === 'allow'
-        ? '/contracts/customers'
-        : location.pathname === '/sites' && verdict.kind === 'allow'
-          ? `/devices/sites${location.search}${location.hash}`
-          : legacySettingsTarget(location.pathname, location.search, location.hash);
+    location.pathname === '/business-settings'
+      ? '/settings'
+      : session === null
+        ? null
+        : location.pathname === '/customers' && verdict.kind === 'allow'
+          ? '/contracts/customers'
+          : location.pathname === '/sites' && verdict.kind === 'allow'
+            ? `/devices/sites${location.search}${location.hash}`
+            : legacySettingsTarget(location.pathname, location.search, location.hash);
   useEffect(() => {
     if (legacyTarget !== null) {
       navigate(legacyTarget, { replace: true });
@@ -251,10 +251,7 @@ function AdminWebAppInner({ services }: { readonly services: AdminWebServices })
             <h1>{translate('menu.licenses')}</h1>
             <p>{translate('cmpT07.chooseLicenseContext')}</p>
             <div className="action-row">
-              <Button type="button" data-testid="license-choose-contract" onClick={() => navigate('/contracts')}>
-                {translate('cmpT07.chooseContract')}
-              </Button>
-              <Button type="button" onClick={chooseDevice}>
+              <Button type="button" data-testid="license-choose-device" onClick={chooseDevice}>
                 {translate('deviceWorkbench.chooseDevice')}
               </Button>
             </div>
@@ -351,9 +348,6 @@ function AdminWebAppInner({ services }: { readonly services: AdminWebServices })
           onStatusSuccess={(message) => toasts.push('success', message)}
         />
       );
-      break;
-    case 'business-settings':
-      page = <BusinessSettingsController key={sessionScope} api={services.api} session={session} />;
       break;
     case 'contract-modify':
       page = <ContractsController api={services.api} session={session} onNavigate={navigate} />;

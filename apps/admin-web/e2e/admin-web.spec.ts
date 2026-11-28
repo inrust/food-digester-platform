@@ -183,7 +183,7 @@ test('无 Token 安全回登录；五角色菜单和受限路由均由组合根�
   const cases: { role: Role; visible: string; forbidden: string }[] = [
     { role: 'PlatformSuperAdmin', visible: '合约查询及修改', forbidden: '/not-a-route' },
     { role: 'PlatformOperator', visible: '合约查询及修改', forbidden: '/settings' },
-    { role: 'Auditor', visible: '业务设置', forbidden: '/contracts/new' },
+    { role: 'Auditor', visible: '平台用户管理', forbidden: '/contracts/new' },
     { role: 'CustomerAdmin', visible: '设备群管理', forbidden: '/settings' },
     { role: 'CustomerViewer', visible: '设备群管理', forbidden: '/customers' },
   ];
@@ -1151,9 +1151,14 @@ test('CMP T02 R07 R08 启停、失败重试、刷新和成功 Toast 自动消失
   expect(calls.list).toBe(5);
 });
 
-test('FE-16 Chromium 覆盖邀请、角色、Scope、重置与设置 409 回源', async ({ page }) => {
+test('FE-16 Chromium 覆盖邀请、角色、Scope 与密码重置', async ({ page }) => {
   await seedSession(page, 'PlatformSuperAdmin');
-  const calls = { invite: 0, roles: 0, scope: 0, reset: 0, settings: 0, refresh: 0, settingsReads: 0 };
+  const calls = { invite: 0, roles: 0, scope: 0, reset: 0, refresh: 0 };
+  let settingsReads = 0;
+  await page.route('**/api/v1/admin/settings**', (route) => {
+    settingsReads += 1;
+    return json(route, { data: [] });
+  });
   const user = {
     userId: 'usr-fe16',
     email: 'viewer@example.test',
@@ -1164,15 +1169,6 @@ test('FE-16 Chromium 覆盖邀请、角色、Scope、重置与设置 409 回源'
     customerId: 'cust-a',
     createdAt: '2026-09-01T00:00:00Z',
     updatedAt: '2026-09-10T00:00:00Z',
-  };
-  const setting = {
-    key: 'alarm.thresholds',
-    value: { CONSUMABLE_REMAINING_PERCENT: { warning: 10, major: 30 } },
-    version: 3,
-    updatedBy: 'admin',
-    updatedAt: '2026-09-10T00:00:00Z',
-    runtimeStatus: 'ACTIVE',
-    runtimeConsumer: 'FE-18',
   };
   await page.route('**/api/v1/admin/customers**', (route) =>
     json(route, {
@@ -1228,18 +1224,6 @@ test('FE-16 Chromium 覆盖邀请、角色、Scope、重置与设置 409 回源'
     calls.refresh += 1;
     return json(route, { data: [user], meta: { nextCursor: null } });
   });
-  await page.route('**/api/v1/admin/settings**', (route) => {
-    if (route.request().method() === 'PUT') {
-      calls.settings += 1;
-      return json(
-        route,
-        { error: { code: 'VERSION_CONFLICT', message: 'version mismatch', requestId: 'req-fe16-409' } },
-        409,
-      );
-    }
-    calls.settingsReads += 1;
-    return json(route, { data: [setting] });
-  });
 
   await page.goto('/settings');
   await expect(page.getByTestId('user-roles-usr-fe16')).toBeVisible();
@@ -1293,26 +1277,8 @@ test('FE-16 Chromium 覆盖邀请、角色、Scope、重置与设置 409 回源'
   await expect.poll(() => calls.reset).toBe(1);
   await expect.poll(() => calls.refresh).toBeGreaterThan(beforeResetRefresh);
 
-  expect(calls.settingsReads).toBe(0);
-  const userReadsBeforeBusinessSettings = calls.refresh;
-  await page.getByTestId('menu-item-/business-settings').click();
-  await expect(page).toHaveURL(/\/business-settings$/);
-  const editSetting = page.getByTestId('setting-edit-alarm.thresholds');
-  await editSetting.click();
-  const settingForm = page.getByTestId('setting-edit-form');
-  await settingForm.getByTestId('setting-value-input').fill('invalid JSON');
-  await expect(settingForm.getByTestId('setting-submit')).toBeDisabled();
-  await settingForm.getByRole('button', { name: '取消' }).click();
-  await expect(editSetting).toBeFocused();
-  expect(calls.settings).toBe(0);
-  await editSetting.click();
-  await expect(settingForm.getByTestId('setting-value-input')).toHaveValue(JSON.stringify(setting.value, null, 2));
-  await page.getByTestId('setting-submit').click();
-  await expect(page.getByTestId('error-version-conflict')).toContainText('数据已被他人修改');
-  const beforeRefresh = calls.settingsReads;
-  await page.getByTestId('error-version-conflict').getByRole('button', { name: '刷新' }).click();
-  await expect.poll(() => calls.settingsReads).toBeGreaterThan(beforeRefresh);
-  expect(calls.refresh).toBe(userReadsBeforeBusinessSettings);
+  await expect(page.getByTestId('menu-item-/business-settings')).toHaveCount(0);
+  expect(settingsReads).toBe(0);
 });
 
 test('FE-17 Chromium 覆盖绑定、解绑、续约与终止并保留 License 边界', async ({ page }) => {
@@ -1519,7 +1485,6 @@ const layoutRoutes = [
   '/esg/devices',
   '/contracts',
   '/settings',
-  '/business-settings',
   '/customers',
   '/devices/sites',
   '/licenses',
@@ -1532,10 +1497,10 @@ const layoutRoutes = [
   '/ota/packages',
 ];
 
-// Each language/viewport gets a fresh page and its own time budget for 23 navigations.
+// Each language/viewport gets a fresh page and its own time budget for 22 navigations.
 for (const language of ['zh-CN', 'en'] as const) {
   for (const width of [375, 768, 1440]) {
-    test(`FE-19 Chromium 23 个生产路由：${language} / ${width}px`, async ({ page }) => {
+    test(`FE-19 Chromium 22 个生产路由：${language} / ${width}px`, async ({ page }) => {
       await seedSession(page, 'PlatformSuperAdmin');
       await page.route('**/api/v1/admin/**', (route) =>
         json(route, { error: { code: 'FORBIDDEN', message: 'layout probe', requestId: 'req-layout' } }, 403),

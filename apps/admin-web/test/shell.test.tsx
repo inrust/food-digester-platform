@@ -36,7 +36,7 @@ function renderShell(options: { path?: string; search?: string; role?: Role } = 
   return { ...utils, navigated, isLoggedOut: () => loggedOut > 0 };
 }
 
-test('菜单按角色过滤：PlatformSuperAdmin 见全部 11 项；CustomerViewer 不见受限项', () => {
+test('菜单按角色过滤：PlatformSuperAdmin 见全部 10 项；CustomerViewer 不见受限项', () => {
   const { unmount } = renderShell({ role: 'PlatformSuperAdmin' });
   for (const label of [
     '概览',
@@ -48,11 +48,11 @@ test('菜单按角色过滤：PlatformSuperAdmin 见全部 11 项；CustomerView
     '设备ESG信息',
     '合约查询及修改',
     '平台用户管理',
-    '业务设置',
     '审计日志',
   ]) {
     assert.ok(screen.getByRole('link', { name: label }), `缺少菜单项 ${label}`);
   }
+  assert.equal(screen.queryByTestId('menu-item-/business-settings'), null);
   unmount();
 
   renderShell({ role: 'CustomerViewer' });

@@ -36,7 +36,6 @@ export const ROUTES = Object.fromEntries([
   ['/contracts/new', ['PlatformSuperAdmin']],
   ['/consumables', ['PlatformSuperAdmin', 'PlatformOperator', 'CustomerAdmin', 'CustomerViewer']],
   ['/settings', ['PlatformSuperAdmin', 'Auditor']],
-  ['/business-settings', ['PlatformSuperAdmin', 'Auditor']],
 ]);
 const BUTTONS = {
   'create-customer': ['/customers', platform.slice(0, 2)],
@@ -138,10 +137,10 @@ export const REQUIRED_TITLES = [
   'FE-11 至 FE-15 API 403 与路由角色边界在真实浏览器失败关闭',
   'A/T03 草稿可离开并从详情重试关联，按上海业务日期显示服务期限',
   'FE-18 Chromium 覆盖 unknown/stale、联系人按需零预载与申请状态机',
-  'FE-16 Chromium 覆盖邀请、角色、Scope、重置与设置 409 回源',
+  'FE-16 Chromium 覆盖邀请、角色、Scope 与密码重置',
   'FE-17 Chromium 覆盖绑定、解绑、续约与终止并保留 License 边界',
   ...['zh-CN', 'en'].flatMap((language) =>
-    [375, 768, 1440].map((width) => `FE-19 Chromium 23 个生产路由：${language} / ${width}px`),
+    [375, 768, 1440].map((width) => `FE-19 Chromium 22 个生产路由：${language} / ${width}px`),
   ),
   'FE-19 语言选择在刷新后保持',
   ...ROLES.map((role) => `QA05 role route and button matrix ${role}`),
@@ -186,7 +185,7 @@ export const REQUIRED_TITLES = [
   'B/T06 R05–R06 旧直达链接校验设备后才读取数据，跨租户和冲突范围失败关闭',
   'B/T07 R10 R17 创建并分配可重试，解除当前设备不等于停用账号',
   'B/T07 R15 旧授权直达定位合约或存量设备，并拒绝迟到详情覆盖',
-  'B/T08 R18 business settings save reaches FE-18 and preserves CMP-34 runtime labels',
+  'CMP-34 consumables still read thresholds after business settings page removal',
   'B/T08 R18 old settings links follow destination permissions and keep device context',
   'C/T09 R12 same-name customers remain distinct and existing and new inputs are explicit',
   'C/T09 R12 R16 duplicate recovery opens the saved draft and makes the customer available for onboarding',

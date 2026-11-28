@@ -1,28 +1,24 @@
 // @vitest-environment jsdom
 /**
- * FE-16 平台用户管理与业务设置测试：
- * - 平台用户和业务设置使用独立页面；
+ * FE-16 平台用户管理测试：
  * - 平台用户：邀请（无永久密码字段/提交体不含 password）、角色整体替换（高风险确认）、
  *   scope 变更、停用、受控重置（不接触密码）；
  * - R18 双角色候选与只读 RBAC 矩阵；
- * - 自我提权/越权 403 正确呈现；业务设置乐观锁 409 可恢复（刷新）；
- * - 封闭 key 集四项；command.confirmation（DEC-023 固定）只读无编辑入口。
+ * - 自我提权/越权 403 正确呈现。
  */
 import { PERMISSIONS, PLATFORM_DELIVERY_ROLES, hasPermission } from '@fdp/auth/browser';
 import { afterEach, assert, test, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { ApiClientError, ForbiddenError } from '../src/api/errors.js';
+import { ForbiddenError } from '../src/api/errors.js';
 import type { ApiClient, ApiRequestOptions } from '../src/api/http-client.js';
-import { BusinessSettingsPage } from '../src/pages/settings/BusinessSettingsPage.js';
-import type { BusinessSettingsPageProps } from '../src/pages/settings/BusinessSettingsPage.js';
 import { SettingsPage } from '../src/pages/settings/SettingsPage.js';
 import type { SettingsPageProps } from '../src/pages/settings/SettingsPage.js';
 import { inviteUser, assignUserRoles } from '../src/pages/settings/users-api.js';
-import { updateSetting } from '../src/pages/settings/settings-api.js';
+import { getSetting } from '../src/pages/settings/settings-api.js';
 import type { InviteUserInput } from '../src/pages/settings/users-api.js';
 import { validateInvite, validateRoleAssign } from '../src/pages/settings/settings-state.js';
-import type { SettingView, UserView } from '../src/pages/settings/types.js';
+import type { UserView } from '../src/pages/settings/types.js';
 
 afterEach(cleanup);
 
@@ -37,19 +33,6 @@ function makeUser(overrides: Partial<UserView> = {}): UserView {
     customerId: null,
     createdAt: '2026-09-01T02:00:00Z',
     updatedAt: '2026-09-05T02:00:00Z',
-    ...overrides,
-  };
-}
-
-function makeSetting(overrides: Partial<SettingView> = {}): SettingView {
-  return {
-    key: 'alarm.thresholds',
-    value: { TEMPERATURE_HIGH: { warning: 60, major: 80 } },
-    version: 3,
-    updatedBy: 'admin@example.com',
-    updatedAt: '2026-09-05T02:00:00Z',
-    runtimeStatus: 'ACTIVE',
-    runtimeConsumer: 'FE-18',
     ...overrides,
   };
 }
@@ -341,114 +324,6 @@ test('用户列表筛选回调（roleType/status/customerId/q）', async () => {
   ]);
 });
 
-// ---------- 业务设置 ----------
-
-function renderBusinessPage(overrides: Partial<BusinessSettingsPageProps> = {}) {
-  const calls = { settingUpdated: [] as { key: string; value: unknown; version: number }[], refreshed: 0 };
-  const props: BusinessSettingsPageProps = {
-    writeSettings: true,
-    settings: {
-      rows: [
-        makeSetting(),
-        makeSetting({
-          key: 'command.confirmation',
-          value: { ttlSec: 300, maxFutureSec: 60 },
-          runtimeStatus: 'ACTIVE',
-          runtimeConsumer: 'BE-CMD-01',
-        }),
-        makeSetting({ key: 'dictionary.displayNames', value: {}, runtimeStatus: 'STORED_ONLY', runtimeConsumer: null }),
-        makeSetting({
-          key: 'notification.business',
-          value: { eventTypes: [], channels: [] },
-          runtimeStatus: 'STORED_ONLY',
-          runtimeConsumer: null,
-        }),
-      ],
-    },
-    onUpdateSetting: async (key, value, version) => {
-      calls.settingUpdated.push({ key, value, version });
-      return makeSetting({ key, value, version: version + 1 });
-    },
-    onRefresh: () => {
-      calls.refreshed += 1;
-    },
-    ...overrides,
-  };
-  render(<BusinessSettingsPage {...props} />);
-  return { calls };
-}
-
-test('业务设置审计角色只读，页面独立于用户管理', () => {
-  renderBusinessPage({ writeSettings: false });
-  assert.ok(screen.getByRole('heading', { name: '业务设置', level: 1 }));
-  assert.equal(screen.queryByTestId('platform-users-tab'), null);
-  assert.isTrue((screen.getByTestId('setting-edit-alarm.thresholds') as HTMLButtonElement).disabled);
-  assert.match(screen.getByTestId('setting-access-alarm.thresholds').textContent ?? '', /只读/);
-});
-
-test('业务设置：封闭 key 集四项渲染；command.confirmation 只读无编辑入口', () => {
-  renderBusinessPage();
-  for (const key of ['alarm.thresholds', 'command.confirmation', 'dictionary.displayNames', 'notification.business']) {
-    assert.ok(screen.getByTestId(`setting-${key}`), key);
-  }
-  // DEC-023 固定：只读说明 + 无编辑按钮
-  assert.ok(screen.getByTestId('setting-readonly-command.confirmation').textContent?.includes('DEC-023'));
-  assert.equal(screen.queryByTestId('setting-edit-command.confirmation'), null);
-  // FE-18 已接入 alarm.thresholds；命令确认策略仍按 DEC-023 生效。
-  assert.ok(screen.getByTestId('setting-runtime-alarm.thresholds').textContent?.includes('已生效'));
-  assert.ok(screen.getByTestId('setting-runtime-command.confirmation').textContent?.includes('已生效'));
-  assert.match(
-    screen.getByTestId('setting-alarm.thresholds').textContent ?? '',
-    /CONSUMABLE_REMAINING_PERCENT.*warning.*major/,
-  );
-  assert.match(screen.getByTestId('setting-consumer-alarm.thresholds').textContent ?? '', /FE-18/);
-  assert.match(screen.getByTestId('setting-consumer-command.confirmation').textContent ?? '', /BE-CMD-01/);
-  assert.match(screen.getByTestId('setting-command.confirmation').textContent ?? '', /ttlSec.*maxFutureSec/);
-  for (const key of ['dictionary.displayNames', 'notification.business']) {
-    assert.match(screen.getByTestId(`setting-runtime-${key}`).textContent ?? '', /仅存储/);
-    assert.match(screen.getByTestId(`setting-consumer-${key}`).textContent ?? '', /尚无运行时消费方/);
-    assert.match(screen.getByTestId(`setting-access-${key}`).textContent ?? '', /可编辑/);
-  }
-});
-
-test('设置编辑：非法 JSON 禁用提交；合法提交携 version 乐观锁', async () => {
-  const user = userEvent.setup();
-  const { calls } = renderBusinessPage();
-  await user.click(screen.getByTestId('setting-edit-alarm.thresholds'));
-  const form = screen.getByTestId('setting-edit-form');
-  const input = within(form).getByTestId('setting-value-input');
-  await user.clear(input);
-  await user.type(input, '{{invalid');
-  assert.ok(within(form).getByTestId('setting-value-error').textContent?.includes('合法 JSON'));
-  assert.equal((within(form).getByTestId('setting-submit') as HTMLButtonElement).disabled, true);
-
-  await user.clear(input);
-  await user.click(input);
-  // 经 paste 写入避免特殊字符逐键解析问题
-  await user.paste('{"TEMPERATURE_HIGH":{"warning":60,"major":90}}');
-  await user.click(within(form).getByTestId('setting-submit'));
-  assert.deepEqual(calls.settingUpdated, [
-    { key: 'alarm.thresholds', value: { TEMPERATURE_HIGH: { warning: 60, major: 90 } }, version: 3 },
-  ]);
-  const notice = await screen.findByTestId('action-notice');
-  assert.ok(notice.textContent?.includes('v4'));
-});
-
-test('并发冲突可恢复：409 VERSION_CONFLICT → 提示刷新并回调 onRefresh', async () => {
-  const user = userEvent.setup();
-  const { calls } = renderBusinessPage({
-    onUpdateSetting: async () => {
-      throw new ApiClientError(409, 'VERSION_CONFLICT', 'version mismatch', 'req-409');
-    },
-  });
-  await user.click(screen.getByTestId('setting-edit-alarm.thresholds'));
-  await user.click(screen.getByTestId('setting-submit'));
-  const error = await screen.findByTestId('error-version-conflict');
-  assert.ok(error.textContent?.includes('数据已被他人修改'));
-  await user.click(within(error).getByRole('button', { name: '刷新' }));
-  assert.equal(calls.refreshed, 1);
-});
-
 // ---------- API 装配 ----------
 
 function stubApi(): { api: ApiClient; calls: { path: string; options: ApiRequestOptions }[] } {
@@ -462,7 +337,7 @@ function stubApi(): { api: ApiClient; calls: { path: string; options: ApiRequest
   return { api, calls };
 }
 
-test('API 装配：invite/assignRoles/updateSetting 路径与体（invite 无 password）', async () => {
+test('API 装配：invite/assignRoles/getSetting 路径与体（invite 无 password）', async () => {
   const { api, calls } = stubApi();
   await inviteUser(api, { email: 'a@b.co', displayName: 'x', roles: ['Auditor'] });
   assert.equal(calls[0]?.path, '/admin/users');
@@ -480,9 +355,9 @@ test('API 装配：invite/assignRoles/updateSetting 路径与体（invite 无 pa
   assert.equal(calls[2]?.path, '/admin/users/usr-1/roles');
   assert.equal(calls[2]?.options.method, 'PUT');
 
-  await updateSetting(api, 'alarm.thresholds', { tempHigh: 90 }, 3);
+  await getSetting(api, 'alarm.thresholds');
   assert.equal(calls[3]?.path, '/admin/settings/alarm.thresholds');
-  assert.deepEqual(calls[3]?.options.body, { value: { tempHigh: 90 }, version: 3 });
+  assert.deepEqual(calls[3]?.options, {});
 });
 
 test('角色分配校验边界（1~3、不混绑）', () => {

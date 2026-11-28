@@ -90,7 +90,6 @@ describe('管理后台浏览器冒烟', () => {
 
   it.each([
     ['/settings', 'settings-page'],
-    ['/business-settings', 'business-settings-page'],
     ['/contracts', 'contracts-page'],
     ['/contracts/new', 'contract-new-page'],
     ['/contracts/detail?contractId=contract-1', 'contract-detail-page'],
