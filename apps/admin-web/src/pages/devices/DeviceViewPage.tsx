@@ -75,6 +75,7 @@ export interface DeviceViewPageProps {
   readonly device: DeviceView | null;
   readonly consoleState: ConsoleState;
   readonly liveImagePreview?: ReactNode;
+  readonly deviceEvents?: ReactNode;
   readonly mediaState?: MediaState;
   readonly activityState?: ActivityState;
   readonly filterOptions: DevicePickerOptions;
@@ -115,6 +116,7 @@ function ConsoleContent({
   onRefresh,
   mediaState = { status: 'idle' },
   activityState = { status: 'idle' },
+  deviceEvents,
   onLoadMoreActivities = () => {},
 }: {
   console: DeviceConsoleView;
@@ -122,6 +124,7 @@ function ConsoleContent({
   onRefresh: () => void;
   mediaState: MediaState;
   activityState: ActivityState;
+  deviceEvents?: ReactNode;
   onLoadMoreActivities: (cursor: string) => void;
 }) {
   // BE-DEV-05 binds the component observation timestamp to the same heartbeat as connectivity.
@@ -249,6 +252,8 @@ function ConsoleContent({
           </ul>
         )}
       </section>
+
+      {deviceEvents}
 
       <section data-testid="console-esg7d">
         <h5>{translate('page.c30e41414b6d')}</h5>
@@ -379,6 +384,7 @@ export function DeviceViewPage({
   device,
   consoleState,
   liveImagePreview,
+  deviceEvents,
   mediaState = { status: 'idle' },
   activityState = { status: 'idle' },
   filterOptions,
@@ -435,6 +441,7 @@ export function DeviceViewPage({
           onRefresh={onRefreshConsole}
           mediaState={mediaState}
           activityState={activityState}
+          deviceEvents={deviceEvents}
           onLoadMoreActivities={onLoadMoreActivities}
         />
       ) : null}

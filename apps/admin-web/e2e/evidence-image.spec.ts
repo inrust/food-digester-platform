@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { test } from './qa05-fixture.js';
-import { json, layoutViolations, p0Alarm, routeP0Apis, seedSession } from './qa05-api-fixtures.js';
+import { json, layoutViolations, p0Alarm, p0Console, p0Device, routeP0Apis, seedSession } from './qa05-api-fixtures.js';
 const jpeg = readFileSync(new URL('../../../contracts/rest/fixtures/device-images/capture.jpg', import.meta.url));
 const captureTime = '2026-11-07T00:00:00Z';
 const evidence = (mediaId: string, status = 'AVAILABLE') => ({ mediaId, captureTime, status });
@@ -170,4 +170,153 @@ test('IMG-16 events distinguish associations and recover signing/image failures,
     retries: signed,
     deniedAndMissingStop: true,
   };
+});
+
+test('Device view pages scoped events and discards obsolete archived images', async ({ page, qa05 }) => {
+  await seedSession(page, 'PlatformSuperAdmin');
+  await routeP0Apis(page);
+  await page.setViewportSize({ width: 375, height: 900 });
+  const second = { ...p0Device, id: 'dev-events-second', serialNumber: 'SN-EVENTS-SECOND' };
+  let secondOwner = p0Device.customer;
+  await page.route('**/api/v1/admin/devices**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/devices')) return json(route, { data: [p0Device, second], meta: { nextCursor: null } });
+    if (path.endsWith(`/${second.id}`)) return json(route, { data: { ...second, customer: secondOwner } });
+    if (path.endsWith('/console')) {
+      const selected = path.includes(second.id) ? second : p0Device;
+      return json(route, {
+        data: { ...p0Console, latestMedia: null, device: { ...p0Console.device, deviceId: selected.id } },
+      });
+    }
+    return route.fallback();
+  });
+  const event = (deviceId: string, customerId: string, eventId: string, mediaId?: string) => ({
+    deviceId,
+    customerId,
+    eventId,
+    eventType: eventId,
+    occurredAt: captureTime,
+    username: null,
+    source: null,
+    remarks: null,
+    evidenceImage: mediaId ? evidence(mediaId) : null,
+  });
+  let releasePage!: () => void;
+  const pendingPage = new Promise<void>((resolve) => {
+    releasePage = resolve;
+  });
+  let tailRequests = 0;
+  let injectOtherCustomer = true;
+  await page.route('**/api/v1/admin/events**', async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const deviceId = params.get('deviceId');
+    const cursor = params.get('cursor');
+    if (deviceId === p0Device.id) {
+      expect(params.get('customerId')).toBe('cust-a');
+      if (cursor !== null) {
+        expect(cursor).toBe('event-tail');
+        if (++tailRequests === 2) await pendingPage;
+        return json(route, { data: [event(deviceId, 'cust-a', 'first-tail')], meta: { nextCursor: null } });
+      }
+      return json(route, {
+        data: [event(deviceId, 'cust-a', 'first-linked', 'first-history'), event(deviceId, 'cust-a', 'first-unlinked')],
+        meta: { nextCursor: 'event-tail' },
+      });
+    }
+    expect(deviceId).toBe(second.id);
+    expect(params.get('customerId')).toBe(secondOwner.id);
+    const rows = injectOtherCustomer
+      ? [event(second.id, 'cust-b', 'foreign-history', 'foreign-image')]
+      : [
+          event(
+            second.id,
+            secondOwner.id,
+            `event-${secondOwner.id}`,
+            secondOwner.id === 'cust-a' ? 'second-history' : undefined,
+          ),
+        ];
+    injectOtherCustomer = false;
+    return json(route, { data: rows, meta: { nextCursor: null } });
+  });
+  let releaseImage!: () => void;
+  const pendingImage = new Promise<void>((resolve) => {
+    releaseImage = resolve;
+  });
+  const signatures: string[] = [];
+  const imageReads: string[] = [];
+  await page.route('**/api/v1/admin/media/*/download-url', async (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
+    signatures.push(id);
+    if (id === 'second-history') await pendingImage;
+    const expired = signatures.length === 1;
+    return json(route, {
+      data: {
+        mediaId: id,
+        downloadUrl: `https://archive.example.test/${id}.jpg?signature=fixture`,
+        downloadUrlExpiresAt: new Date(Date.now() + (expired ? -1000 : 60000)).toISOString(),
+      },
+    });
+  });
+  await page.route('https://archive.example.test/*.jpg?*', (route) => {
+    imageReads.push(new URL(route.request().url()).pathname);
+    return route.fulfill({ contentType: 'image/jpeg', body: jpeg });
+  });
+
+  await page.goto('/devices/view?deviceId=dev-p0');
+  const panel = page.getByTestId('console-events');
+  await expect(panel.getByTestId('evidence-first-unlinked')).toContainText('尚未关联图片');
+  expect(signatures).toEqual([]);
+  await panel.getByTestId('evidence-open-first-linked').click();
+  const modal = page.getByTestId('evidence-modal');
+  await expect(modal.getByRole('status')).toContainText('已过期');
+  await modal.getByRole('button', { name: '重新申请链接' }).click();
+  await expect(page.getByTestId('evidence-image')).toBeVisible();
+  await expect.poll(() => imageReads).toEqual(['/first-history.jpg']);
+  await modal.getByRole('button', { name: '关闭图片', exact: true }).click();
+  await panel.getByRole('button', { name: '下一页' }).click();
+  await expect(panel.getByTestId('table-page-number')).toHaveText('第 2 页');
+  await expect(panel.getByText('first-tail')).toBeVisible();
+  await expect(panel.getByText('first-linked')).toHaveCount(0);
+  await panel.getByRole('button', { name: '上一页' }).click();
+  await expect(panel.getByText('first-linked')).toBeVisible();
+  await panel.getByRole('button', { name: '下一页' }).click();
+  await expect.poll(() => tailRequests).toBe(2);
+  await page.locator('#scope-device').selectOption(second.id);
+  await page.getByTestId('view-apply').click();
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await expect(panel.getByText('foreign-history')).toHaveCount(0);
+  releasePage();
+  await panel.getByRole('button', { name: '重试' }).click();
+  await expect(panel.getByText('event-cust-a')).toBeVisible();
+  await expect(panel.getByText('first-tail')).toHaveCount(0);
+  await panel.getByTestId('evidence-open-event-cust-a').click();
+  await expect.poll(() => signatures.at(-1)).toBe('second-history');
+  secondOwner = { id: 'cust-b', name: '租户 B' };
+  releaseImage();
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await expect(modal).toHaveCount(0);
+  await expect(panel.getByText('event-cust-a')).toHaveCount(0);
+  expect(imageReads).toEqual(['/first-history.jpg']);
+  await panel.getByRole('button', { name: '刷新设备状态' }).click();
+  await expect(panel.getByText('event-cust-b')).toBeVisible();
+  expect(await layoutViolations(page)).toEqual([]);
+
+  const viewer = await qa05.newPage();
+  await seedSession(viewer, 'CustomerViewer');
+  await routeP0Apis(viewer);
+  let foreignEventReads = 0;
+  await viewer.route(`**/api/v1/admin/devices/${second.id}`, (route) =>
+    json(route, { error: { code: 'FORBIDDEN' } }, 403),
+  );
+  await viewer.route(`**/api/v1/admin/devices/${second.id}/**`, (route) =>
+    json(route, { error: { code: 'FORBIDDEN' } }, 403),
+  );
+  await viewer.route('**/api/v1/admin/events**', (route) => {
+    foreignEventReads += 1;
+    return json(route, { data: [], meta: { nextCursor: null } });
+  });
+  await viewer.goto(`/devices/view?deviceId=${second.id}`);
+  await expect(viewer.getByTestId('error-forbidden')).toBeVisible();
+  await expect(viewer.getByTestId('console-events')).toHaveCount(0);
+  expect(foreignEventReads).toBe(0);
 });

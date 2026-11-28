@@ -45,10 +45,10 @@ export async function fetchDevices(
 }
 
 export async function fetchDevice(api: ApiClient, deviceId: string, signal?: AbortSignal): Promise<DeviceView> {
-  const response = await api.request<{ data: DeviceView }>(
-    `/admin/devices/${encodeURIComponent(deviceId)}`,
-    signal === undefined ? undefined : { signal },
-  );
+  const response = await api.request<{ data: DeviceView }>(`/admin/devices/${encodeURIComponent(deviceId)}`, {
+    cache: 'no-store',
+    ...(signal === undefined ? {} : { signal }),
+  });
   return response.data;
 }
 

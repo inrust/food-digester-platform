@@ -309,6 +309,7 @@ export const test = base.extend<{ qa08: Qa08 }>({
               updatedAt: at,
             },
           ]);
+        if (path.endsWith('/admin/events')) return send([]);
         if (path.startsWith('/api/v1/admin/devices')) {
           if (path.includes('/live-image/viewers/')) {
             if (method === 'DELETE') return route.fulfill({ status: 204, headers: { 'Cache-Control': 'no-store' } });

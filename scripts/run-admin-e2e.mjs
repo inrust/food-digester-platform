@@ -168,6 +168,7 @@ export const REQUIRED_TITLES = [
   'CMP-10 and CMP-21 show scoped detail sections, long values and the existing action gates',
   'CMP-05 scoped picker recovers from errors and supports tagged and untagged sites',
   'CMP-06 query separates draft from applied device and ignores late target replies',
+  'Device view pages scoped events and discards obsolete archived images',
   'CMP-08/26 long labels fit filter controls in en',
   'CMP-08/26 long labels fit filter controls in zh-CN',
   'T05 filters keep labels, actions and query semantics in en',

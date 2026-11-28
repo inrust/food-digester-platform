@@ -107,6 +107,7 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
       await expect(page.getByTestId('sensor-currentAmp')).toContainText('A');
       await expect(page.getByTestId('console-consumables')).toContainText('31%');
       await expect(page.getByTestId('console-alarms')).toContainText(f.activity);
+      await expect(page.getByTestId('console-events')).toContainText('暂无事件');
       await expect(page.getByTestId('console-esg7d')).toContainText(String(f.n));
       break;
     case 'device-view.live-image':

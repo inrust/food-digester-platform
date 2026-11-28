@@ -18,6 +18,7 @@ import { ApiClientError } from '../api/errors.js';
 import type { ApiClient } from '../api/http-client.js';
 import { collectAll } from './collect-all.js';
 import { useDevicePicker } from './device-picker.js';
+import { DeviceViewEvents } from './device-view-events.js';
 import type { FilterOption } from '../components/ScopeFilter.js';
 import {
   fetchAlarms,
@@ -134,6 +135,8 @@ export function DeviceViewController({
   const selectedId = useRef<string | null>(null);
   const generation = useRef(0);
   const [previewDeviceId, setPreviewDeviceId] = useState<string | null>(null);
+  const requestedId = queryId(search);
+  const customerId = session.customerId;
   const loadConsole = useCallback(
     async (deviceId: string) => {
       const request = ++generation.current;
@@ -150,6 +153,13 @@ export function DeviceViewController({
           fetchDeviceActivities(api, deviceId),
         ]);
         if (generation.current !== request) return;
+        if (
+          nextDevice.id !== deviceId ||
+          consoleView.device.deviceId !== deviceId ||
+          (customerId !== null && nextDevice.customer?.id !== customerId)
+        ) {
+          throw deviceScopeMismatch();
+        }
         setDevice(nextDevice);
         setConsoleState({ status: 'ready', console: consoleView });
         setActivityState({ status: 'ready', items: activities.items, nextCursor: activities.nextCursor });
@@ -172,11 +182,10 @@ export function DeviceViewController({
         }
       }
     },
-    [api],
+    [api, customerId],
   );
   useEffect(() => {
-    const initialId = queryId(search);
-    if (initialId === null && selectedId.current !== null) {
+    if (requestedId === null && selectedId.current !== null) {
       generation.current += 1;
       selectedId.current = null;
       setPreviewDeviceId(null);
@@ -184,8 +193,11 @@ export function DeviceViewController({
       setConsoleState({ status: 'idle' });
       setMediaState({ status: 'idle' });
       setActivityState({ status: 'idle' });
-    } else if (initialId !== null && initialId !== selectedId.current) void loadConsole(initialId);
-  }, [loadConsole, search]);
+    } else if (requestedId !== null && requestedId !== selectedId.current) void loadConsole(requestedId);
+  }, [loadConsole, requestedId]);
+  const refreshConsole = () => {
+    if (selectedId.current !== null) void loadConsole(selectedId.current);
+  };
   return (
     <DeviceViewPage
       device={device}
@@ -219,6 +231,18 @@ export function DeviceViewController({
           />
         ) : null
       }
+      deviceEvents={
+        device && device.id === requestedId && session.roles.some((role) => hasPermission(role, 'alarm:read')) ? (
+          <DeviceViewEvents
+            key={JSON.stringify([device.id, device.customer?.id])}
+            api={api}
+            deviceId={device.id}
+            customerId={device.customer?.id ?? null}
+            canReadEvidence={session.roles.some((role) => hasPermission(role, 'media:read'))}
+            onRefreshDevice={refreshConsole}
+          />
+        ) : null
+      }
       consoleState={consoleState}
       mediaState={mediaState}
       activityState={activityState}
@@ -229,9 +253,7 @@ export function DeviceViewController({
         onNavigate(`/devices/view?deviceId=${encodeURIComponent(id)}`, { replace: true });
         void loadConsole(id);
       }}
-      onRefreshConsole={() => {
-        if (selectedId.current !== null) void loadConsole(selectedId.current);
-      }}
+      onRefreshConsole={refreshConsole}
       onLoadMoreActivities={(cursor) => {
         const id = selectedId.current;
         if (id === null) return;
