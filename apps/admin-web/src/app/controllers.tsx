@@ -17,7 +17,7 @@ import {
 import type { CustomerStatus, CustomerView } from '../pages/customers/types.js';
 import { DashboardPage } from '../pages/dashboard/DashboardPage.js';
 import { createDashboardCommandSubmitter, fetchDashboardOverview } from '../pages/dashboard/dashboard-api.js';
-import type { DashboardPageState } from '../pages/dashboard/DashboardPage.js';
+import type { DashboardPageState, DevicePreviewPage, DevicePreviewRequest } from '../pages/dashboard/DashboardPage.js';
 import {
   deviceGroupsPath,
   deviceGroupsReturnPath,
@@ -68,14 +68,51 @@ export function DashboardController({
   onNavigate: (path: string) => void;
 }) {
   const [state, setState] = useState<DashboardPageState>({ status: 'loading' });
-  const load = useCallback(() => {
-    setState({ status: 'loading' });
-    void fetchDashboardOverview(api).then(
-      (overview) => setState({ status: 'ready', overview }),
-      (error: unknown) => setState({ status: 'error', error }),
-    );
-  }, [api]);
-  useEffect(load, [load]);
+  const [devicePreview, setDevicePreview] = useState<DevicePreviewPage | null>(null);
+  const [devicePreviewRequest, setDevicePreviewRequest] = useState<DevicePreviewRequest | null>(null);
+  const generation = useRef(0);
+  const load = useCallback(
+    async (pageNumber = 1) => {
+      const request = ++generation.current;
+      setDevicePreview(null);
+      setDevicePreviewRequest(null);
+      setState({ status: 'loading' });
+      try {
+        const overview = await fetchDashboardOverview(api, pageNumber);
+        if (request === generation.current) setState({ status: 'ready', overview });
+      } catch (error) {
+        if (request === generation.current) setState({ status: 'error', error });
+      }
+    },
+    [api],
+  );
+  useEffect(() => {
+    void load();
+    return () => {
+      generation.current += 1;
+    };
+  }, [load]);
+  const changeDevicePage = async (pageNumber: number) => {
+    const request = ++generation.current;
+    setDevicePreviewRequest({ status: 'loading' });
+    try {
+      const next = await fetchDashboardOverview(api, pageNumber);
+      if (request !== generation.current) return;
+      if (next.sections.deviceCards.status === 'ERROR') {
+        setDevicePreviewRequest({
+          status: 'error',
+          pageNumber,
+          failure: { requestId: next.sections.deviceCards.requestId },
+        });
+        return;
+      }
+      if (next.deviceCardPage === undefined) throw new Error('Device preview pagination is unavailable');
+      setDevicePreview({ cards: next.deviceCards, page: next.deviceCardPage });
+      setDevicePreviewRequest(null);
+    } catch (error) {
+      if (request === generation.current) setDevicePreviewRequest({ status: 'error', pageNumber, failure: { error } });
+    }
+  };
   const submit = useMemo(() => createDashboardCommandSubmitter(api), [api]);
   const deviceList = findRoute('/devices/groups');
   const customerScope = session.roles.some((role) => actorTypeOf(role) === 'customer');
@@ -85,7 +122,15 @@ export function DashboardController({
       customerId={customerScope ? session.customerId : null}
       {...(can(session, 'alarm:read') ? { alarmsPath: '/alarms' } : {})}
       deviceListPath={deviceList !== null && canAccessRoute(deviceList, session.roles) ? deviceList.path : null}
-      onRefresh={load}
+      onRefresh={() =>
+        void load(
+          devicePreview?.page.pageNumber ??
+            (state.status === 'ready' ? state.overview.deviceCardPage?.pageNumber : undefined),
+        )
+      }
+      devicePreview={devicePreview}
+      devicePreviewRequest={devicePreviewRequest}
+      onDevicePageChange={(pageNumber) => void changeDevicePage(pageNumber)}
       onSubmitCommand={submit}
       onNavigate={onNavigate}
     />

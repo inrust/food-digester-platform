@@ -81,11 +81,12 @@ async function plantDevice(
   customerId: string | null,
   lifecycleStatus = 'Active',
   firmware = 'FW-1.0',
+  serialNumber = `SN-${id}`,
 ): Promise<void> {
   await prisma.device.create({
     data: {
       id,
-      serialNumber: `SN-${id}`,
+      serialNumber,
       model: 'BNX-100',
       hardwareVersion: 'HW1.0',
       manufacturer: 'Hiddenjoy',
@@ -433,6 +434,7 @@ describe('BE-DASH-01 总览聚合（固定 10 设备 Fixture）', () => {
     assert.equal(Number(view.esgToday.feedingWeightKg), 0);
     assert.deepEqual(view.latestAlarms, []);
     assert.deepEqual(view.deviceCards, []);
+    assert.deepEqual(view.deviceCardPage, { pageNumber: 1, pageSize: 10, totalPages: 1, totalDevices: 0 });
   });
 
   test('设备卡片：10 台、四轴分离、固件回退、连接质量与耗材', async () => {
@@ -552,5 +554,42 @@ describe('BE-DASH-01 总览聚合（固定 10 设备 Fixture）', () => {
     assert.deepEqual(a1.capabilities.ota, { allowed: true, denyReason: null });
     assert.equal(offline.capabilities.ota.allowed, false);
     assert.equal(offline.capabilities.ota.denyReason, 'DEVICE_OFFLINE');
+  });
+
+  test('设备预览按硬件 ID 跨页排序，尾页及越界页保持租户范围', async () => {
+    const customer = await prisma.customer.create({ data: { name: 'Dashboard Preview Pagination' } });
+    const expected = Array.from({ length: 13 }, (_, index) => ({
+      deviceId: `page-device-${String(13 - index).padStart(2, '0')}`,
+      serialNumber: `HW-DEVICE-${String(index + 1).padStart(2, '0')}`,
+    }));
+    await Promise.all(
+      expected.map(({ deviceId, serialNumber }) =>
+        plantDevice(deviceId, customer.id, 'Active', 'FW-1.0', serialNumber),
+      ),
+    );
+    const h = createAdminDashboardHandlers(deps());
+    const actor = customerAdmin(customer.id);
+    const first = await h.getOverview(req(actor));
+    const second = await h.getOverview({ ...req(actor), query: { devicePage: '2' } });
+    const outOfRange = await h.getOverview({ ...req(actor), query: { devicePage: '5' } });
+    const selectIdentity = ({ deviceId, serialNumber }: (typeof expected)[number]) => ({ deviceId, serialNumber });
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    assert.equal(outOfRange.status, 200);
+    const firstView = (first.body as DataBody).data;
+    const secondView = (second.body as DataBody).data;
+    assert.deepEqual(firstView.deviceCardPage, { pageNumber: 1, pageSize: 10, totalPages: 2, totalDevices: 13 });
+    assert.deepEqual(secondView.deviceCardPage, { ...firstView.deviceCardPage, pageNumber: 2 });
+    assert.deepEqual(firstView.deviceCards.map(selectIdentity), expected.slice(0, 10));
+    assert.deepEqual(secondView.deviceCards.map(selectIdentity), expected.slice(10));
+    assert.deepEqual((outOfRange.body as DataBody).data.deviceCards, secondView.deviceCards);
+    assert.equal((outOfRange.body as DataBody).data.deviceCardPage.pageNumber, 2);
+    assert.deepEqual(secondView.devices, firstView.devices);
+    assert.deepEqual(secondView.latestAlarms, firstView.latestAlarms);
+    for (const invalid of ['', '0', '-1', '1.5', '9007199254740992']) {
+      const response = await h.getOverview({ ...req(actor), query: { devicePage: invalid } });
+      assert.equal(response.status, 400);
+      assert.equal((response.body as { error: { code: string } }).error.code, 'VALIDATION_FAILED');
+    }
   });
 });

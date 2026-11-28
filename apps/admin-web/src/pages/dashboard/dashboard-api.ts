@@ -10,8 +10,9 @@ import type { DashboardOverviewView } from './types.js';
 
 export const DASHBOARD_COMMAND_TIMEOUT_SEC = 300;
 
-export async function fetchDashboardOverview(api: ApiClient): Promise<DashboardOverviewView> {
-  const response = await api.request<{ data: DashboardOverviewView }>('/admin/dashboard/overview');
+export async function fetchDashboardOverview(api: ApiClient, devicePage = 1): Promise<DashboardOverviewView> {
+  const path = devicePage === 1 ? '/admin/dashboard/overview' : `/admin/dashboard/overview?devicePage=${devicePage}`;
+  const response = await api.request<{ data: DashboardOverviewView }>(path);
   return response.data;
 }
 

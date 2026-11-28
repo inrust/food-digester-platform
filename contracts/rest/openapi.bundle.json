@@ -62,7 +62,7 @@
       },
       {
         "file": "admin-dashboard-api.json",
-        "sha256": "9c94b8b62c44f6604d049a77e64328e7b76e26c55a62f1434b2dfd62c1608b62",
+        "sha256": "74b4ccab3791c37f752b542e61946c54de469e9f970fb0f2430311da78c58289",
         "status": "implemented"
       },
       {
@@ -3831,6 +3831,20 @@
             "CognitoJwt": []
           }
         ],
+        "parameters": [
+          {
+            "name": "devicePage",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "default": 1
+            },
+            "description": "设备卡片页码。超出当前可见范围时返回最后一页。其他概览区块仍按完整授权范围计算。"
+          }
+        ],
         "responses": {
           "200": {
             "description": "总览聚合视图",
@@ -3841,6 +3855,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/AdminDashboardApi__Unauthorized"
@@ -15655,6 +15672,36 @@
           }
         }
       },
+      "AdminDashboardApi__DashboardDeviceCardPage": {
+        "type": "object",
+        "required": [
+          "pageNumber",
+          "pageSize",
+          "totalPages",
+          "totalDevices"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "pageNumber": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "实际返回的页码"
+          },
+          "pageSize": {
+            "type": "integer",
+            "const": 10
+          },
+          "totalPages": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "可见设备的总页数；没有设备时为 1"
+          },
+          "totalDevices": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "AdminDashboardApi__DashboardOverview": {
         "type": "object",
         "required": [
@@ -15696,7 +15743,11 @@
             "items": {
               "$ref": "#/components/schemas/AdminDashboardApi__DeviceCard"
             },
-            "description": "设备卡片摘要：scope 内按 deviceId 升序固定前 10 台；无数据为空数组"
+            "maxItems": 10,
+            "description": "当前页设备卡片摘要：授权范围内按入网序列号（设备硬件 ID）升序，每页 10 台；无数据为空数组"
+          },
+          "deviceCardPage": {
+            "$ref": "#/components/schemas/AdminDashboardApi__DashboardDeviceCardPage"
           }
         }
       },

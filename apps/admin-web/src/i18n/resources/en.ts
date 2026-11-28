@@ -279,7 +279,7 @@ export const EN: Readonly<Record<string, string>> = {
   'dashboard.devicePreview': 'Device preview',
   'dashboard.platformScope': 'Scope: all platform devices',
   'dashboard.customerScope': 'Scope: devices for your customer account ({customerId})',
-  'dashboard.devicePreviewRule': 'Up to 10 devices.',
+  'dashboard.devicePreviewRule': '10 devices per page, sorted by Device Hardware ID in ascending order.',
   'dashboard.devicePreviewCount': 'Showing {shown} of {total} visible devices.',
   'dashboard.devicePreviewShown': 'Showing {shown} devices.',
   'dashboard.openDeviceList': 'Open device list',

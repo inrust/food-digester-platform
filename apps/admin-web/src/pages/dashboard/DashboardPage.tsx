@@ -4,7 +4,7 @@ import { translate } from '../../i18n/i18n.js';
 /**
  * FE-03 业务总览页面（/dashboard）。
  *
- * 布局按原型 index19.html dashboard：指标卡 → 最新告警 → 设备卡片（≤10）。
+ * 布局按原型 index19.html dashboard：指标卡 → 最新告警 → 设备卡片（每页 10 台）。
  * 数据全部来自 BE-DASH-01 getDashboardOverview（Customer 角色由后端强制 scope）；
  * 指标显示单位、统计日（UTC）与数据基准时间（generatedAt）。
  * OTA“升级”入口跳转 /ota/campaigns（FE-13），不直接推送单设备。
@@ -32,12 +32,26 @@ export type DashboardPageState =
       readonly status: 'ready';
       readonly overview: DashboardOverviewView;
     };
+export interface DevicePreviewPage {
+  readonly cards: readonly DeviceCardView[];
+  readonly page: NonNullable<DashboardOverviewView['deviceCardPage']>;
+}
+export type DevicePreviewRequest =
+  | { readonly status: 'loading' }
+  | {
+      readonly status: 'error';
+      readonly pageNumber: number;
+      readonly failure: { readonly requestId: string } | { readonly error: unknown };
+    };
 export interface DashboardPageProps {
   readonly state: DashboardPageState;
   readonly customerId: string | null;
   readonly deviceListPath: string | null;
   readonly alarmsPath?: string;
   readonly onRefresh: () => void;
+  readonly devicePreview?: DevicePreviewPage | null;
+  readonly devicePreviewRequest?: DevicePreviewRequest | null;
+  readonly onDevicePageChange?: (pageNumber: number) => void;
   readonly onSubmitCommand: (deviceId: string, command: string) => Promise<CommandSubmitResult>;
   readonly onNavigate: (path: string) => void;
 }
@@ -133,6 +147,9 @@ export function DashboardPage({
   deviceListPath,
   alarmsPath,
   onRefresh,
+  devicePreview,
+  devicePreviewRequest,
+  onDevicePageChange,
   onSubmitCommand,
   onNavigate,
 }: DashboardPageProps) {
@@ -155,8 +172,11 @@ export function DashboardPage({
   const { overview } = state;
   const summaryReady = overview.sections.summary.status === 'READY';
   const cardsReady = overview.sections.deviceCards.status === 'READY';
-  const shown = formatLocaleNumber(overview.deviceCards.length, language);
-  const total = formatLocaleNumber(overview.devices.total, language);
+  const cards = devicePreview?.cards ?? overview.deviceCards;
+  const page = devicePreview?.page ?? overview.deviceCardPage;
+  const cardsLoading = devicePreviewRequest?.status === 'loading';
+  const shown = formatLocaleNumber(cards.length, language);
+  const total = formatLocaleNumber(page?.totalDevices ?? overview.devices.total, language);
   return (
     <div className="dashboard-page" data-testid="dashboard-page">
       <header className="page-header">
@@ -260,7 +280,12 @@ export function DashboardPage({
         )}
       </section>
 
-      <section className="device-cards" data-testid="device-cards" aria-labelledby="device-preview-heading">
+      <section
+        className="device-cards"
+        data-testid="device-cards"
+        aria-labelledby="device-preview-heading"
+        aria-busy={cardsLoading}
+      >
         <div className="device-preview-header">
           <div>
             <h4 id="device-preview-heading">{t('dashboard.devicePreview')}</h4>
@@ -268,7 +293,7 @@ export function DashboardPage({
               {customerId === null ? t('dashboard.platformScope') : t('dashboard.customerScope', { customerId })}
             </p>
             <p className="field-hint">{t('dashboard.devicePreviewRule')}</p>
-            {cardsReady ? (
+            {cardsReady && !cardsLoading ? (
               <p className="field-hint" data-testid="device-preview-count">
                 {summaryReady
                   ? t('dashboard.devicePreviewCount', { shown, total })
@@ -289,19 +314,54 @@ export function DashboardPage({
             </a>
           ) : null}
         </div>
-        {overview.sections.deviceCards.status === 'ERROR' ? (
+        {devicePreviewRequest?.status === 'error' ? (
+          <>
+            {'requestId' in devicePreviewRequest.failure ? (
+              <SectionFailure requestId={devicePreviewRequest.failure.requestId} />
+            ) : (
+              <ErrorNotice error={devicePreviewRequest.failure.error} />
+            )}
+            <Button type="button" onClick={() => onDevicePageChange?.(devicePreviewRequest.pageNumber)}>
+              {t('detail.retry')}
+            </Button>
+          </>
+        ) : null}
+        {cardsLoading ? (
+          <p role="status">{translate('page.300ee3dee4dc')}</p>
+        ) : overview.sections.deviceCards.status === 'ERROR' ? (
           <SectionFailure requestId={overview.sections.deviceCards.requestId} />
-        ) : overview.deviceCards.length === 0 ? (
+        ) : cards.length === 0 ? (
           <p className="empty-state" data-testid="devices-empty">
             {translate('page.2b9379b8f7b5')}
           </p>
         ) : (
           <div className="device-grid">
-            {overview.deviceCards.map((card) => (
+            {cards.map((card) => (
               <DeviceCard key={card.deviceId} card={card} onSubmitCommand={onSubmitCommand} onNavigate={onNavigate} />
             ))}
           </div>
         )}
+        {cardsReady && page !== undefined && page.totalPages > 1 && onDevicePageChange !== undefined ? (
+          <nav className="table-pagination" aria-label={t('dashboard.devicePreview')}>
+            <Button
+              type="button"
+              disabled={cardsLoading || page.pageNumber === 1}
+              onClick={() => onDevicePageChange(page.pageNumber - 1)}
+            >
+              {t('common.prevPage')}
+            </Button>
+            <span data-testid="device-preview-page-number" aria-live="polite">
+              {t('common.pageNumber', { page: formatLocaleNumber(page.pageNumber, language) })}
+            </span>
+            <Button
+              type="button"
+              disabled={cardsLoading || page.pageNumber >= page.totalPages}
+              onClick={() => onDevicePageChange(page.pageNumber + 1)}
+            >
+              {t('common.nextPage')}
+            </Button>
+          </nav>
+        ) : null}
       </section>
     </div>
   );

@@ -47,7 +47,21 @@ export function createAdminDashboardHandlers(deps: AdminDashboardHandlerDeps): A
   const overview = withAuthorization<AdminHttpRequest, AdminHttpResponse>(
     { permission: 'dashboard:read' },
     async (req) => {
-      const view = await getDashboardOverview(deps, req.actor as ActorContext, req.requestId);
+      const rawPage = req.query?.devicePage ?? '1';
+      const page = Number(rawPage);
+      if (!/^[1-9][0-9]*$/.test(rawPage) || !Number.isSafeInteger(page)) {
+        return {
+          status: 400,
+          body: {
+            error: {
+              code: 'VALIDATION_FAILED',
+              message: 'devicePage must be a positive integer',
+              requestId: req.requestId,
+            },
+          },
+        };
+      }
+      const view = await getDashboardOverview(deps, req.actor as ActorContext, req.requestId, page);
       return {
         status: 200,
         body: { data: view, meta: { requestId: req.requestId, timestamp: now().toISOString() } },

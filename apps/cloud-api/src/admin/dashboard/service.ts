@@ -11,7 +11,7 @@
  * - 今日 ESG：esg_daily_summary 按 summaryDate = generatedAt 的 UTC 日历日 + scope 内
  *   设备求和（carbonReductionKg/powerConsumptionKwh/feedingWeightKg）；无数据为 0；
  * - 最新业务告警：status = ACTIVE，detectedTime 倒序 + id 决胜，固定 5 条（排序稳定）；
- * - 设备卡片：scope 内按 deviceId 升序固定前 10 台；四轴分离（DEC-010：lifecycle /
+ * - 设备卡片：scope 内按入网序列号升序分页，每页 10 台；四轴分离（DEC-010：lifecycle /
  *   operational / connectivity / license 不合并不派生单字段）；Command/OTA 共用
  *   schemaVersion=1.0 capability，离线、权限、Entitlement 与设备状态均失败关闭，
  *   不在查询中执行命令或发起升级；
@@ -34,7 +34,7 @@ export interface DashboardDeps {
 
 /** 最新业务告警固定条数。 */
 export const DASHBOARD_LATEST_ALARM_LIMIT = 5;
-/** 设备卡片固定台数（scope 内 deviceId 升序前 N 台）。 */
+/** 设备预览的每页台数。 */
 export const DASHBOARD_DEVICE_CARD_LIMIT = 10;
 
 // ---------- 行类型与数据访问 ----------
@@ -122,6 +122,12 @@ export interface DashboardOverview {
     readonly detectedTime: string;
   }[];
   readonly deviceCards: readonly DeviceCardView[];
+  readonly deviceCardPage: {
+    readonly pageNumber: number;
+    readonly pageSize: number;
+    readonly totalPages: number;
+    readonly totalDevices: number;
+  };
 }
 
 export interface DashboardSectionStatus {
@@ -178,6 +184,7 @@ export async function getDashboardOverview(
   deps: DashboardDeps,
   actor: ActorContext,
   requestId = 'dashboard-service',
+  requestedDevicePage = 1,
 ): Promise<DashboardOverview> {
   const now = deps.now?.() ?? new Date();
   const client = deps.client;
@@ -187,7 +194,7 @@ export async function getDashboardOverview(
   const [devicesResult, latestStatesResult, contractsResult, esgResult, alarmsResult] = await Promise.allSettled([
     table(client, 'device').findMany({
       where: scopedCustomerId ? { customerId: scopedCustomerId } : {},
-      orderBy: { id: 'asc' },
+      orderBy: { serialNumber: 'asc' },
     }) as unknown as Promise<DeviceRow[]>,
     table(client, 'deviceLatestState').findMany({
       where: scopedCustomerId ? { customerId: scopedCustomerId } : {},
@@ -211,10 +218,10 @@ export async function getDashboardOverview(
     }) as unknown as Promise<AlarmRow[]>,
   ]);
   const devices = devicesResult.status === 'fulfilled' ? devicesResult.value : [];
-  const deviceIds = devices.map((d) => d.id);
+  const deviceIds = new Set(devices.map((d) => d.id));
   const latestStates =
     latestStatesResult.status === 'fulfilled'
-      ? latestStatesResult.value.filter((state) => deviceIds.includes(state.deviceId))
+      ? latestStatesResult.value.filter((state) => deviceIds.has(state.deviceId))
       : [];
   const effectiveContracts = contractsResult.status === 'fulfilled' ? contractsResult.value : 0;
   const esgSum = esgResult.status === 'fulfilled' ? esgResult.value : { _sum: {} };
@@ -235,8 +242,10 @@ export async function getDashboardOverview(
   }
   const total = devices.length;
 
-  // 设备卡片（固定前 10 台）+ 耗材投影
-  const cardDevices = devices.slice(0, DASHBOARD_DEVICE_CARD_LIMIT);
+  const totalPages = Math.max(1, Math.ceil(total / DASHBOARD_DEVICE_CARD_LIMIT));
+  const pageNumber = Math.min(requestedDevicePage, totalPages);
+  const firstCardIndex = (pageNumber - 1) * DASHBOARD_DEVICE_CARD_LIMIT;
+  const cardDevices = devices.slice(firstCardIndex, firstCardIndex + DASHBOARD_DEVICE_CARD_LIMIT);
   const cardDeviceIds = cardDevices.map((d) => d.id);
   const [consumablesResult, effectiveRemoteControlLicensesResult, effectiveOtaLicensesResult] =
     await Promise.allSettled([
@@ -375,6 +384,7 @@ export async function getDashboardOverview(
       detectedTime: a.detectedTime.toISOString(),
     })),
     deviceCards: cardViews,
+    deviceCardPage: { pageNumber, pageSize: DASHBOARD_DEVICE_CARD_LIMIT, totalPages, totalDevices: total },
   };
 }
 

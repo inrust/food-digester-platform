@@ -86,6 +86,7 @@ function makeOverview(): DashboardOverviewView {
       },
     ],
     deviceCards: Array.from({ length: 10 }, (_, i) => makeCard(i + 1)),
+    deviceCardPage: { pageNumber: 1, pageSize: 10, totalPages: 1, totalDevices: 10 },
   };
 }
 
@@ -98,6 +99,7 @@ function renderPage(state: DashboardPageState) {
       customerId={null}
       deviceListPath="/devices/groups"
       onRefresh={() => {}}
+      onDevicePageChange={() => {}}
       onSubmitCommand={async (deviceId, command) => {
         submitted.push([deviceId, command]);
         return { commandId: 'cmd-1', status: 'AUTHORIZED' };
@@ -206,12 +208,14 @@ test('空数据可读：0 指标与空列表均有明确空态', () => {
     esgToday: { summaryDate: '2026-09-06', carbonReductionKg: 0, powerConsumptionKwh: 0, feedingWeightKg: 0 },
     latestAlarms: [],
     deviceCards: [],
+    deviceCardPage: { pageNumber: 1, pageSize: 10, totalPages: 1, totalDevices: 0 },
   };
   renderPage({ status: 'ready', overview: empty });
   assert.ok(screen.getByTestId('metric-contracts').textContent?.includes('0'));
   assert.ok(screen.getByTestId('metric-devices').textContent?.includes('—'));
   assert.equal(screen.getByTestId('alarms-empty').textContent, '暂无活动告警');
   assert.equal(screen.getByTestId('devices-empty').textContent, '暂无设备');
+  assert.equal(screen.queryByRole('navigation', { name: '设备预览' }), null);
 });
 
 test('区块部分失败独立降级，不遮蔽仍可用告警与设备卡片', () => {

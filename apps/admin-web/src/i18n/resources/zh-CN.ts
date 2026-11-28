@@ -265,7 +265,7 @@ export const ZH_CN: Readonly<Record<string, string>> = {
   'dashboard.devicePreview': '设备预览',
   'dashboard.platformScope': '可见范围：全平台设备',
   'dashboard.customerScope': '可见范围：本客户设备（{customerId}）',
-  'dashboard.devicePreviewRule': '最多预览 10 台设备。',
+  'dashboard.devicePreviewRule': '每页 10 台，按设备硬件 ID 升序排列。',
   'dashboard.devicePreviewCount': '已显示 {shown} 台，可见设备共 {total} 台。',
   'dashboard.devicePreviewShown': '已显示 {shown} 台。',
   'dashboard.openDeviceList': '查看设备列表',

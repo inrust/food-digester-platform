@@ -87,4 +87,10 @@ export interface DashboardOverviewView {
   };
   readonly latestAlarms: readonly AlarmSummaryView[];
   readonly deviceCards: readonly DeviceCardView[];
+  readonly deviceCardPage?: {
+    readonly pageNumber: number;
+    readonly pageSize: number;
+    readonly totalPages: number;
+    readonly totalDevices: number;
+  };
 }

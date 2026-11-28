@@ -3,7 +3,7 @@
   "info": {
     "title": "Bio-Nexa CMP Admin Dashboard API",
     "version": "0.1.0",
-    "description": "BE-DASH-01 管理后台总览聚合 API（Cognito 认证，dashboard:read——全角色持有）。GET /api/v1/admin/dashboard/overview 返回：有效 Contract 总数、设备总数及授权状态分布、在线数/在线率、今日（UTC）估算碳减排/能耗/处理量、最新业务告警（固定 5 条）与最多 10 台设备卡片摘要（固件、连接质量、耗材、允许动作）。Customer 角色强制 actor.customerId scope（汇总不串线）；平台角色返回全平台口径。连接状态、生命周期、运行状态和 License 四轴分离（DEC-010，不合并不派生单字段）；卡片动作只返回 command/allowed/denyReason，不在查询中执行命令。功能边界：不返回 AWS CPU、队列深度等运维指标。错误响应继承 openapi-base.json（CT-05）。",
+    "description": "BE-DASH-01 管理后台总览聚合 API（Cognito 认证，dashboard:read——全角色持有）。GET /api/v1/admin/dashboard/overview 返回：有效 Contract 总数、设备总数及授权状态分布、在线数/在线率、今日（UTC）估算碳减排/能耗/处理量、最新业务告警（固定 5 条）与按设备硬件 ID 升序、每页 10 台的设备卡片摘要（固件、连接质量、耗材、允许动作）。Customer 角色强制 actor.customerId scope（汇总不串线）；平台角色返回全平台口径。连接状态、生命周期、运行状态和 License 四轴分离（DEC-010，不合并不派生单字段）；卡片动作只返回 command/allowed/denyReason，不在查询中执行命令。功能边界：不返回 AWS CPU、队列深度等运维指标。错误响应继承 openapi-base.json（CT-05）。",
     "x-decision-versions": ["DEC-010@1.0.0", "DEC-024@1.0.0"],
     "x-decision-register-version": "1.40.0"
   },
@@ -24,11 +24,21 @@
         "operationId": "getDashboardOverview",
         "summary": "管理后台总览聚合（Customer scope 生效；无数据返回 0 而非错误）",
         "security": [{ "CognitoJwt": [] }],
+        "parameters": [
+          {
+            "name": "devicePage",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "default": 1 },
+            "description": "设备卡片页码。超出当前可见范围时返回最后一页。其他概览区块仍按完整授权范围计算。"
+          }
+        ],
         "responses": {
           "200": {
             "description": "总览聚合视图",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DashboardOverviewSuccess" } } }
           },
+          "400": { "$ref": "openapi-base.json#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "500": { "$ref": "#/components/responses/InternalError" }
@@ -272,6 +282,17 @@
           "deviceCards": { "$ref": "#/components/schemas/DashboardSectionStatus" }
         }
       },
+      "DashboardDeviceCardPage": {
+        "type": "object",
+        "required": ["pageNumber", "pageSize", "totalPages", "totalDevices"],
+        "additionalProperties": false,
+        "properties": {
+          "pageNumber": { "type": "integer", "minimum": 1, "description": "实际返回的页码" },
+          "pageSize": { "type": "integer", "const": 10 },
+          "totalPages": { "type": "integer", "minimum": 1, "description": "可见设备的总页数；没有设备时为 1" },
+          "totalDevices": { "type": "integer", "minimum": 0 }
+        }
+      },
       "DashboardOverview": {
         "type": "object",
         "required": ["generatedAt", "sections", "contracts", "devices", "esgToday", "latestAlarms", "deviceCards"],
@@ -293,8 +314,10 @@
           "deviceCards": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/DeviceCard" },
-            "description": "设备卡片摘要：scope 内按 deviceId 升序固定前 10 台；无数据为空数组"
-          }
+            "maxItems": 10,
+            "description": "当前页设备卡片摘要：授权范围内按入网序列号（设备硬件 ID）升序，每页 10 台；无数据为空数组"
+          },
+          "deviceCardPage": { "$ref": "#/components/schemas/DashboardDeviceCardPage" }
         }
       },
       "DashboardOverviewSuccess": {

@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { test } from './qa05-fixture.js';
-import { dashboard, json, layoutViolations, routeP0Apis, seedSession } from './qa05-api-fixtures.js';
+import { dashboard, json, layoutViolations, p0Alarm, routeP0Apis, seedSession } from './qa05-api-fixtures.js';
 
 const accountPath = '**/api/v1/admin/account/profile';
 
@@ -26,16 +26,46 @@ test('R01 CMP-01/02 platform shows account details on demand and previews ten of
     accountReads.push({ method: route.request().method(), query: new URL(route.request().url()).search });
     return json(route, { data: { userId, displayName } });
   });
-  const previewIds = Array.from({ length: 10 }, (_, index) => `cmp-device-${String(index + 1).padStart(2, '0')}`);
-  await page.route('**/api/v1/admin/dashboard/overview', (route) =>
-    json(route, {
+  const preview = Array.from({ length: 13 }, (_, index) => ({
+    ...dashboard.deviceCards[0],
+    deviceId: `cmp-device-${String(13 - index).padStart(2, '0')}`,
+    serialNumber: `HW-${String(index + 1).padStart(2, '0')}`,
+  }));
+  const previewIds = preview.slice(0, 10).map(({ deviceId }) => deviceId);
+  const pageReads: number[] = [];
+  let releaseSecondPage!: () => void;
+  const pendingSecondPage = new Promise<void>((resolve) => {
+    releaseSecondPage = resolve;
+  });
+  await page.route('**/api/v1/admin/dashboard/overview**', async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const pageNumber = Number(query.get('devicePage') ?? 1);
+    pageReads.push(pageNumber);
+    const secondPage = pageNumber === 2;
+    const failPage = secondPage && pageReads.length === 2;
+    if (secondPage && !failPage) await pendingSecondPage;
+    return json(route, {
       data: {
         ...dashboard,
+        contracts: secondPage ? { effectiveTotal: 999 } : dashboard.contracts,
         devices: { ...dashboard.devices, total: 13 },
-        deviceCards: previewIds.map((deviceId) => ({ ...dashboard.deviceCards[0], deviceId })),
+        latestAlarms: secondPage ? [] : [{ ...p0Alarm, deviceId: previewIds[0] }],
+        sections: failPage
+          ? {
+              ...dashboard.sections,
+              deviceCards: {
+                status: 'ERROR',
+                errorCode: 'DASHBOARD_SECTION_UNAVAILABLE',
+                requestId: 'req-preview-second',
+                dataUpdatedAt: null,
+              },
+            }
+          : dashboard.sections,
+        deviceCards: preview.slice((pageNumber - 1) * 10, pageNumber * 10),
+        deviceCardPage: { pageNumber, pageSize: 10, totalPages: 2, totalDevices: 13 },
       },
-    }),
-  );
+    });
+  });
   await page.route('https://cognito-idp.us-east-1.amazonaws.com/', (route) => json(route, {}));
 
   await page.goto('/dashboard');
@@ -68,12 +98,46 @@ test('R01 CMP-01/02 platform shows account details on demand and previews ten of
   await expect(page.getByTestId('metric-devices')).toContainText('可见设备总数');
   await expect(page.getByTestId('metric-devices').locator('.value')).toHaveText('13');
   await expect(page.getByTestId('device-preview-scope')).toHaveText('可见范围：全平台设备');
-  await expect(page.getByTestId('device-cards')).toContainText('最多预览 10 台设备');
+  await expect(page.getByTestId('device-cards')).toContainText('每页 10 台，按设备硬件 ID 升序排列。');
   await expect(page.getByTestId('device-preview-count')).toHaveText('已显示 10 台，可见设备共 13 台。');
   const cards = page.getByTestId('device-cards').locator('.device-card');
   expect(await cards.evaluateAll((elements) => elements.map((element) => element.getAttribute('data-testid')))).toEqual(
     previewIds.map((id) => `device-card-${id}`),
   );
+  const pager = page.getByRole('navigation', { name: '设备预览' });
+  const previous = pager.getByRole('button', { name: '上一页' });
+  const next = pager.getByRole('button', { name: '下一页' });
+  const pageNumber = pager.getByTestId('device-preview-page-number');
+  const cardSection = page.getByTestId('device-cards');
+  await expect(pageNumber).toHaveText('第 1 页');
+  await expect(previous).toBeDisabled();
+  await next.click();
+  await expect(cardSection.getByRole('alert')).toContainText('req-preview-second');
+  await expect(cards).toHaveCount(10);
+  await expect(pageNumber).toHaveText('第 1 页');
+  await cardSection.getByRole('button', { name: '重试' }).click();
+  await expect(cardSection).toHaveAttribute('aria-busy', 'true');
+  await expect(cards).toHaveCount(0);
+  await expect(next).toBeDisabled();
+  const previewAlarm = page.getByTestId(`alarm-${p0Alarm.alarmId}`);
+  await expect(previewAlarm).toContainText('HW-01');
+  releaseSecondPage();
+  await expect(pageNumber).toHaveText('第 2 页');
+  await expect(cards).toHaveCount(3);
+  await expect(page.getByTestId(`device-card-${previewIds[0]}`)).toHaveCount(0);
+  expect(await cards.evaluateAll((elements) => elements.map((element) => element.getAttribute('data-testid')))).toEqual(
+    preview.slice(10).map(({ deviceId }) => `device-card-${deviceId}`),
+  );
+  await expect(page.getByTestId('device-preview-count')).toHaveText('已显示 3 台，可见设备共 13 台。');
+  await expect(page.getByTestId('metric-contracts').locator('.value')).toHaveText('1');
+  await expect(previewAlarm).toContainText('HW-01');
+  await expect(next).toBeDisabled();
+  await previous.click();
+  await expect(pageNumber).toHaveText('第 1 页');
+  await expect(cards).toHaveCount(10);
+  await expect(previous).toBeDisabled();
+  expect(pageReads).toEqual([1, 2, 2, 1]);
+  expect(await layoutViolations(page)).toEqual([]);
   const link = page.getByRole('link', { name: '查看设备列表' });
   await expect(link).toHaveAttribute('href', '/devices/groups');
   await link.click();

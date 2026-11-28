@@ -38,9 +38,13 @@ test('端点齐备且 CognitoJwt 认证：仅 GET 总览（只读，无写路由
   const op = doc.paths[paths[0]].get;
   assert.equal(op.operationId, 'getDashboardOverview');
   assert.deepEqual(op.security, [{ CognitoJwt: [] }]);
-  for (const code of ['200', '401', '403']) {
+  for (const code of ['200', '400', '401', '403']) {
     assert.ok(op.responses[code], `缺少响应码 ${code}`);
   }
+  const [devicePage] = op.parameters;
+  assert.equal(devicePage.name, 'devicePage');
+  assert.equal(devicePage.schema.default, 1);
+  assert.equal(devicePage.schema.minimum, 1);
 });
 
 test('总览 DTO 齐备：Contract/设备分布/在线率/今日 ESG/最新告警/设备卡片；四轴分离不合并', () => {
@@ -56,6 +60,8 @@ test('总览 DTO 齐备：Contract/设备分布/在线率/今日 ESG/最新告�
     'latestAlarms',
     'deviceCards',
   ]);
+  assert.equal(overview.properties.deviceCards.maxItems, 10);
+  assert.equal(doc.components.schemas.DashboardDeviceCardPage.properties.pageSize.const, 10);
 
   // 指标定义固定：分母/时间窗口在描述中声明
   const devices = doc.components.schemas.DeviceSummary;
