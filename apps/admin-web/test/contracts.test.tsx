@@ -9,10 +9,11 @@
  * - API 装配：If-Match 乐观锁与请求体快照。
  */
 import { afterEach, assert, test } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { ApiClientError } from '../src/api/errors.js';
 import type { ApiClient, ApiRequestOptions } from '../src/api/http-client.js';
+import { ContractsController } from '../src/app/business-controllers.js';
 import { ContractsPage, resolveCustomerName } from '../src/pages/contracts/ContractsPage.js';
 import type { ContractsPageProps } from '../src/pages/contracts/ContractsPage.js';
 import { ContractNewPage } from '../src/pages/contracts/ContractNewPage.js';
@@ -163,6 +164,122 @@ test('列表：新建按钮按 contract:write 门控（Operator 禁用）', () =
   const button = screen.getByTestId('contract-new-open') as HTMLButtonElement;
   assert.equal(button.disabled, true);
   assert.ok(button.title.includes('contract:write'));
+});
+
+function renderListController(request: (path: string) => Promise<unknown>) {
+  const paths: string[] = [];
+  const api: ApiClient = {
+    request: async <T,>(path: string) => {
+      if (path.startsWith('/admin/customers?')) {
+        return { data: [{ id: 'cust-1', name: '绿洲酒店集团' }], meta: { nextCursor: null } } as T;
+      }
+      paths.push(path);
+      return (await request(path)) as T;
+    },
+  };
+  const opened: string[] = [];
+  render(
+    <ContractsController
+      api={api}
+      session={{ username: 'admin@example.com', roles: ['PlatformSuperAdmin'], customerId: null }}
+      onNavigate={(path) => opened.push(path)}
+    />,
+  );
+  return { paths, opened };
+}
+
+test('合约列表：单行设备计数失败后仍显示合约并可打开详情', async () => {
+  let failCount!: (error: Error) => void;
+  const pendingCount = new Promise<never>((_, reject) => {
+    failCount = reject;
+  });
+  const second = makeContract({ contractId: 'con-002', contractNumber: 'HT-2026-002' });
+  const { paths, opened } = renderListController(async (path) => {
+    if (path === '/admin/contracts') return { data: [makeContract(), second] };
+    if (path === '/admin/contracts/con-001/devices') return { data: [makeDeviceDetail()] };
+    if (path === '/admin/contracts/con-002/devices') return pendingCount;
+    assert.fail(`Unexpected request: ${path}`);
+  });
+
+  await screen.findByText('HT-2026-002');
+  const firstCount = screen.getByTestId('contract-device-count-con-001');
+  const secondCount = screen.getByTestId('contract-device-count-con-002');
+  await waitFor(() => assert.equal(firstCount.textContent, '1'));
+  assert.equal(secondCount.textContent, '—');
+  await act(async () => failCount(new TypeError('Failed to fetch')));
+  assert.equal(secondCount.textContent, '暂不可用');
+  assert.equal(firstCount.textContent, '1');
+  assert.equal(screen.queryByRole('alert'), null);
+  await userEvent.click(screen.getByTestId('contract-open-con-002'));
+  assert.deepEqual(opened, ['/contracts/detail?contractId=con-002']);
+  assert.deepEqual(paths, ['/admin/contracts', '/admin/contracts/con-001/devices', '/admin/contracts/con-002/devices']);
+});
+
+test('合约列表：切回全部省略筛选参数，忽略旧列表和计数响应', async () => {
+  const user = userEvent.setup();
+  let resolveOldList!: (value: { data: ContractView[] }) => void;
+  let resolveOldCount!: (value: { data: ContractDeviceDetailView[] }) => void;
+  const oldList = new Promise<{ data: ContractView[] }>((resolve) => {
+    resolveOldList = resolve;
+  });
+  const oldCount = new Promise<{ data: ContractDeviceDetailView[] }>((resolve) => {
+    resolveOldCount = resolve;
+  });
+  const filtered = '/admin/contracts?status=EXPIRED&customerId=cust-1';
+  const second = makeContract({ contractId: 'con-002', contractNumber: 'HT-2026-002' });
+  let listCalls = 0;
+  let firstCountCalls = 0;
+  const { paths } = renderListController(async (path) => {
+    if (path === '/admin/contracts') return { data: ++listCalls === 1 ? [makeContract()] : [makeContract(), second] };
+    if (path === filtered) return oldList;
+    if (path === '/admin/contracts/con-001/devices') return ++firstCountCalls === 1 ? oldCount : { data: [] };
+    if (path === '/admin/contracts/con-002/devices') return { data: [makeDeviceDetail()] };
+    assert.fail(`Unexpected request: ${path}`);
+  });
+
+  await screen.findByText('HT-2026-001');
+  assert.equal(screen.getByTestId('contract-device-count-con-001').textContent, '—');
+  await user.selectOptions(screen.getByTestId('contract-filter-status'), 'EXPIRED');
+  await user.selectOptions(screen.getByTestId('contract-filter-customer'), 'cust-1');
+  await user.click(screen.getByTestId('contract-filter-search'));
+  await user.selectOptions(screen.getByTestId('contract-filter-status'), '');
+  await user.selectOptions(screen.getByTestId('contract-filter-customer'), '');
+  await user.click(screen.getByTestId('contract-filter-search'));
+  await screen.findByText('HT-2026-002');
+  await waitFor(() => assert.equal(screen.getByTestId('contract-device-count-con-002').textContent, '1'));
+  await act(async () => {
+    resolveOldList({ data: [makeContract({ contractId: 'con-old', contractNumber: 'HT-OLD' })] });
+    resolveOldCount({ data: [makeDeviceDetail()] });
+  });
+
+  assert.equal(screen.queryByText('HT-OLD'), null);
+  assert.ok(screen.getByText('HT-2026-002'));
+  assert.equal(screen.getByTestId('contract-device-count-con-001').textContent, '0');
+  assert.equal(screen.getByTestId('contract-device-count-con-002').textContent, '1');
+  assert.deepEqual(paths, [
+    '/admin/contracts',
+    '/admin/contracts/con-001/devices',
+    filtered,
+    '/admin/contracts',
+    '/admin/contracts/con-001/devices',
+    '/admin/contracts/con-002/devices',
+  ]);
+});
+
+test('合约列表：主列表失败保留错误提示，重新筛选后可展示空列表', async () => {
+  let listCalls = 0;
+  const { paths } = renderListController(async (path) => {
+    assert.equal(path, '/admin/contracts');
+    if (++listCalls === 1) throw new ApiClientError(500, 'INTERNAL_ERROR', 'List unavailable', 'request-1');
+    return { data: [] };
+  });
+  const error = await screen.findByRole('alert');
+  assert.ok(error.textContent?.includes('request-1'));
+  assert.equal(screen.queryByTestId('table-empty'), null);
+  await userEvent.click(screen.getByTestId('contract-filter-search'));
+  await screen.findByTestId('table-empty');
+  assert.equal(screen.queryByRole('alert'), null);
+  assert.deepEqual(paths, ['/admin/contracts', '/admin/contracts']);
 });
 
 // ---------- 新建 ----------

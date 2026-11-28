@@ -244,6 +244,7 @@ export const ZH_CN: Readonly<Record<string, string>> = {
   'contract.checkSaved': '按编号检查是否已保存',
   'contract.noSavedContract': '未找到此编号的合约。可以保留当前内容并重试。',
   'contract.manageCustomers': '维护客户资料',
+  'contract.deviceCountUnavailable': '暂不可用',
   'contract.dateBasis': '按上海时间计算，开始日和结束日均计入有效期。',
   'contract.currentEndDate': '当前到期日为 {date}。',
   'contract.draftSaved': '合约 {number} 已保存为草稿。可现在关联设备，也可稍后从合约详情继续。',

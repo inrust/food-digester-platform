@@ -258,6 +258,7 @@ export const EN: Readonly<Record<string, string>> = {
   'contract.checkSaved': 'Check if the contract was saved',
   'contract.noSavedContract': 'No contract was found with this number. You can keep your changes and retry.',
   'contract.manageCustomers': 'Maintain customer records',
+  'contract.deviceCountUnavailable': 'Temporarily unavailable',
   'contract.dateBasis': 'Dates use Shanghai time. Both the start and end dates are included.',
   'contract.currentEndDate': 'The current end date is {date}.',
   'contract.draftSaved':

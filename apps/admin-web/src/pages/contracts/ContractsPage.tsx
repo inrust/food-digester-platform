@@ -5,7 +5,7 @@ import { translate } from '../../i18n/i18n.js';
  * 服务期限与派生状态展示；新建/详情导航。
  *
  * - 客户列：Contract 仅含 customerId，名称从 Customer 目录按 ID 解析（未解析显示 ID）；
- * - 设备数量：容器经 listContractDevices 确定性计数注入（不使用硬编码值；未知显示 —）；
+ * - 设备数量：逐行加载；请求失败的行显示暂不可用；
  * - 状态列：查询时点派生状态（DEC-007：合约状态标签，与 License 授权状态区分）；
  * - contract:write 仅 PlatformSuperAdmin（新建按钮按权限禁用）。
  */
@@ -31,8 +31,8 @@ export interface ContractsPageProps {
   readonly filter: ContractListFilter;
   readonly onApplyFilter: (filter: ContractListFilter) => void;
   readonly customerOptions: readonly CustomerOption[];
-  /** 设备计数（容器经 listContractDevices 确定性计数；缺省显示 —）。 */
-  readonly deviceCounts?: Readonly<Record<string, number>>;
+  /** 缺省表示尚无计数，null 表示读取失败。 */
+  readonly deviceCounts?: Readonly<Record<string, number | null>>;
   readonly onOpenNew: () => void;
   readonly onOpenCustomers?: () => void;
   readonly onOpenDetail: (contractId: string) => void;
@@ -154,11 +154,20 @@ export function ContractsPage({
             {
               key: 'deviceCount',
               header: translate('page.67e66eaaa568'),
-              render: (c) => (
-                <span data-testid={`contract-device-count-${c.contractId}`}>
-                  {deviceCounts?.[c.contractId] === undefined ? '—' : <NumberText value={deviceCounts[c.contractId]} />}
-                </span>
-              ),
+              render: (c) => {
+                const count = deviceCounts?.[c.contractId];
+                return (
+                  <span data-testid={`contract-device-count-${c.contractId}`}>
+                    {count === undefined ? (
+                      '—'
+                    ) : count === null ? (
+                      translate('contract.deviceCountUnavailable')
+                    ) : (
+                      <NumberText value={count} />
+                    )}
+                  </span>
+                );
+              },
             },
             {
               key: 'servicePeriod',

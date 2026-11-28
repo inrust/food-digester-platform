@@ -211,24 +211,38 @@ export function ContractsController({
       name: string;
     }[]
   >([]);
-  const [deviceCounts, setDeviceCounts] = useState<Readonly<Record<string, number>>>({});
+  const [deviceCounts, setDeviceCounts] = useState<Readonly<Record<string, number | null>>>({});
+  const listRequest = useRef(0);
   const load = useCallback(async () => {
-    setContracts((current) => ({ ...current, loading: true }));
+    const request = ++listRequest.current;
+    setContracts((current) => ({ rows: current.rows, loading: true }));
+    let rows: readonly ContractView[];
     try {
-      const rows = await listContracts(api, filter);
-      setContracts({ rows });
-      const counts = await Promise.all(
-        rows.map(
-          async (contract) =>
-            [contract.contractId, (await listContractDevices(api, contract.contractId)).length] as const,
-        ),
-      );
-      setDeviceCounts(Object.fromEntries(counts));
+      rows = await listContracts(api, filter);
     } catch (error) {
-      setContracts({ rows: [], error });
+      if (request === listRequest.current) setContracts({ rows: [], error });
+      return;
+    }
+    if (request !== listRequest.current) return;
+    setDeviceCounts({});
+    setContracts({ rows });
+    for (const { contractId } of rows) {
+      void listContractDevices(api, contractId)
+        .then((devices) => devices.length)
+        .catch(() => null)
+        .then((count) => {
+          if (request === listRequest.current) {
+            setDeviceCounts((current) => ({ ...current, [contractId]: count }));
+          }
+        });
     }
   }, [api, filter]);
-  useEffect(() => void load(), [load]);
+  useEffect(() => {
+    void load();
+    return () => {
+      listRequest.current += 1;
+    };
+  }, [load]);
   useEffect(() => {
     void collectAll((cursor) => fetchCustomers(api, { cursor, limit: 100 })).then(
       (items) => setCustomers(items.map((customer) => ({ customerId: customer.id, name: customer.name }))),
@@ -240,7 +254,10 @@ export function ContractsController({
       role={roleOf(session)}
       contracts={contracts}
       filter={filter}
-      onApplyFilter={setFilter}
+      onApplyFilter={(next) => {
+        listRequest.current += 1;
+        setFilter(next);
+      }}
       customerOptions={customers}
       deviceCounts={deviceCounts}
       onOpenNew={() => onNavigate('/contracts/new')}
