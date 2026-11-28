@@ -4,6 +4,7 @@ import { json, layoutViolations, p0Device, routeP0Apis, seedSession } from './qa
 
 const deviceId = p0Device.id;
 const peerId = 'dev-t07-peer';
+const peerHardwareId = 'SN-T07-PEER';
 const customerId = p0Device.customer.id;
 const at = '2026-09-10T00:00:00Z';
 const account = {
@@ -32,7 +33,9 @@ test('B/T07 R10 R17 创建并分配可重试，解除当前设备不等于停用
   let disabled = false;
   await page.route('**/api/v1/admin/devices/*', (route) => {
     const id = new URL(route.request().url()).pathname.split('/').at(-1);
-    return json(route, { data: { ...p0Device, id } });
+    return json(route, {
+      data: { ...p0Device, id, serialNumber: id === peerId ? peerHardwareId : p0Device.serialNumber },
+    });
   });
   await page.route('**/api/v1/admin/device-users**', (route) => {
     const request = route.request();
@@ -92,7 +95,7 @@ test('B/T07 R10 R17 创建并分配可重试，解除当前设备不等于停用
   expect(calls).toEqual([]);
   await page.goto(`/devices/manage?deviceId=${deviceId}`);
   await page.getByTestId('manage-device-users').click();
-  await expect(page.getByTestId('device-user-device-scope')).toContainText(deviceId);
+  await expect(page.getByTestId('device-user-device-scope')).toContainText(p0Device.serialNumber);
   await page.getByTestId('device-user-create').click();
   const create = page.getByTestId('device-user-create-dialog');
   await create.getByTestId('create-username').fill(account.username);
@@ -108,12 +111,12 @@ test('B/T07 R10 R17 创建并分配可重试，解除当前设备不等于停用
   await expect(page.getByTestId('action-notice')).toContainText('已创建并分配');
   await page.getByTestId('device-user-detail-du-t07').click();
   await expect(page.getByTestId('detail-customer')).toHaveText(account.customerName);
-  await expect(page.getByTestId('device-user-assignments')).not.toContainText(peerId);
+  await expect(page.getByTestId('device-user-assignments')).not.toContainText(peerHardwareId);
 
   await page.getByTestId('device-user-revoke').click();
   const revoke = page.getByTestId('device-user-revoke-dialog');
   await expect(revoke).toContainText('解除当前设备分配');
-  await expect(revoke).not.toContainText(peerId);
+  await expect(revoke).not.toContainText(peerHardwareId);
   await revoke.getByTestId('revoke-reason').fill('fixture removal');
   await revoke.getByTestId('revoke-submit').click();
   await expect(page.getByTestId('device-user-empty')).toBeVisible();
@@ -128,7 +131,7 @@ test('B/T07 R10 R17 创建并分配可重试，解除当前设备不等于停用
 
   await page.goto(`/device-users?deviceId=${peerId}&deviceUserId=du-t07`);
   await expect(page.getByTestId('device-user-detail')).toBeVisible();
-  await expect(page.getByTestId('device-user-assignments')).toContainText(peerId);
+  await expect(page.getByTestId('device-user-assignments')).toContainText(peerHardwareId);
   await page.getByTestId('device-user-disable').click();
   const disable = page.getByTestId('confirm-dialog');
   await expect(disable).toContainText('所有已分配设备');
@@ -145,8 +148,24 @@ test('B/T07 R15 旧授权直达定位合约或存量设备，并拒绝迟到详�
     json(route, { data: [], meta: { nextCursor: null } }),
   );
   const contractId = 't07-contract';
-  const bound = { deviceId, customerId, label: 'T07 当前关联', associationId: 'a-t07', canCreate: true };
-  const fallback = { deviceId: peerId, customerId, label: 'T07 存量设备', associationId: null, canCreate: true };
+  const bound = {
+    deviceId,
+    customerId,
+    label: p0Device.alias,
+    alias: p0Device.alias,
+    serialNumber: p0Device.serialNumber,
+    associationId: 'a-t07',
+    canCreate: true,
+  };
+  const fallback = {
+    deviceId: peerId,
+    customerId,
+    label: peerHardwareId,
+    alias: null,
+    serialNumber: peerHardwareId,
+    associationId: null,
+    canCreate: true,
+  };
   const license = {
     licenseId: 'lic-t07',
     deviceId,
@@ -216,6 +235,7 @@ test('B/T07 R15 旧授权直达定位合约或存量设备，并拒绝迟到详�
   await page.goto('/licenses?licenseId=lic-t07-legacy');
   await expect(page).toHaveURL(/deviceId=dev-t07-peer&licenseId=lic-t07-legacy$/);
   await expect(page.getByTestId('license-id')).toHaveText(legacy.licenseId);
+  await expect(page.getByTestId('license-workbench-scope')).toHaveText(`当前设备 ${peerHardwareId}`);
   await page.goto('/licenses?licenseId=lic-t07');
   await expect(page).toHaveURL(/contractId=t07-contract&deviceId=dev-p0&licenseId=lic-t07$/);
   await expect(page.getByTestId('license-id')).toHaveText(license.licenseId);

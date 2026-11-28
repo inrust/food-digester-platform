@@ -21,8 +21,7 @@ export interface ConsumableStatusFilter {
   readonly subregion?: string | null;
   readonly siteId?: string | null;
   readonly connectivity?: 'ONLINE' | 'OFFLINE' | null;
-  /** 设备 ID/序列号/别名。 */
-  readonly keyword?: string | null;
+  readonly serialNumber?: string | null;
   /** 阈值筛选（配合 consumableType；缺省任一已上报耗材）。 */
   readonly maxRemainingPercent?: number | null;
   readonly consumableType?: ConsumableType | null;
@@ -32,7 +31,7 @@ export interface ConsumableStatusFilter {
 
 export interface ConsumableRequestFilter {
   readonly customerId?: string | null;
-  readonly deviceId?: string | null;
+  readonly serialNumber?: string | null;
   readonly status?: ConsumableRequestStatus | null;
   readonly consumableType?: ConsumableType | null;
 }

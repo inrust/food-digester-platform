@@ -1529,7 +1529,7 @@ export const PAGE_EN: Readonly<Record<string, string>> = {
   'page.6c14bd7f6f9e': 'Close',
   'page.6c7dcbb73a59': 'Deactivated',
   'page.6c9da0502120': 'Consumables',
-  'page.6cd7c92cbd69': 'Serial number',
+  'page.6cd7c92cbd69': 'No.',
   'page.6d5b3a80ea3a': '” status is "Disabled"; devices currently associated with this site',
   'page.6dd194b747ea': 'Operator actorId',
   'page.6e0a3cd678cb': 'All failed target',

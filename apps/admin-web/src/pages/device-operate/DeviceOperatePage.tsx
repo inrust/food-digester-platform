@@ -1,3 +1,4 @@
+import { deviceLabel } from '../devices/device-identity.js';
 import type { ReactNode } from 'react';
 import { Button, Input, TextArea } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
@@ -305,12 +306,12 @@ export function DeviceOperatePage({
 
       {appliedDevice !== null ? (
         <section data-testid="device-status-panel" aria-label={translate('page.e8ba1e529354')}>
-          <h4>
+          <h4 className="device-identity-text">
             {translate('page.56bbe5daae4d')}
-            {appliedDevice.alias ?? appliedDevice.serialNumber}
+            {deviceLabel(appliedDevice)}
           </h4>
           <p className="field-hint" data-testid="operate-target">
-            {translate('deviceOperate.target')} · {appliedDevice.serialNumber} · {appliedDevice.id}
+            {translate('device.hardwareId')} · {appliedDevice.serialNumber}
           </p>
           <FourAxisBadges
             status={{
@@ -396,8 +397,8 @@ export function DeviceOperatePage({
       >
         {form !== null && commandDevice !== null ? (
           <div>
-            <p data-testid="command-target">
-              {translate('deviceOperate.target')} · {commandDevice.serialNumber} · {commandDevice.id}
+            <p className="device-identity-text" data-testid="command-target">
+              {translate('deviceOperate.target')} · {deviceLabel(commandDevice)}
             </p>
             <div className="dialog-field">
               <label htmlFor="command-select">{translate('page.a9870f07ca2d')}</label>

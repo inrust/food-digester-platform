@@ -410,7 +410,9 @@ test('R10 列表和旧版详情以客户名称展示归属，并分别展示账�
   assert.ok(within(detail).getByText('示例客户'));
   assert.ok(within(detail).getByText('一号操作员'));
   assert.ok(within(detail).getByText('operator01'));
-  assert.ok(within(screen.getByTestId('device-user-assignments')).getByText('dev-001'));
+  const assignments = within(screen.getByTestId('device-user-assignments'));
+  assert.ok(assignments.getByRole('columnheader', { name: '设备硬件 ID' }));
+  assert.equal(assignments.queryByText('dev-001'), null);
   assert.equal(within(detail).queryByText('cust-1'), null);
 });
 

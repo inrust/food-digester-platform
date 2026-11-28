@@ -166,6 +166,7 @@ export function createAdminLicenseHandlers(deps: AdminLicenseHandlerDeps): Admin
       ...(q.deviceId !== undefined ? { deviceId: q.deviceId } : {}),
       ...(q.status !== undefined ? { status: q.status } : {}),
       ...(q.keyword !== undefined ? { keyword: q.keyword } : {}),
+      ...(q.licenseOrSerial?.trim() ? { licenseOrSerial: q.licenseOrSerial.trim() } : {}),
       ...(q.cursor !== undefined ? { cursor: q.cursor } : {}),
       ...(q.limit !== undefined ? { limit: q.limit } : {}),
     });

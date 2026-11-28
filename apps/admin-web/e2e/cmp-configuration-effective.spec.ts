@@ -280,7 +280,7 @@ test('D/T11 R04 R19 legacy device bookmark opens scoped JSON evidence and copies
   });
 
   await page.goto('/configurations?targetDeviceId=dev-p0');
-  await expect(page.getByTestId('configuration-device-scope')).toContainText('dev-p0');
+  await expect(page.getByTestId('configuration-device-scope')).toContainText('SN-P0');
   await expect(page.getByTestId('menu-item-/configurations')).toHaveCount(0);
   await planOpener(page).click();
   await page.getByTestId('config-devices-load').click();

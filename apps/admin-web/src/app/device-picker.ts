@@ -1,3 +1,4 @@
+import { deviceLabel } from '../pages/devices/device-identity.js';
 import { useEffect, useState } from 'react';
 import type { ApiClient } from '../api/http-client.js';
 import type { DevicePickerOptions, DevicePickerState } from '../components/DeviceScopePicker.js';
@@ -30,7 +31,7 @@ function pickerOptions(devices: readonly DeviceView[]): DevicePickerOptions {
     sites: siteOptions,
     devices: devices.map((device) => ({
       value: device.id,
-      label: device.alias ? `${device.alias} (${device.serialNumber})` : device.serialNumber,
+      label: deviceLabel(device),
       siteId: device.site?.id ?? '',
     })),
   };

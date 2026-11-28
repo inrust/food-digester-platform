@@ -17,7 +17,7 @@
       },
       {
         "file": "admin-audit-api.json",
-        "sha256": "20ed769dd2a64dbd676d84d96197a50b518388012d5be4924562634be8621c10",
+        "sha256": "f235ae3ff5e649171809662e3ad48e5ee6000a9463fdba64ccff1ec7cf02c576",
         "status": "implemented"
       },
       {
@@ -32,17 +32,17 @@
       },
       {
         "file": "admin-configuration-api.json",
-        "sha256": "f528ba9c3c1bbaeadef615d1d0b59e1ad8ea26e56359b2e2837632972903a675",
+        "sha256": "53f666e1ff9f16397d40f8b18cff6c344870561778c3021191e942847e99357a",
         "status": "implemented"
       },
       {
         "file": "admin-consumable-api.json",
-        "sha256": "9212d97b2e9659a8d63f2647d885701cc4001e48216cb7229e816a8d88fd8593",
+        "sha256": "008c98c06b33d3abf34a4a30e7ac01952342ee4e0e47fd9f15cf876580272780",
         "status": "implemented"
       },
       {
         "file": "admin-consumable-request-api.json",
-        "sha256": "74f441f47efdc8e45c13e756dfae46c944a5ad2985a20613e3932b5cfe5565bc",
+        "sha256": "1936c9e0eef3ef56921834d3fcc59c4f579dcab56fd36fe8e0a5fc8432bb9be9",
         "status": "implemented"
       },
       {
@@ -67,7 +67,7 @@
       },
       {
         "file": "admin-device-api.json",
-        "sha256": "fb232161d96e42f878f97e629255bd6e3f39a4e8725077e992659007333b0196",
+        "sha256": "cc3acb6e8f95b460eb199a12158b1a2e10ba39ac50dd0bceccf00c876a8815aa",
         "status": "implemented"
       },
       {
@@ -102,12 +102,12 @@
       },
       {
         "file": "admin-license-api.json",
-        "sha256": "6c98b61cf98bf457948da96281492b1581fe08d7dc853780151dd9453f60eab2",
+        "sha256": "66587dbd0f95337ce533c3ee17d2443bcffdda37beb78e8635c61a01eb0b8810",
         "status": "implemented"
       },
       {
         "file": "admin-media-api.json",
-        "sha256": "a561df0ca09daf9e426874f58c338d56b1cf75c226f1ce0348d9ae51c8e02109",
+        "sha256": "2a1767bb38d11e714544aa59c558f427c286396e131c7ec0585820e363885216",
         "status": "implemented"
       },
       {
@@ -785,6 +785,15 @@
             }
           },
           {
+            "name": "deviceSerialNumber",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "在设备类型的审计条目中按入网序列号进行大小写不敏感的字面包含匹配"
+          },
+          {
             "name": "action",
             "in": "query",
             "required": false,
@@ -1352,6 +1361,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "serialNumber",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "按设备入网序列号进行大小写不敏感的字面包含匹配"
           }
         ],
         "responses": {
@@ -1824,6 +1842,15 @@
             }
           },
           {
+            "name": "serialNumber",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "按设备入网序列号进行大小写不敏感的字面包含匹配"
+          },
+          {
             "name": "maxRemainingPercent",
             "in": "query",
             "required": false,
@@ -2030,6 +2057,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "serialNumber",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "按设备入网序列号进行大小写不敏感的字面包含匹配"
           },
           {
             "name": "status",
@@ -3953,6 +3989,24 @@
               "type": "string"
             },
             "description": "关键字（序列号/别名/设备 id，大小写不敏感包含匹配）"
+          },
+          {
+            "name": "serialNumber",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "按设备入网序列号进行大小写不敏感的字面包含匹配"
+          },
+          {
+            "name": "deviceIds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "JSON 字符串数组，包含 1 至 40 个内部设备 ID，用于当前页关联记录的批量查询。继续应用租户范围和其他筛选。"
           }
         ],
         "responses": {
@@ -6176,6 +6230,15 @@
             }
           },
           {
+            "name": "licenseOrSerial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "匹配授权编号或设备入网序列号"
+          },
+          {
             "$ref": "#/components/parameters/Cursor"
           },
           {
@@ -6809,6 +6872,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "serialNumber",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "按设备入网序列号进行大小写不敏感的字面包含匹配"
           },
           {
             "name": "mediaType",
@@ -18928,6 +19000,16 @@
           },
           "label": {
             "type": "string"
+          },
+          "serialNumber": {
+            "type": "string",
+            "minLength": 1
+          },
+          "alias": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "canCreate": {
             "type": "boolean"

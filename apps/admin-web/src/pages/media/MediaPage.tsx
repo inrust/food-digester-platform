@@ -1,3 +1,4 @@
+import { deviceLabel, useDeviceIdentities } from '../devices/device-identity.js';
 import { FilterBar } from '../../components/FilterBar.js';
 import { Button, Input } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
@@ -52,7 +53,7 @@ interface PreviewState {
   readonly error?: unknown;
 }
 interface DraftFilter {
-  readonly deviceId: string;
+  readonly serialNumber: string;
   readonly mediaType: MediaType | '';
   readonly status: MediaStatus | '';
   readonly customerId: string;
@@ -60,7 +61,7 @@ interface DraftFilter {
   readonly to: string;
 }
 const EMPTY_DRAFT: DraftFilter = {
-  deviceId: '',
+  serialNumber: '',
   mediaType: '',
   status: '',
   customerId: '',
@@ -82,11 +83,14 @@ export function MediaPage({
 }: MediaPageProps) {
   const [draft, setDraft] = useState<DraftFilter>({
     ...EMPTY_DRAFT,
-    deviceId: filter.deviceId ?? '',
+    serialNumber: filter.serialNumber ?? '',
     mediaType: filter.mediaType ?? '',
     status: filter.status ?? '',
     customerId: filter.customerId ?? '',
   });
+  const deviceIdentities = useDeviceIdentities(
+    media.rows?.map((row) => (row.deviceId === device?.id ? null : row.deviceId)) ?? [],
+  );
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const inFlight = useRef(false);
   // 仅平台角色可跨 Customer 筛选（Customer 角色由服务端强制 actor.customerId）
@@ -99,7 +103,7 @@ export function MediaPage({
   const applyFilter = () => {
     if (fromInvalid || toInvalid || rangeInvalid) return;
     onApplyFilter({
-      deviceId: draft.deviceId.trim() === '' ? null : draft.deviceId.trim(),
+      serialNumber: draft.serialNumber.trim() || null,
       mediaType: draft.mediaType === '' ? null : draft.mediaType,
       status: draft.status === '' ? null : draft.status,
       customerId: isPlatformRole && draft.customerId.trim() !== '' ? draft.customerId.trim() : null,
@@ -137,8 +141,8 @@ export function MediaPage({
         </Button>
       </div>
       {device !== undefined ? (
-        <p data-testid="media-device-scope">
-          {translate('deviceWorkbench.scope', { name: device.alias ?? device.serialNumber, id: device.id })}
+        <p className="device-identity-text" data-testid="media-device-scope">
+          {translate('deviceWorkbench.scope', { name: deviceLabel(device) })}
         </p>
       ) : null}
       <p className="field-hint">{translate('page.2611c36de1a8')}</p>
@@ -195,12 +199,12 @@ export function MediaPage({
           </div>
           {device === undefined ? (
             <div className="filter-field">
-              <label htmlFor="media-filter-device">{translate('page.9a04e46a8d92')}</label>
+              <label htmlFor="media-filter-device">{translate('device.hardwareId')}</label>
               <Input
                 id="media-filter-device"
                 data-testid="media-filter-device"
-                value={draft.deviceId}
-                onChange={(event) => setDraft({ ...draft, deviceId: event.target.value })}
+                value={draft.serialNumber}
+                onChange={(event) => setDraft({ ...draft, serialNumber: event.target.value })}
               />
             </div>
           ) : null}
@@ -252,7 +256,14 @@ export function MediaPage({
           columns={[
             { key: 'fileName', header: translate('page.1275f6feb703'), render: (m) => m.fileName },
             { key: 'mediaType', header: translate('page.e4e46c7235d1'), render: (m) => mediaTypeLabel(m.mediaType) },
-            { key: 'deviceId', header: translate('page.01f2c16cda65'), render: (m) => m.deviceId },
+            {
+              key: 'deviceId',
+              header: translate('device.hardwareId'),
+              render: (row) =>
+                (row.deviceId === device?.id
+                  ? device.serialNumber
+                  : deviceIdentities.get(row.deviceId)?.serialNumber) ?? '—',
+            },
             { key: 'customerId', header: translate('page.f20687060126'), render: (m) => m.customerId },
             {
               key: 'captureTime',

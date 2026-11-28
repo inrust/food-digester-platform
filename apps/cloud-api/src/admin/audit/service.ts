@@ -13,6 +13,7 @@ import { observeDataPathPhase, observeDataPathSyncPhase } from '@fdp/observabili
  * - 只读：本模块不提供任何修改/删除路径（append-only 由 repository 拦截器强制）；
  * - 功能边界：不查询 CloudTrail 和基础设施日志。
  */
+import { hardwareIdContains } from '../device/repository.js';
 import type { DbClient, Page } from '@fdp/database';
 import { decodeKeysetCursor, encodeKeysetCursor, normalizeLimit, sanitizeAuditPayload } from '@fdp/database';
 import type { ActorContext } from '@fdp/auth';
@@ -133,6 +134,7 @@ export interface ListAuditLogsFilter {
   readonly customerId?: string | undefined;
   readonly objectType?: string | undefined;
   readonly objectId?: string | undefined;
+  readonly deviceSerialNumber?: string;
   readonly action?: string | undefined;
   readonly result?: string | undefined;
   readonly from?: string | undefined;
@@ -163,6 +165,16 @@ export async function listAuditLogs(
   if (filter.actorId) conditions.push({ actorId: filter.actorId });
   if (filter.objectType) conditions.push({ objectType: filter.objectType });
   if (filter.objectId) conditions.push({ objectId: filter.objectId });
+  if (filter.deviceSerialNumber) {
+    const devices = await deps.client.device.findMany({
+      where: {
+        serialNumber: hardwareIdContains(filter.deviceSerialNumber),
+        ...(actor.actorType === 'customer' && scopedCustomerId ? { customerId: scopedCustomerId } : {}),
+      },
+      select: { id: true },
+    });
+    conditions.push({ objectType: 'device', objectId: { in: devices.map(({ id }) => id) } });
+  }
   if (filter.action) conditions.push({ action: filter.action });
   if (filter.result) conditions.push({ result: filter.result });
   const from = parseTime(filter.from, 'from');

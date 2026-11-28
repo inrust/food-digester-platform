@@ -52,7 +52,14 @@
         "security": [{ "CognitoJwt": [] }],
         "parameters": [
           { "name": "targetModel", "in": "query", "required": false, "schema": { "type": "string" } },
-          { "name": "targetDeviceId", "in": "query", "required": false, "schema": { "type": "string" } }
+          { "name": "targetDeviceId", "in": "query", "required": false, "schema": { "type": "string" } },
+          {
+            "name": "serialNumber",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "按设备入网序列号进行大小写不敏感的字面包含匹配"
+          }
         ],
         "responses": {
           "200": {

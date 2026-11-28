@@ -67,6 +67,7 @@ export function createAdminConsumableHandlers(deps: AdminConsumableHandlerDeps):
       ...(q.siteId !== undefined ? { siteId: q.siteId } : {}),
       ...(q.connectivity !== undefined ? { connectivity: q.connectivity } : {}),
       ...(q.keyword !== undefined ? { keyword: q.keyword } : {}),
+      ...(q.serialNumber?.trim() ? { serialNumber: q.serialNumber.trim() } : {}),
       ...(q.maxRemainingPercent !== undefined
         ? { maxRemainingPercent: optionalPercent(q.maxRemainingPercent, 'maxRemainingPercent') }
         : {}),

@@ -1,3 +1,4 @@
+import { deviceLabel } from '../pages/devices/device-identity.js';
 import { deviceScopeMismatch } from './DeviceWorkbench.js';
 import {
   deviceGroupsReturnPath,
@@ -214,7 +215,7 @@ export function DeviceViewController({
             key={`${session.username}:${session.customerId}:${session.roles.join(',')}:${device.id}`}
             api={api}
             deviceId={device.id}
-            label={device.alias ?? device.serialNumber}
+            label={deviceLabel(device)}
           />
         ) : null
       }
@@ -295,7 +296,7 @@ export function DeviceManageController({
         deviceId ??
         (
           await collectAll((cursor) =>
-            fetchDevices(api, { keyword: serialNumber, customerId: session.customerId }, { cursor, limit: 100 }),
+            fetchDevices(api, { serialNumber, customerId: session.customerId }, { cursor, limit: 100 }),
           )
         ).find((candidate) => candidate.serialNumber === serialNumber)?.id;
       if (generation !== loadGeneration.current) return;
@@ -503,7 +504,7 @@ export function LicensesController({
         }
         const result = await fetchLicenses(
           api,
-          { status: filter.licenseStatus, keyword: filter.keyword, scope },
+          { status: filter.licenseStatus, licenseOrSerial: filter.keyword, scope },
           { ...(cursor ? { cursor } : {}), limit: 50 },
         );
         if (generation !== latestList.current) return;
@@ -605,13 +606,9 @@ export function LicensesController({
     <LicensesPage
       key={JSON.stringify([scopeKey, linkedId])}
       role={roleOf(session)}
-      scopeLabel={
-        contractId
-          ? translate('cmpT07.contractScope', { id: contractId })
-          : resolved?.devices[0]
-            ? translate('deviceWorkbench.scope', { name: resolved.devices[0].label, id: resolved.devices[0].deviceId })
-            : ''
-      }
+      scopeLabel={contractId ? translate('cmpT07.contractScope', { id: contractId }) : ''}
+      scopeDevice={contractId ? undefined : resolved?.devices[0]}
+      scopeDevices={resolved?.devices ?? []}
       list={list}
       appliedFilter={filter}
       onApplyFilter={setFilter}
@@ -676,7 +673,7 @@ export function ConfigurationsController({
             ? { targetDeviceId }
             : {
                 ...(filter.targetModel ? { targetModel: filter.targetModel } : {}),
-                ...(filter.targetDeviceId ? { targetDeviceId: filter.targetDeviceId } : {}),
+                ...(filter.serialNumber?.trim() ? { serialNumber: filter.serialNumber.trim() } : {}),
               }),
         });
         if (targetDeviceId !== undefined && rows.some((row) => row.targetDeviceId !== targetDeviceId)) {
@@ -748,14 +745,16 @@ export function ConfigurationsController({
           (error: unknown) => finish({ kind: 'error', version, error }),
         );
       }}
-      onCreate={({ targetModel, ...input }) =>
-        createConfiguration(
-          api,
-          targetDeviceId === undefined
-            ? { ...input, ...(targetModel !== undefined ? { targetModel } : {}) }
-            : { ...input, targetDeviceId },
-        )
-      }
+      onCreate={async ({ serialNumber, ...input }) => {
+        if (targetDeviceId !== undefined) return createConfiguration(api, { ...input, targetDeviceId });
+        if (serialNumber === undefined) return createConfiguration(api, input);
+        const matches = await collectAll((cursor) =>
+          fetchDevices(api, { serialNumber, customerId: session.customerId }, { cursor, limit: 100 }),
+        );
+        const target = matches.find((candidate) => candidate.serialNumber === serialNumber);
+        if (!target) throw new Error(translate('device.hardwareIdNotFound'));
+        return createConfiguration(api, { ...input, targetDeviceId: target.id });
+      }}
       onCreateVersion={(id, input) => createConfigurationVersion(api, id, input)}
       onPublish={(id, version, input) => publishConfigurationVersion(api, id, version, input)}
     />
@@ -1010,7 +1009,7 @@ function AlarmsInstance({ api, session, search, onNavigate, device }: AlarmsCont
         devices.status === 'fulfilled'
           ? devices.value.flatMap((d) =>
               d.customer && d.site
-                ? [{ ...option(d.id, d.alias ?? d.serialNumber), customerId: d.customer.id, siteId: d.site.id }]
+                ? [{ ...option(d.id, deviceLabel(d)), customerId: d.customer.id, siteId: d.site.id }]
                 : [],
             )
           : [],

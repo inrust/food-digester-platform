@@ -1,3 +1,4 @@
+import { deviceLabel, useDeviceIdentities } from '../devices/device-identity.js';
 import { Button, Input } from '../../components/ui.js';
 import { hasPermission } from '@fdp/auth/browser';
 import { translate } from '../../i18n/i18n.js';
@@ -48,6 +49,7 @@ import type {
 export interface EligibleDeviceOption {
   readonly deviceId: string;
   readonly label: string;
+  readonly serialNumber?: string;
 }
 export type CampaignDetailState =
   | {
@@ -138,6 +140,16 @@ export function OtaCampaignsPage({
   const [busy, setBusy] = useState(false);
   const readyDetail = detail.kind === 'ready' ? detail : null;
   const campaign = readyDetail?.campaign ?? null;
+  const knownDevices = new Map(eligibleDevices.map((device) => [device.deviceId, device]));
+  const targetDevices = useDeviceIdentities(
+    readyDetail?.targets.rows?.map(({ deviceId }) => (knownDevices.get(deviceId)?.serialNumber ? null : deviceId)) ??
+      [],
+  );
+  const targetLabel = (id: string) => {
+    const current = knownDevices.get(id);
+    const device = targetDevices.get(id);
+    return current?.label ?? (device ? deviceLabel(device) : '—');
+  };
   const failedTargets = readyDetail?.targets.rows?.filter((t) => t.status === 'FAILED') ?? [];
   const runAction = async (execute: () => Promise<void>) => {
     if (inFlight.current) return;
@@ -577,7 +589,12 @@ export function OtaCampaignsPage({
             <CursorTable
               ariaLabel={translate('page.ee3cdd7dc748')}
               columns={[
-                { key: 'deviceId', header: translate('page.01f2c16cda65'), render: (t) => t.deviceId },
+                {
+                  key: 'deviceId',
+                  header: translate('device.hardwareId'),
+                  render: (t) =>
+                    knownDevices.get(t.deviceId)?.serialNumber ?? targetDevices.get(t.deviceId)?.serialNumber ?? '—',
+                },
                 {
                   key: 'batchNo',
                   header: translate('page.6b2cf249edf5'),
@@ -730,7 +747,7 @@ export function OtaCampaignsPage({
                             )
                           }
                         />
-                        {t.deviceId}
+                        {targetLabel(t.deviceId)}
                         {translate('page.d9182c87f366') + ' '}
                         <NumberText value={t.batchNo} />）
                       </label>

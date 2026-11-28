@@ -10,6 +10,7 @@
  * - 状态列表不读取或返回 Site 联系人；独立按需端点仅允许
  *   PlatformSuperAdmin/PlatformOperator/CustomerAdmin，且 Customer 角色强制租户隔离。
  */
+import { hardwareIdContains } from '../admin/device/repository.js';
 import { decodeKeysetCursor, encodeKeysetCursor, normalizeLimit } from '@fdp/database';
 import type { DbClient, Page } from '@fdp/database';
 import {
@@ -183,6 +184,7 @@ export interface ListConsumablesFilter {
   readonly connectivity?: string | undefined;
   /** 设备 ID/序列号/别名关键字。 */
   readonly keyword?: string | undefined;
+  readonly serialNumber?: string;
   /** 阈值筛选：指定耗材（缺省任一已上报耗材）remainingPercent 低于该值。 */
   readonly maxRemainingPercent?: number | undefined;
   readonly consumableType?: string | undefined;
@@ -319,6 +321,7 @@ export async function listConsumableStatus(
         ...(filter.siteId !== undefined ? { siteId: filter.siteId } : {}),
         ...(filter.region !== undefined ? { site: { region: filter.region } } : {}),
         ...(filter.subregion !== undefined ? { site: { subregion: filter.subregion } } : {}),
+        ...(filter.serialNumber ? { serialNumber: hardwareIdContains(filter.serialNumber) } : {}),
         ...(filter.keyword !== undefined && filter.keyword.trim() !== ''
           ? {
               OR: [

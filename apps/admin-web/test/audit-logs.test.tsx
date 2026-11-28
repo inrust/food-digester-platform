@@ -95,7 +95,7 @@ test('筛选：actor/Customer/对象/动作/结果/时间全字段回调（时�
   await user.type(screen.getByTestId('audit-filter-actor'), 'admin@example.com');
   await user.type(screen.getByTestId('audit-filter-customer'), 'cust-1');
   await user.type(screen.getByTestId('audit-filter-object-type'), 'device');
-  await user.type(screen.getByTestId('audit-filter-object-id'), 'dev-001');
+  await user.type(screen.getByTestId('audit-filter-object-id'), 'SN-001');
   await user.type(screen.getByTestId('audit-filter-action'), 'device.suspend');
   await user.selectOptions(screen.getByTestId('audit-filter-result'), 'FAILURE');
   fireEvent.change(screen.getByTestId('audit-filter-from'), { target: { value: '2026-09-01T10:00' } });
@@ -106,7 +106,7 @@ test('筛选：actor/Customer/对象/动作/结果/时间全字段回调（时�
   assert.equal(applied?.actorId, 'admin@example.com');
   assert.equal(applied?.customerId, 'cust-1');
   assert.equal(applied?.objectType, 'device');
-  assert.equal(applied?.objectId, 'dev-001');
+  assert.equal(applied?.deviceSerialNumber, 'SN-001');
   assert.equal(applied?.action, 'device.suspend');
   assert.equal(applied?.result, 'FAILURE');
   assert.equal(applied?.from, '2026-09-01T02:00:00.000Z');

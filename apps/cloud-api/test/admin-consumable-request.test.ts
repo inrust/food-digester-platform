@@ -318,6 +318,19 @@ describe('权限与租户隔离', () => {
     assert.equal((await h.detail(req(otherCustomerAdmin, { params: { requestId } }))).status, 404);
     const list = await h.list(req(otherCustomerAdmin, {}));
     assert.equal((list.body as ListBody).data.length, 0, '租户隔离：他 Customer 不可见');
+    const { serialNumber } = await prisma.device.findUniqueOrThrow({ where: { id: deviceId } });
+    const ownHardware = await h.list(req(customerAdmin, { query: { serialNumber: serialNumber.toLowerCase() } }));
+    assert.deepEqual(
+      (ownHardware.body as ListBody).data.map((row) => row.requestId),
+      [requestId],
+    );
+    for (const [actor, search] of [
+      [customerAdmin, deviceId],
+      [otherCustomerAdmin, serialNumber],
+    ] as const) {
+      const response = await h.list(req(actor, { query: { serialNumber: search } }));
+      assert.deepEqual((response.body as ListBody).data, []);
+    }
     // Auditor 跨 Customer 只读
     assert.equal((await h.detail(req(auditor, { params: { requestId } }))).status, 200);
     // 未认证 401；不存在 404

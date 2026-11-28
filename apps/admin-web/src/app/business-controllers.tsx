@@ -1,3 +1,4 @@
+import { deviceLabel } from '../pages/devices/device-identity.js';
 import { licenseWorkbenchPath } from '../router/device-navigation.js';
 import { translate } from '../i18n/i18n.js';
 import { hasPermission } from '@fdp/auth/browser';
@@ -524,7 +525,8 @@ export function ConsumablesController({
           )
           .map((device) => ({
             value: device.id,
-            label: [device.alias, device.serialNumber, device.id].filter(Boolean).join(' · '),
+            label: deviceLabel(device),
+            serialNumber: device.serialNumber,
           }));
       }}
       onCreateRequest={(deviceId, type, note) => createConsumableRequest(api, deviceId, type, note)}

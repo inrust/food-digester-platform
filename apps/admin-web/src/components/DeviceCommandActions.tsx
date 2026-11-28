@@ -20,10 +20,11 @@ export interface CommandSubmitResult {
 }
 export interface DeviceCommandActionsProps {
   readonly deviceId: string;
+  readonly serialNumber: string;
   readonly actions: readonly CommandActionView[];
   readonly onSubmit: (deviceId: string, command: string) => Promise<CommandSubmitResult>;
 }
-export function DeviceCommandActions({ deviceId, actions, onSubmit }: DeviceCommandActionsProps) {
+export function DeviceCommandActions({ deviceId, serialNumber, actions, onSubmit }: DeviceCommandActionsProps) {
   const [pendingCommand, setPendingCommand] = useState<{
     command: string;
     label: string;
@@ -101,7 +102,7 @@ export function DeviceCommandActions({ deviceId, actions, onSubmit }: DeviceComm
       <ConfirmDialog
         open={pendingCommand !== null}
         title={translate('page.b56d9ac6c5a0') + (pendingLabel ?? '')}
-        description={translate('ui.80415e0eb792') + ' ' + deviceId + translate('ui.15364650595e')}
+        description={translate('ui.80415e0eb792') + ' ' + serialNumber + translate('ui.15364650595e')}
         confirmText={translate('ui.00bb4a6304c0')}
         onConfirm={() => void confirm()}
         onCancel={() => setPendingCommand(null)}

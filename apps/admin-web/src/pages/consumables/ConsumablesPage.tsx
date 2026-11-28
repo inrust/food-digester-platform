@@ -1,10 +1,11 @@
+import { useDeviceIdentities } from '../devices/device-identity.js';
 import { FilterBar } from '../../components/FilterBar.js';
 import { Button, Input, TextArea } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
 /**
  * FE-18 耗材状态与更换申请页（/consumables）：耗材列表 + 更换申请两区域。
  *
- * - 耗材列表：Region/Subregion/Site、连接状态、关键字（ID/序列号/别名）、阈值筛选；
+ * - 耗材列表：Region/Subregion/Site、连接状态、设备硬件 ID、阈值筛选；
  *   显示标准耗材名称、百分比（unknown 仅文本不画进度条）、observedAt/stale 徽标；
  *   阈值颜色（<10%/10~30%/>30%）为暂定展示阈值，由 prop（字典/配置）驱动；
  * - 联系方式：列表不含 PII，点击后调用独立授权端点按需加载；
@@ -44,6 +45,8 @@ import type {
   ConsumableType,
   ConsumableValueView,
 } from './types.js';
+type RequestDeviceOption = FilterOption & { readonly serialNumber: string };
+
 export interface ConsumablesPageProps {
   readonly role: Role;
   readonly status: {
@@ -65,7 +68,7 @@ export interface ConsumablesPageProps {
   readonly legacyCreationOffered?: boolean;
   readonly requestFilter: ConsumableRequestFilter;
   readonly onApplyRequestFilter: (filter: ConsumableRequestFilter) => void;
-  readonly onLoadRequestDevices: () => Promise<readonly FilterOption[]>;
+  readonly onLoadRequestDevices: () => Promise<readonly RequestDeviceOption[]>;
   readonly onCreateRequest: (
     deviceId: string,
     consumableType: ConsumableType,
@@ -146,7 +149,7 @@ function RequestNotes({ request }: { readonly request: ConsumableRequestView }) 
 
 type RequestDeviceOptions =
   | { readonly kind: 'loading' }
-  | { readonly kind: 'ready'; readonly options: readonly FilterOption[] }
+  | { readonly kind: 'ready'; readonly options: readonly RequestDeviceOption[] }
   | { readonly kind: 'error'; readonly error: unknown };
 const EMPTY_CREATE_DRAFT = { deviceId: '', consumableType: '' as ConsumableType | '', note: '' };
 const EMPTY_STATUS_DRAFT: StatusDraft = {
@@ -154,7 +157,7 @@ const EMPTY_STATUS_DRAFT: StatusDraft = {
   subregion: '',
   siteId: '',
   connectivity: '',
-  keyword: '',
+  serialNumber: '',
   maxRemainingPercent: '',
   consumableType: '',
   customerId: '',
@@ -164,7 +167,7 @@ interface StatusDraft {
   readonly subregion: string;
   readonly siteId: string;
   readonly connectivity: 'ONLINE' | 'OFFLINE' | '';
-  readonly keyword: string;
+  readonly serialNumber: string;
   readonly maxRemainingPercent: string;
   readonly consumableType: ConsumableType | '';
   readonly customerId: string;
@@ -227,18 +230,18 @@ export function ConsumablesPage({
     subregion: statusFilter.subregion ?? '',
     siteId: statusFilter.siteId ?? '',
     connectivity: statusFilter.connectivity ?? '',
-    keyword: statusFilter.keyword ?? '',
+    serialNumber: statusFilter.serialNumber ?? '',
     customerId: statusFilter.customerId ?? '',
   });
   const [requestDraft, setRequestDraft] = useState<{
     status: ConsumableRequestStatus | '';
     consumableType: ConsumableType | '';
-    deviceId: string;
+    serialNumber: string;
     customerId: string;
   }>({
     status: requestFilter.status ?? '',
     consumableType: requestFilter.consumableType ?? '',
-    deviceId: requestFilter.deviceId ?? '',
+    serialNumber: requestFilter.serialNumber ?? '',
     customerId: requestFilter.customerId ?? '',
   });
   const [contacts, setContacts] = useState<
@@ -251,6 +254,12 @@ export function ConsumablesPage({
       >
     >
   >({});
+  const statusHardwareIds = new Map(status.rows?.map((row) => [row.deviceId, row.serialNumber]));
+  const devices = useDeviceIdentities(
+    requests.rows?.map((row) => (statusHardwareIds.has(row.deviceId) ? null : row.deviceId)) ?? [],
+  );
+  const requestHardwareId = (deviceId: string) =>
+    statusHardwareIds.get(deviceId) ?? devices.get(deviceId)?.serialNumber ?? '—';
   const [action, setAction] = useState<ActionTarget | null>(null);
   const [actionNote, setActionNote] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
@@ -272,7 +281,7 @@ export function ConsumablesPage({
   const visibleDevices =
     deviceOptions.kind === 'ready'
       ? deviceOptions.options.filter(
-          (option) => option.value === createDraft.deviceId || option.label.toLowerCase().includes(search),
+          (option) => option.value === createDraft.deviceId || option.serialNumber.toLowerCase().includes(search),
         )
       : [];
   const loadRequestDevices = async () => {
@@ -407,7 +416,7 @@ export function ConsumablesPage({
                     subregion: statusDraft.subregion.trim() === '' ? null : statusDraft.subregion.trim(),
                     siteId: statusDraft.siteId.trim() === '' ? null : statusDraft.siteId.trim(),
                     connectivity: statusDraft.connectivity === '' ? null : statusDraft.connectivity,
-                    keyword: statusDraft.keyword.trim() === '' ? null : statusDraft.keyword.trim(),
+                    serialNumber: statusDraft.serialNumber.trim() === '' ? null : statusDraft.serialNumber.trim(),
                     maxRemainingPercent:
                       statusDraft.maxRemainingPercent === '' ? null : Number(statusDraft.maxRemainingPercent),
                     consumableType: statusDraft.consumableType === '' ? null : statusDraft.consumableType,
@@ -477,12 +486,12 @@ export function ConsumablesPage({
             </select>
           </div>
           <div className="filter-field">
-            <label htmlFor="consumable-filter-keyword">{translate('page.7f904bb70f96')}</label>
+            <label htmlFor="consumable-filter-keyword">{translate('device.hardwareId')}</label>
             <Input
               id="consumable-filter-keyword"
               data-testid="consumable-filter-keyword"
-              value={statusDraft.keyword}
-              onChange={(event) => setStatusDraft({ ...statusDraft, keyword: event.target.value })}
+              value={statusDraft.serialNumber}
+              onChange={(event) => setStatusDraft({ ...statusDraft, serialNumber: event.target.value })}
             />
           </div>
           <div className="filter-field">
@@ -542,7 +551,7 @@ export function ConsumablesPage({
               },
               { key: 'subregion', header: translate('page.ff0beacd69e2'), render: (row) => row.site?.subregion ?? '—' },
               { key: 'site', header: translate('page.619bc67325a4'), render: (row) => row.site?.name ?? '—' },
-              { key: 'deviceId', header: translate('page.d79416b3896a'), render: (row) => row.deviceId },
+              { key: 'deviceId', header: translate('device.hardwareId'), render: (row) => row.serialNumber },
               { key: 'alias', header: translate('page.270ec5a97320'), render: (row) => row.alias ?? '—' },
               {
                 key: 'connectivity',
@@ -644,7 +653,7 @@ export function ConsumablesPage({
                 onApplyRequestFilter({
                   status: requestDraft.status === '' ? null : requestDraft.status,
                   consumableType: requestDraft.consumableType === '' ? null : requestDraft.consumableType,
-                  deviceId: requestDraft.deviceId.trim() === '' ? null : requestDraft.deviceId.trim(),
+                  serialNumber: requestDraft.serialNumber.trim() === '' ? null : requestDraft.serialNumber.trim(),
                 })
               }
             >
@@ -695,12 +704,12 @@ export function ConsumablesPage({
             </select>
           </div>
           <div className="filter-field">
-            <label htmlFor="request-filter-device">{translate('page.9a04e46a8d92')}</label>
+            <label htmlFor="request-filter-device">{translate('device.hardwareId')}</label>
             <Input
               id="request-filter-device"
               data-testid="request-filter-device"
-              value={requestDraft.deviceId}
-              onChange={(event) => setRequestDraft({ ...requestDraft, deviceId: event.target.value })}
+              value={requestDraft.serialNumber}
+              onChange={(event) => setRequestDraft({ ...requestDraft, serialNumber: event.target.value })}
             />
           </div>
         </FilterBar>
@@ -714,7 +723,11 @@ export function ConsumablesPage({
                 header: translate('page.7ec0fb7045d8'),
                 render: (req: ConsumableRequestView) => <TimeText iso={req.requestedAt} />,
               },
-              { key: 'deviceId', header: translate('page.01f2c16cda65'), render: (req) => req.deviceId },
+              {
+                key: 'deviceId',
+                header: translate('device.hardwareId'),
+                render: (req) => requestHardwareId(req.deviceId),
+              },
               {
                 key: 'consumableType',
                 header: translate('page.6c9da0502120'),
@@ -735,7 +748,11 @@ export function ConsumablesPage({
                 render: (req) =>
                   translate(req.source === 'DEVICE' ? 'consumables.sourceDevice' : 'consumables.sourceAdmin'),
               },
-              { key: 'requestedBy', header: translate('page.880ab989a872'), render: (req) => req.requestedBy },
+              {
+                key: 'requestedBy',
+                header: translate('page.880ab989a872'),
+                render: (req) => (req.source === 'DEVICE' ? requestHardwareId(req.deviceId) : req.requestedBy),
+              },
               { key: 'processedBy', header: translate('page.3e132a2a8e75'), render: (req) => req.processedBy ?? '—' },
               {
                 key: 'stageNotes',
@@ -866,7 +883,7 @@ export function ConsumablesPage({
           </div>
         ) : null}
         <div className="dialog-field">
-          <label htmlFor="consumable-create-device">{translate('page.9a04e46a8d92')}</label>
+          <label htmlFor="consumable-create-device">{translate('device.hardwareId')}</label>
           <select
             id="consumable-create-device"
             data-testid="consumable-create-device"

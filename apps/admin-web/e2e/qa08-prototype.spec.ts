@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { test } from './qa08-fixture.js';
 import type { Qa08 } from './qa08-fixture.js';
 import { layoutViolations } from './qa05-api-fixtures.js';
@@ -51,9 +51,8 @@ async function axes(page: Page, container: string) {
   }))
     await expect(group.locator(`[data-axis="${axis}"]`)).toHaveAttribute('data-value', value);
 }
-async function columns(page: Page, scopeId: string, names: string[]) {
-  for (const name of names)
-    await expect(page.getByTestId(scopeId).getByRole('columnheader', { name, exact: true })).toBeVisible();
+async function columns(scope: Locator, names: string[]) {
+  for (const name of names) await expect(scope.getByRole('columnheader', { name, exact: true })).toBeVisible();
 }
 async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<void>) {
   const f = q.f;
@@ -77,7 +76,7 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
     case 'dashboard.commands':
       for (const command of ['START', 'STOP', 'REBOOT']) {
         await page.getByTestId(`action-${command}-${f.deviceId}`).click();
-        await expect(page.getByTestId('confirm-dialog')).toContainText(f.deviceId);
+        await expect(page.getByTestId('confirm-dialog')).toContainText(f.serial);
         const before = q.calls.filter((c) => c.method === 'POST').length;
         await close(page);
         expect(q.calls.filter((c) => c.method === 'POST').length).toBe(before);
@@ -188,7 +187,7 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
       q.guards.entryPermissions = true;
       break;
     case 'device-operate.activities':
-      await columns(page, 'activity-table', ['时间', '级别', '内容']);
+      await columns(page.getByTestId('activity-table'), ['时间', '级别', '内容']);
       await expect(page.getByTestId('activity-table')).toContainText(f.activity);
       await page.getByTestId('activity-filter-level').selectOption('INFO');
       await page.getByTestId('activity-filter-search').click();
@@ -198,18 +197,18 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
       await expect(page.getByTestId('activity-export-csv')).toHaveCount(0);
       break;
     case 'device-group.filters':
-      await page.getByTestId('device-keyword').fill(f.alias);
+      await page.getByTestId('device-keyword').fill(f.serial);
       await page.getByTestId('device-search').click();
-      await expect.poll(() => q.calls.some((c) => c.query.keyword === f.alias)).toBe(true);
+      await expect.poll(() => q.calls.some((c) => c.query.serialNumber === f.serial)).toBe(true);
       await page.getByTestId('device-reset').click();
       await expect(page.getByTestId('device-keyword')).toHaveValue('');
       break;
     case 'device-group.columns':
-      await columns(page, 'device-groups-page', [
+      await columns(page.getByRole('table', { name: '设备群列表' }), [
         '序号',
         '设备区域',
         '设备子区域',
-        '设备唯一ID',
+        '设备硬件 ID',
         '设备别名',
         '关联合约名称',
         '租期期限',
@@ -227,7 +226,7 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
       await expect(page.getByTestId('device-manage-page')).toContainText(f.alias);
       break;
     case 'device-group.onboarding':
-      await columns(page, 'onboarding-review', ['设备唯一ID（序列号）', '申请日期']);
+      await columns(page.getByTestId('onboarding-review'), ['设备硬件 ID', '申请日期']);
       await expect(page.getByTestId('onboarding-review')).toContainText(f.request.serialNumber);
       await page.getByTestId(`detail-${f.requestId}`).click();
       await expect(page.getByTestId('request-detail')).toContainText(f.request.serialNumber);
@@ -289,22 +288,22 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
       await expect(page).toHaveURL(/\/devices\/groups$/);
       break;
     case 'device-consumable.filters':
-      await page.getByTestId('consumable-filter-keyword').fill(f.alias);
+      await page.getByTestId('consumable-filter-keyword').fill(f.serial);
       await page.getByTestId('consumable-search').click();
-      await expect.poll(() => q.calls.some((c) => c.query.keyword === f.alias)).toBe(true);
+      await expect.poll(() => q.calls.some((c) => c.query.serialNumber === f.serial)).toBe(true);
       await page.getByTestId('consumable-reset').click();
       await expect(page.getByTestId('consumable-filter-keyword')).toHaveValue('');
       break;
     case 'device-consumable.columns':
-      await columns(page, 'consumable-table', [
+      await columns(page.getByTestId('consumable-table'), [
         '设备区域',
         '设备子区域',
-        '设备唯一ID',
+        '设备硬件 ID',
         '设备别名',
         '碳包预估剩余百分比',
         '活性菌预估剩余百分比',
       ]);
-      for (const value of [f.region, f.subregion, f.deviceId, f.alias])
+      for (const value of [f.region, f.subregion, f.serial, f.alias])
         await expect(page.getByTestId('consumable-table')).toContainText(value);
       await expect(page.getByTestId(`consumable-carbon-${f.deviceId}`)).toContainText('31%');
       await expect(page.getByTestId(`consumable-bio-${f.deviceId}`)).toContainText('unknown');
@@ -317,7 +316,7 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
       await expect(page.getByTestId(`consumable-contact-info-${f.deviceId}`)).toContainText(f.phone);
       break;
     case 'device-consumable.requests':
-      await columns(page, 'consumable-requests-table', ['用户申请时间', '处理状态']);
+      await columns(page.getByTestId('consumable-requests-table'), ['用户申请时间', '处理状态']);
       await expect(page.getByTestId(`consumable-request-status-${f.requestId}`)).toContainText('待处理');
       for (const action of ['process', 'complete']) {
         if (action === 'complete') {
@@ -349,7 +348,7 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
       }
       break;
     case 'contract-modify.columns':
-      await columns(page, 'contract-list', ['合约编号', '客户', '设备数量', '服务期限', '状态（合约）']);
+      await columns(page.getByTestId('contract-list'), ['合约编号', '客户', '设备数量', '服务期限', '状态（合约）']);
       await expect(page.getByTestId('contract-list')).toContainText(f.contractNumber);
       await expect(page.getByTestId('contract-open-customers')).toHaveCount(0);
       await expect(page.getByTestId('contract-list')).toContainText(f.customer);
@@ -362,7 +361,7 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
       break;
     case 'contract-modify.detail':
       await page.getByTestId(`contract-open-${f.contractId}`).click();
-      await expect(page.getByTestId('contract-devices-table')).toContainText(f.deviceId);
+      await expect(page.getByTestId('contract-devices-table')).toContainText(f.serial);
       await expect(page.getByTestId('contract-open-licenses')).toHaveCount(0);
       await page.getByTestId('contract-edit-open').click();
       await expect(page.getByTestId('contract-edit-name')).toHaveValue(f.contractName);
@@ -402,16 +401,16 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
       await expect(page).toHaveURL(/\/contracts$/);
       break;
     case 'contract-detail.devices':
-      await columns(page, 'contract-devices-table', [
+      await columns(page.getByTestId('contract-devices-table'), [
         '区域',
         '子区域',
-        '唯一 ID',
+        '设备硬件 ID',
         '别名',
         '软件版本',
         '四轴状态',
         '授权状态（License，独立）',
       ]);
-      for (const value of [f.region, f.subregion, f.deviceId, f.alias, f.firmware])
+      for (const value of [f.region, f.subregion, f.serial, f.alias, f.firmware])
         await expect(page.getByTestId('contract-devices-table')).toContainText(value);
       await axes(page, 'contract-devices-table');
       q.guards.fourAxes = true;
@@ -429,7 +428,7 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
       }
       break;
     case 'esg-overview.columns':
-      await columns(page, 'esg-summary-table', ['日期间', '投料量 (kg)', '能耗 (kWh)', '估算 CO2e (kg)']);
+      await columns(page.getByTestId('esg-summary-table'), ['日期间', '投料量 (kg)', '能耗 (kWh)', '估算 CO2e (kg)']);
       await expect(page.getByTestId('esg-summary-table')).toContainText(String(f.n));
       await expect(page.getByTestId('esg-disclaimer')).toContainText('估算');
       break;
@@ -441,7 +440,7 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
       break;
     }
     case 'esg-device.metrics':
-      await columns(page, 'esg-device-metrics', [
+      await columns(page.getByTestId('esg-device-metrics'), [
         '投料 (kg)',
         '出料 (kg)',
         '减量 (kg)',

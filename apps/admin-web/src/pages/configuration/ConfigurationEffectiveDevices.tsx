@@ -1,3 +1,4 @@
+import { deviceLabel } from '../devices/device-identity.js';
 import { useEffect, useState } from 'react';
 import { CursorTable } from '../../components/CursorTable.js';
 import { ErrorNotice } from '../../components/ErrorNotice.js';
@@ -87,8 +88,7 @@ export function ConfigurationEffectiveDevices({
                 header: t('configuration.devices.device'),
                 render: (device) => (
                   <>
-                    <strong>{device.alias ?? device.serialNumber}</strong>
-                    <div>{device.deviceId}</div>
+                    <strong>{deviceLabel(device)}</strong>
                     <div>{device.model}</div>
                   </>
                 ),

@@ -1,3 +1,4 @@
+import { deviceLabel, useDeviceIdentities } from '../devices/device-identity.js';
 import { FilterBar } from '../../components/FilterBar.js';
 import { Button, Input, TextArea } from '../../components/ui.js';
 import { translate, useI18n } from '../../i18n/i18n.js';
@@ -81,9 +82,9 @@ export type ConfigurationDetailState =
     };
 export interface ConfigurationFilter {
   readonly targetModel: string | null;
-  readonly targetDeviceId: string | null;
+  readonly serialNumber: string | null;
 }
-export const EMPTY_CONFIGURATION_FILTER: ConfigurationFilter = { targetModel: null, targetDeviceId: null };
+export const EMPTY_CONFIGURATION_FILTER: ConfigurationFilter = { targetModel: null, serialNumber: null };
 export interface ConfigurationsPageProps {
   readonly role: Role;
   readonly device?: DeviceView;
@@ -103,7 +104,7 @@ export interface ConfigurationsPageProps {
   readonly onCreate: (input: {
     name: string;
     targetModel?: string;
-    targetDeviceId?: string;
+    serialNumber?: string;
     reason?: string;
   }) => Promise<ConfigurationSummaryView>;
   readonly onCreateVersion: (
@@ -151,6 +152,19 @@ export function ConfigurationsPage({
   const detailRefreshing = detail.kind === 'ready' && detail.refreshing === true;
   const canWrite = hasPermission(role, 'config:publish');
   const detailView = detail.kind === 'ready' ? detail.detail : null;
+  const identities = useDeviceIdentities(
+    [
+      ...(list.rows?.map((row) => row.targetDeviceId) ?? []),
+      detailView?.targetDeviceId,
+      ...(detail.kind === 'ready'
+        ? Object.values(detail.sync).flatMap((state) =>
+            state?.kind === 'ready' ? state.data.targets.map((target) => target.deviceId) : [],
+          )
+        : []),
+    ].filter((id) => id !== device?.id),
+  );
+  const hardwareId = (id: string | null) =>
+    (id === null ? undefined : id === device?.id ? device.serialNumber : identities.get(id)?.serialNumber) ?? '—';
   const runAction = async (execute: () => Promise<unknown>, successText: string) => {
     // 防重复点击：在途请求直接忽略（后端 409/幂等兜底）
     if (inFlight.current) return;
@@ -190,8 +204,8 @@ export function ConfigurationsPage({
         </div>
       ) : null}
       {device !== undefined ? (
-        <p data-testid="configuration-device-scope">
-          {translate('deviceWorkbench.scope', { name: device.alias ?? device.serialNumber, id: device.id })}
+        <p className="device-identity-text" data-testid="configuration-device-scope">
+          {translate('deviceWorkbench.scope', { name: deviceLabel(device) })}
         </p>
       ) : (
         <FilterBar
@@ -229,12 +243,12 @@ export function ConfigurationsPage({
             />
           </div>
           <div className="filter-field">
-            <label htmlFor="config-filter-device">{translate('page.1b73f8fcde1b')}</label>
+            <label htmlFor="config-filter-device">{translate('device.hardwareId')}</label>
             <Input
               id="config-filter-device"
               data-testid="config-filter-device"
-              value={draftFilter.targetDeviceId ?? ''}
-              onChange={(event) => setDraftFilter({ ...draftFilter, targetDeviceId: event.target.value })}
+              value={draftFilter.serialNumber ?? ''}
+              onChange={(event) => setDraftFilter({ ...draftFilter, serialNumber: event.target.value })}
             />
           </div>
         </FilterBar>
@@ -279,7 +293,7 @@ export function ConfigurationsPage({
                   <td>
                     {row.targetModel !== null
                       ? translate('page.0132ce7298ec') + ' ' + row.targetModel
-                      : translate('page.01f2c16cda65') + ' ' + (row.targetDeviceId ?? '')}
+                      : translate('device.hardwareId') + ' ' + hardwareId(row.targetDeviceId)}
                   </td>
                   <td>
                     <NumberText value={row.versionCount} />
@@ -374,8 +388,8 @@ export function ConfigurationsPage({
                 <dl>
                   <dt>{translate('page.0132ce7298ec')}</dt>
                   <dd>{detailView.targetModel ?? '—'}</dd>
-                  <dt>{translate('page.01f2c16cda65')}</dt>
-                  <dd>{detailView.targetDeviceId ?? '—'}</dd>
+                  <dt>{translate('device.hardwareId')}</dt>
+                  <dd>{hardwareId(detailView.targetDeviceId)}</dd>
                 </dl>
               </section>
               {detailView.derivedContext !== null ? (
@@ -446,6 +460,7 @@ export function ConfigurationsPage({
                       <VersionCard
                         key={v.versionId}
                         version={v}
+                        hardwareId={hardwareId}
                         canWrite={canWrite}
                         busy={busy || detailRefreshing}
                         sync={detail.sync[v.version] ?? { kind: 'none' }}
@@ -472,7 +487,7 @@ export function ConfigurationsPage({
       >
         <CreateConfigurationForm
           busy={busy}
-          {...(device !== undefined ? { deviceId: device.id } : {})}
+          device={device}
           onSubmit={(input) => void runAction(() => onCreate(input), translate('page.34c0d9de5819'))}
         />
       </Modal>
@@ -529,6 +544,7 @@ export function ConfigurationsPage({
 }
 function VersionCard({
   version,
+  hardwareId,
   canWrite,
   busy,
   sync,
@@ -537,6 +553,7 @@ function VersionCard({
   onLoadSyncStatus,
 }: {
   readonly version: ConfigurationVersionView;
+  readonly hardwareId: (id: string) => string;
   readonly canWrite: boolean;
   readonly busy: boolean;
   readonly sync: SyncStatusState;
@@ -656,7 +673,7 @@ function VersionCard({
               <ul data-testid={`config-sync-targets-${version.version}`}>
                 {sync.data.targets.map((t) => (
                   <li key={t.deviceId} data-testid={`config-sync-target-${t.deviceId}`}>
-                    <strong>{t.deviceId}</strong>
+                    <strong>{hardwareId(t.deviceId)}</strong>
                     <div>
                       {translate('configuration.delivery.notification')} ·{' '}
                       {CONFIG_SYNC_STATUS_LABELS[t.notificationStatus] ?? t.notificationStatus}
@@ -769,19 +786,19 @@ function VersionPayloadForm({
 }
 function CreateConfigurationForm({
   busy,
-  deviceId,
+  device,
   onSubmit,
 }: {
   readonly busy: boolean;
-  readonly deviceId?: string;
-  readonly onSubmit: (input: { name: string; targetModel?: string; targetDeviceId?: string; reason?: string }) => void;
+  readonly device: DeviceView | undefined;
+  readonly onSubmit: (input: { name: string; targetModel?: string; serialNumber?: string; reason?: string }) => void;
 }) {
   const [name, setName] = useState('');
   const [targetKind, setTargetKind] = useState<'model' | 'device'>('model');
   const [targetValue, setTargetValue] = useState('');
   const [reason, setReason] = useState('');
   const nameTrimmed = name.trim();
-  const targetTrimmed = deviceId ?? targetValue.trim();
+  const targetTrimmed = device?.serialNumber ?? targetValue.trim();
   const reasonTrimmed = reason.trim();
   return (
     <div className="config-create-form" data-testid="config-create-form">
@@ -794,8 +811,10 @@ function CreateConfigurationForm({
           onChange={(event) => setName(event.target.value)}
         />
       </div>
-      {deviceId !== undefined ? (
-        <p data-testid="config-fixed-target">{deviceId}</p>
+      {device !== undefined ? (
+        <p className="device-identity-text" data-testid="config-fixed-target">
+          {deviceLabel(device)}
+        </p>
       ) : (
         <>
           <div className="dialog-field">
@@ -812,7 +831,7 @@ function CreateConfigurationForm({
           </div>
           <div className="dialog-field">
             <label htmlFor="config-target-value">
-              {targetKind === 'model' ? translate('page.418dfc356a6d') : translate('page.39c47009f7aa')}
+              {targetKind === 'model' ? translate('page.418dfc356a6d') : translate('device.hardwareId')}
             </label>
             <Input
               id="config-target-value"
@@ -841,9 +860,9 @@ function CreateConfigurationForm({
           onClick={() =>
             onSubmit({
               name: nameTrimmed,
-              ...(deviceId === undefined && targetKind === 'model'
+              ...(device === undefined && targetKind === 'model'
                 ? { targetModel: targetTrimmed }
-                : { targetDeviceId: targetTrimmed }),
+                : { serialNumber: targetTrimmed }),
               ...(reasonTrimmed !== '' ? { reason: reasonTrimmed } : {}),
             })
           }

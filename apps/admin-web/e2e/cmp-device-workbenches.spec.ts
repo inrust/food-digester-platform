@@ -16,7 +16,8 @@ test('B/T06 R04–R06 原型入口、设备范围、面包屑及返回筛选', a
   page.on('request', (request) => {
     const url = new URL(request.url());
     const endpoint = url.pathname.replace(/^\/api\/v1\/admin\//, '');
-    if (endpoint === 'devices' && url.searchParams.has('keyword')) groups.push(url.searchParams.get('keyword'));
+    if (endpoint === 'devices' && url.searchParams.has('serialNumber'))
+      groups.push(url.searchParams.get('serialNumber'));
     if (endpoint === 'configurations') configs.push(url.searchParams.get('targetDeviceId'));
     if (endpoint === 'alarms' || endpoint === 'events' || endpoint === 'tamper-events') {
       alarms.push([endpoint, url.searchParams.get('deviceId')]);
@@ -28,6 +29,9 @@ test('B/T06 R04–R06 原型入口、设备范围、面包屑及返回筛选', a
   const breadcrumb = page.getByRole('navigation', { name: '面包屑' });
   await expect(breadcrumb.getByRole('link', { name: '概览' })).toHaveAttribute('href', '/dashboard');
   await expect(page.getByTestId('alarm-detail-alarm-p0')).toBeVisible();
+  const alarmRow = page.getByRole('row').filter({ has: page.getByTestId('alarm-detail-alarm-p0') });
+  await expect(alarmRow.getByRole('cell', { name: 'SN-P0', exact: true })).toBeVisible();
+  await expect(alarmRow).not.toContainText('dev-p0');
   expect(alarms.at(-1)).toEqual(['alarms', null]);
 
   await page.getByTestId('menu-item-/devices/groups').click();
@@ -42,19 +46,19 @@ test('B/T06 R04–R06 原型入口、设备范围、面包屑及返回筛选', a
 
   await page.getByTestId('manage-dev-p0').click();
   await page.getByTestId('goto-current-config').click();
-  await expect(page.getByTestId('configuration-device-scope')).toContainText('dev-p0');
+  await expect(page.getByTestId('configuration-device-scope')).toContainText('SN-P0');
   await expect(page.getByTestId('config-empty')).toBeVisible();
   expect(configs.at(-1)).toBe('dev-p0');
   await page.getByTestId('config-create').click();
-  await expect(page.getByTestId('config-fixed-target')).toHaveText('dev-p0');
+  await expect(page.getByTestId('config-fixed-target')).toHaveText('P0 设备（SN-P0）');
   await expect(page.getByTestId('config-target-value')).toHaveCount(0);
   await page.getByRole('dialog', { name: '新建配置' }).getByRole('button', { name: '关闭' }).click();
   await breadcrumb.getByRole('link', { name: '设备管理详情' }).click();
   await page.getByTestId('manage-media').click();
-  await expect(page.getByTestId('media-device-scope')).toContainText('dev-p0');
+  await expect(page.getByTestId('media-device-scope')).toContainText('SN-P0');
   await breadcrumb.getByRole('link', { name: '设备管理详情' }).click();
   await page.getByTestId('manage-alarms').click();
-  await expect(page.getByTestId('alarm-device-scope')).toContainText('dev-p0');
+  await expect(page.getByTestId('alarm-device-scope')).toContainText('SN-P0');
   await expect(page.getByTestId('alarm-detail-alarm-p0')).toBeVisible();
   expect(alarms.at(-1)).toEqual(['alarms', 'dev-p0']);
   await page.getByTestId('tab-event').click();
@@ -62,7 +66,7 @@ test('B/T06 R04–R06 原型入口、设备范围、面包屑及返回筛选', a
   await page.getByTestId('tab-tamper').click();
   await expect.poll(() => alarms.at(-1)).toEqual(['tamper-events', 'dev-p0']);
   await page.reload();
-  await expect(page.getByTestId('alarm-device-scope')).toContainText('dev-p0');
+  await expect(page.getByTestId('alarm-device-scope')).toContainText('SN-P0');
   await expect.poll(() => alarms.at(-1)).toEqual(['tamper-events', 'dev-p0']);
   await breadcrumb.getByRole('link', { name: '设备群管理' }).click();
   await expect(page.getByTestId('device-keyword')).toHaveValue('SN-P0');
@@ -70,7 +74,7 @@ test('B/T06 R04–R06 原型入口、设备范围、面包屑及返回筛选', a
   expect(groups.at(-1)).toBe('SN-P0');
 
   await page.goto('/configurations?targetDeviceId=dev-p0');
-  await expect(page.getByTestId('configuration-device-scope')).toContainText('dev-p0');
+  await expect(page.getByTestId('configuration-device-scope')).toContainText('SN-P0');
   await expect(page.getByTestId('config-empty')).toBeVisible();
   expect(configs.at(-1)).toBe('dev-p0');
 });
@@ -123,7 +127,7 @@ test('B/T06 R05–R06 旧直达链接校验设备后才读取数据，跨租户�
   expect(scopedReads).toEqual([]);
 
   await page.goto('/media?deviceId=dev-p0&customerId=cust-b');
-  await expect(page.getByTestId('media-device-scope')).toContainText('dev-p0');
+  await expect(page.getByTestId('media-device-scope')).toContainText('SN-P0');
   await expect.poll(() => scopedReads.at(-1)).toEqual(['media', 'dev-p0']);
   returnForeignMedia = true;
   await page.reload();
@@ -131,7 +135,7 @@ test('B/T06 R05–R06 旧直达链接校验设备后才读取数据，跨租户�
   await expect(page.getByTestId('media-open-foreign-media')).toHaveCount(0);
 
   await page.goto('/alarms?tab=event&deviceId=dev-p0&customerId=cust-b');
-  await expect(page.getByTestId('alarm-device-scope')).toContainText('dev-p0');
+  await expect(page.getByTestId('alarm-device-scope')).toContainText('SN-P0');
   await expect.poll(() => scopedReads.at(-1)).toEqual(['events', 'dev-p0']);
   await expect(page).toHaveURL(/tab=event&scopeDeviceId=dev-p0$/);
   await page.getByTestId('tab-alarm').click();

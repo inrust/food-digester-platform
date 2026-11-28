@@ -54,6 +54,7 @@ export function createAdminMediaHandlers(deps: AdminMediaHandlerDeps): AdminMedi
     const q = (req.query ?? {}) as Record<string, string | undefined>;
     const page = await listMedia(deps, req.actor as ActorContext, {
       ...(q.deviceId !== undefined ? { deviceId: q.deviceId } : {}),
+      ...(q.serialNumber?.trim() ? { serialNumber: q.serialNumber.trim() } : {}),
       ...(q.mediaType !== undefined ? { mediaType: q.mediaType } : {}),
       ...(q.status !== undefined ? { status: q.status } : {}),
       ...(q.customerId !== undefined ? { customerId: q.customerId } : {}),

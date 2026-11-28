@@ -165,7 +165,7 @@ test('A/T04 R10 设备用户创建、列表与详情刷新按同一客户归属�
   await row.getByTestId('device-user-detail-device-user-t04').click();
   await expect(page.getByTestId('detail-customer')).toHaveText(customerName);
   await expect(page.getByTestId('detail-display-name')).toHaveText(account.displayName);
-  await expect(page.getByTestId('device-user-assignments')).toContainText(deviceAssignment.deviceId);
+  await expect(page.getByTestId('device-user-assignments')).toContainText(p0Device.serialNumber);
   await page.getByTestId('device-user-detail-refresh').click();
   await expect(page.getByTestId('detail-customer')).toHaveText('客户已更名');
   await expect(page.getByTestId('detail-username')).toHaveText(account.username);
@@ -973,6 +973,14 @@ test('FE-18 Chromium 覆盖 unknown/stale、联系人按需零预载与申请状
     serialNumber: 'SN-FE18-2',
     alias: 'FE18 page 2',
   };
+  await page.route('**/api/v1/admin/devices?*', (route) => {
+    const ids = JSON.parse(new URL(route.request().url()).searchParams.get('deviceIds') ?? '[]');
+    expect(ids).toEqual([statusRow.deviceId]);
+    return json(route, {
+      data: [{ ...p0Device, id: statusRow.deviceId, serialNumber: statusRow.serialNumber }],
+      meta: { nextCursor: null },
+    });
+  });
   const request = () => ({
     requestId: 'request-fe18',
     customerId: 'cust-a',
@@ -1419,7 +1427,7 @@ test('FE-17 Chromium 覆盖绑定、解绑、续约与终止并保留 License �
   await expect(page.getByTestId('contract-summary')).toContainText('HT-FE17');
   await expect(page.getByRole('region', { name: '服务期限' })).toContainText('2027-01-01');
   await expect(page.getByRole('region', { name: '客户与联系人' })).toContainText('ops@example.test');
-  await expect(page.getByTestId('contract-associations')).toContainText('dev-bound');
+  await expect(page.getByTestId('contract-associations')).toContainText('SN-BOUND');
   await expect(page.getByTestId('license-summary')).toContainText('授权有效');
   await page.getByTestId('license-summary-open').click();
   await expect(page).toHaveURL(/\/licenses\?contractId=con-fe17&deviceId=dev-bound&licenseId=lic-fe17$/);

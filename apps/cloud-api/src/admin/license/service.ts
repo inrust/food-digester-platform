@@ -20,6 +20,7 @@
  * 历史 DB 码 OTA_UPDATE 仅在本服务边界映射）；
  * 不提供运行中 License 的 Entitlement 变更（需新任务定义迁移语义）。
  */
+import { hardwareIdContains } from '../device/repository.js';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { DbClient } from '@fdp/database';
 import { audited, decodeKeysetCursor, encodeKeysetCursor, normalizeLimit } from '@fdp/database';
@@ -130,6 +131,7 @@ export interface LicenseListFilter {
   readonly deviceId?: string | undefined;
   readonly status?: string | undefined;
   readonly keyword?: string | undefined;
+  readonly licenseOrSerial?: string;
   readonly cursor?: string | undefined;
   readonly limit?: string | number | undefined;
 }
@@ -167,7 +169,16 @@ export async function listLicenses(
         : {}),
       ...(filter.deviceId ? { deviceId: filter.deviceId } : {}),
       ...(filter.status ? { status: filter.status } : {}),
-      ...(keyword ? { OR: [{ id: { contains: keyword } }, { deviceId: { contains: keyword } }] } : {}),
+      ...(filter.licenseOrSerial
+        ? {
+            OR: [
+              { id: hardwareIdContains(filter.licenseOrSerial) },
+              { device: { serialNumber: hardwareIdContains(filter.licenseOrSerial) } },
+            ],
+          }
+        : keyword
+          ? { OR: [{ id: { contains: keyword } }, { deviceId: { contains: keyword } }] }
+          : {}),
       ...(cursor ? { id: { gt: cursor } } : {}),
     },
     include: { entitlements: true },

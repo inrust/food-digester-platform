@@ -118,7 +118,7 @@ test('B/T08 R18 old settings links follow destination permissions and keep devic
   await expect(customer.getByRole('heading', { name: '403' })).toBeVisible();
   await customer.goto(`/settings?tab=device-users&deviceId=${p0Device.id}`);
   await expect(customer).toHaveURL(/\/device-users\?deviceId=dev-p0$/);
-  await expect(customer.getByTestId('device-user-device-scope')).toContainText(p0Device.id);
+  await expect(customer.getByTestId('device-user-device-scope')).toContainText(p0Device.serialNumber);
   await customer.goto('/settings#device-users');
   await expect(customer.getByTestId('device-user-choose-device')).toBeVisible();
 });

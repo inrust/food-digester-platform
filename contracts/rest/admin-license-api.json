@@ -71,6 +71,13 @@
             }
           },
           {
+            "name": "licenseOrSerial",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "匹配授权编号或设备入网序列号"
+          },
+          {
             "$ref": "openapi-base.json#/components/parameters/Cursor"
           },
           {
@@ -1025,6 +1032,8 @@
           "label": {
             "type": "string"
           },
+          "serialNumber": { "type": "string", "minLength": 1 },
+          "alias": { "type": ["string", "null"] },
           "canCreate": {
             "type": "boolean"
           }

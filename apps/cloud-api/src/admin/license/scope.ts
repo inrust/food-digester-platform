@@ -13,6 +13,8 @@ export interface LicenseScopeDevice {
   readonly customerId: string;
   readonly associationId: string | null;
   readonly label: string;
+  readonly serialNumber: string;
+  readonly alias: string | null;
   readonly canCreate: boolean;
 }
 
@@ -102,6 +104,8 @@ export async function resolveLicenseScope(
       customerId: row.customerId,
       associationId: link?.id ?? null,
       label: row.alias ?? row.serialNumber,
+      serialNumber: row.serialNumber,
+      alias: row.alias,
       canCreate: row.lifecycleStatus !== 'Retired',
     });
   }

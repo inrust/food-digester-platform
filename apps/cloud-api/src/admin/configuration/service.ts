@@ -17,6 +17,7 @@
  * 功能边界：不实现设备端应用配置；同步状态当前为通知投递状态（Outbox status），
  * 现有 Sync lastSyncTime 不承载配置版本应用回执。
  */
+import { hardwareIdContains } from '../device/repository.js';
 import type { DbClient, Page, PageArgs } from '@fdp/database';
 import { audited, decodeKeysetCursor, encodeKeysetCursor, normalizeLimit } from '@fdp/database';
 import { assertPublishableVersion, selectEffectiveVersion, validateConfigurationPayload } from '@fdp/domain';
@@ -464,12 +465,25 @@ export async function publishConfigurationVersion(
 /** 列表（config:read；可按 targetModel/targetDeviceId 过滤）。 */
 export async function listConfigurations(
   deps: ConfigurationDeps,
-  filter: { readonly targetModel?: string | undefined; readonly targetDeviceId?: string | undefined } = {},
+  filter: { readonly targetModel?: string; readonly targetDeviceId?: string; readonly serialNumber?: string } = {},
 ): Promise<ConfigurationSummaryView[]> {
+  const matchingDevices = filter.serialNumber
+    ? await deps.client.device.findMany({
+        where: {
+          serialNumber: hardwareIdContains(filter.serialNumber),
+          ...(filter.targetDeviceId ? { id: filter.targetDeviceId } : {}),
+        },
+        select: { id: true },
+      })
+    : null;
   const rows = await configurations(deps.client).findMany({
     where: {
       ...(filter.targetModel !== undefined ? { targetModel: filter.targetModel } : {}),
-      ...(filter.targetDeviceId !== undefined ? { targetDeviceId: filter.targetDeviceId } : {}),
+      ...(matchingDevices !== null
+        ? { targetDeviceId: { in: matchingDevices.map(({ id }) => id) } }
+        : filter.targetDeviceId !== undefined
+          ? { targetDeviceId: filter.targetDeviceId }
+          : {}),
     },
     include: { versions: true },
     orderBy: { createdAt: 'desc' },

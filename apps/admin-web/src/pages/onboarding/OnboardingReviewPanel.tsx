@@ -130,7 +130,7 @@ export function OnboardingReviewPanel({
       <CursorTable
         ariaLabel={translate('page.ac8962435f91')}
         columns={[
-          { key: 'serialNumber', header: translate('page.02a7858abc0f'), render: (r) => r.serialNumber },
+          { key: 'serialNumber', header: translate('device.hardwareId'), render: (r) => r.serialNumber },
           { key: 'model', header: translate('page.0132ce7298ec'), render: (r) => r.model },
           { key: 'manufacturer', header: translate('page.0c131e3964eb'), render: (r) => r.manufacturer },
           {
@@ -192,7 +192,7 @@ export function OnboardingReviewPanel({
           <div className="request-detail" data-testid="request-detail">
             <h4>{translate('page.1075726d7859')}</h4>
             <dl>
-              <dt>{translate('page.02a7858abc0f')}</dt>
+              <dt>{translate('device.hardwareId')}</dt>
               <dd>{request.serialNumber}</dd>
               <dt>{translate('page.0132ce7298ec')}</dt>
               <dd>{request.model}</dd>

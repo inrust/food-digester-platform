@@ -89,6 +89,9 @@ test('CMP-05 scoped picker recovers from errors and supports tagged and untagged
   await expect(apply).toBeDisabled();
   await page.getByRole('button', { name: '重新加载设备选项' }).click();
   await expect(devices.locator('option')).toHaveCount(3);
+  await expect(devices.locator(`option[value="${p0Device.id}"]`)).toHaveText(
+    `${p0Device.alias}（${p0Device.serialNumber}）`,
+  );
   await expect(devices.locator('option[value="dev-other-customer"]')).toHaveCount(0);
   await expect(devices.locator('option[value="dev-unassigned"]')).toHaveCount(0);
 
@@ -180,7 +183,7 @@ test('CMP-06 query separates draft from applied device and ignores late target r
   await late;
   await expect(reboot).toBeEnabled();
   await reboot.click();
-  await expect(page.getByTestId('command-target')).toContainText(`${confirmed.serialNumber} · ${confirmed.id}`);
+  await expect(page.getByTestId('command-target')).toContainText(`${confirmed.alias}（${confirmed.serialNumber}）`);
   await page.getByTestId('command-submit').click();
   await expect(page.getByTestId('action-notice')).toContainText('cmp-06-command');
   expect(writes).toEqual([confirmed.id]);

@@ -86,7 +86,7 @@ function renderPage(overrides: Partial<ConfigurationsPageProps> = {}) {
   const props: ConfigurationsPageProps = {
     role: 'PlatformSuperAdmin',
     list: { rows: [SUMMARY] },
-    appliedFilter: { targetModel: null, targetDeviceId: null },
+    appliedFilter: { targetModel: null, serialNumber: null },
     onApplyFilter: (f) => calls.applied.push(f),
     onRefresh: () => {
       calls.refreshed += 1;
@@ -311,16 +311,16 @@ test('列表与筛选：行渲染；筛选应用与重置；新建配置目标�
   assert.ok(screen.getByTestId('config-row-cfg-001').textContent?.includes('食堂标准配置'));
   await user.type(screen.getByTestId('config-filter-model'), 'FD-100');
   await user.click(screen.getByTestId('config-search'));
-  assert.deepEqual(calls.applied, [{ targetModel: 'FD-100', targetDeviceId: null }]);
+  assert.deepEqual(calls.applied, [{ targetModel: 'FD-100', serialNumber: null }]);
 
   await user.click(screen.getByTestId('config-create'));
   const form = screen.getByTestId('config-create-form');
   await user.type(within(form).getByTestId('config-name'), '新型号配置');
   await user.selectOptions(within(form).getByTestId('config-target-kind'), 'device');
-  await user.type(within(form).getByTestId('config-target-value'), 'dev-009');
+  await user.type(within(form).getByTestId('config-target-value'), 'SN-009');
   await user.click(within(form).getByTestId('config-create-submit'));
   await screen.findByTestId('action-notice');
-  assert.deepEqual(calls.created, [{ name: '新型号配置', targetDeviceId: 'dev-009' }]);
+  assert.deepEqual(calls.created, [{ name: '新型号配置', serialNumber: 'SN-009' }]);
 });
 
 // ---------- API 装配 ----------

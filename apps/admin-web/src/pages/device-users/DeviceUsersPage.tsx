@@ -1,3 +1,4 @@
+import { deviceLabel, useDeviceIdentities } from '../devices/device-identity.js';
 import { Button, Input, TextArea } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
 /**
@@ -152,6 +153,14 @@ export function DeviceUsersPage({
     ),
   ];
   const detailView = detail.kind === 'ready' ? detail.detail : null;
+  const devices = useDeviceIdentities([
+    ...(detailView?.assignments.map((assignment) =>
+      assignment.deviceId === scopeDevice?.id ? null : assignment.deviceId,
+    ) ?? []),
+    ...(detailView?.syncStates?.map((state) => (state.deviceId === scopeDevice?.id ? null : state.deviceId)) ?? []),
+  ]);
+  const identity = (id: string) => (id === scopeDevice?.id ? scopeDevice : devices.get(id));
+  const hardwareId = (id: string) => identity(id)?.serialNumber ?? '—';
   const authorizedCustomers = scopeDevice || fixedCustomerId === null ? customerOptions : [];
   const canAddToDevice = scopeDevice?.customer != null && scopeDevice.lifecycleStatus !== 'Retired';
   const loadEligible = async () => {
@@ -193,11 +202,8 @@ export function DeviceUsersPage({
         <h1>{translate('design.page.device-users')}</h1>
       </header>
       {scopeDevice ? (
-        <p data-testid="device-user-device-scope">
-          {translate('deviceWorkbench.scope', {
-            name: scopeDevice.alias ?? scopeDevice.serialNumber,
-            id: scopeDevice.id,
-          })}
+        <p className="device-identity-text" data-testid="device-user-device-scope">
+          {translate('deviceWorkbench.scope', { name: deviceLabel(scopeDevice) })}
         </p>
       ) : null}
       <div className="filter-bar" data-testid="device-user-filter-bar">
@@ -268,7 +274,7 @@ export function DeviceUsersPage({
               </select>
             </div>
             <div className="filter-field">
-              <label htmlFor="device-user-device">{translate('page.d79416b3896a')}</label>
+              <label htmlFor="device-user-device">{translate('device.hardwareId')}</label>
               <select
                 id="device-user-device"
                 data-testid="device-user-device-filter"
@@ -534,7 +540,7 @@ export function DeviceUsersPage({
                 <table aria-label={translate('page.c9a07e5c1fbd')}>
                   <thead>
                     <tr>
-                      <th scope="col">{translate('page.01f2c16cda65')}</th>
+                      <th scope="col">{translate('device.hardwareId')}</th>
                       <th scope="col">{translate('page.62e951a692ff')}</th>
                       <th scope="col">{translate('page.af2cdb23eed1')}</th>
                       <th scope="col">{translate('page.cca320a7ae9a')}</th>
@@ -543,7 +549,7 @@ export function DeviceUsersPage({
                   <tbody>
                     {detailView.assignments.map((a) => (
                       <tr key={a.assignmentId} data-testid={`user-assignment-${a.assignmentId}`}>
-                        <td>{a.deviceId}</td>
+                        <td>{hardwareId(a.deviceId)}</td>
                         <td>{DEVICE_USER_ASSIGNMENT_STATUS_LABELS[a.status] ?? a.status}</td>
                         <td>
                           <TimeText iso={a.assignedAt} />
@@ -573,10 +579,10 @@ export function DeviceUsersPage({
                   className="device-user-sync-entry detail-stack"
                   key={state.deviceId}
                   data-testid={`user-sync-${state.deviceId}`}
-                  aria-label={state.deviceId}
+                  aria-label={hardwareId(state.deviceId)}
                 >
                   <h5>
-                    <span>{translate('page.01f2c16cda65')}</span> {state.deviceId}
+                    <span>{translate('device.hardwareId')}</span> {hardwareId(state.deviceId)}
                   </h5>
                   <div className="detail-grid">
                     <section className="detail-card" aria-label={translate('page.590a52b9ae48')}>
@@ -789,12 +795,13 @@ export function DeviceUsersPage({
           >
             <DevicePickForm
               testidPrefix="revoke"
-              {...(scopeDevice
-                ? { fixedDevice: { value: scopeDevice.id, label: scopeDevice.alias ?? scopeDevice.serialNumber } }
-                : {})}
+              {...(scopeDevice ? { fixedDevice: { value: scopeDevice.id, label: deviceLabel(scopeDevice) } } : {})}
               devices={detailView.assignments
                 .filter((a) => a.status === 'ACTIVE')
-                .map((a) => ({ value: a.deviceId, label: a.deviceId }))}
+                .map((a) => {
+                  const device = identity(a.deviceId);
+                  return { value: a.deviceId, label: device ? deviceLabel(device) : '—' };
+                })}
               reasonLabel={translate('page.e28c1ecca078')}
               submitText={translate('page.f7e81a7807cb')}
               busy={busy}

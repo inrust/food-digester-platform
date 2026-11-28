@@ -318,6 +318,14 @@ describe('筛选与阈值', () => {
       [dLow],
     );
     // 未上报耗材不参与阈值筛选（unknown ≠ 低量）
+    const { serialNumber } = await prisma.device.findUniqueOrThrow({ where: { id: dLow } });
+    const hardwareRows = await list(h, operator, { serialNumber: serialNumber.toLowerCase(), siteId: siteA.id });
+    assert.deepEqual(
+      hardwareRows.map((row) => row.deviceId),
+      [dLow],
+    );
+    assert.deepEqual(await list(h, operator, { serialNumber: '低量机' }), []);
+    assert.deepEqual(await list(h, operator, { serialNumber: dLow }), []);
     const dUnknown = await plantDevice({ customerId: customer.id, heartbeatAt: NOW });
     await report(dUnknown, '碳包', null, 'm-unknown', T1);
     rows = await list(h, operator, { maxRemainingPercent: '30', customerId: customer.id });

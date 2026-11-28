@@ -289,7 +289,14 @@ export function DeviceGroupsController({
 }) {
   const filters = useMemo(() => readDeviceGroupFilters(search), [search]);
   const deviceLoader = useCallback(
-    (cursor: string | null) => fetchDevices(api, { ...filters, customerId: session.customerId }, { cursor, limit: 50 }),
+    (cursor: string | null) => {
+      const { keyword, ...scope } = filters;
+      return fetchDevices(
+        api,
+        { ...scope, serialNumber: keyword.trim(), customerId: session.customerId },
+        { cursor, limit: 50 },
+      );
+    },
     [api, filters, session.customerId],
   );
   const devices = useCursorController<DeviceView>(deviceLoader);

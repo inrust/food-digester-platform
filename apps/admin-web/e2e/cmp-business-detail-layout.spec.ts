@@ -199,9 +199,10 @@ test('CMP-38 independent details distinguish published notifications, acknowledg
     });
   });
 
+  const serialNumber = 'SERIAL-' + '00001111'.repeat(16);
   await page.route('**/api/v1/admin/devices/**', (route) =>
     json(route, {
-      data: { ...p0Device, id: longValue },
+      data: { ...p0Device, id: longValue, serialNumber },
     }),
   );
   await page.goto('/settings');
@@ -210,7 +211,7 @@ test('CMP-38 independent details distinguish published notifications, acknowledg
   await page.getByTestId('device-user-detail-cmp-device-user').click();
   const detail = page.getByTestId('device-user-detail');
   await expect(detail.getByRole('region', { name: 'Account information' })).toContainText(longValue);
-  await expect(detail.getByTestId('user-assignment-cmp-assignment')).toContainText(longValue);
+  await expect(detail.getByTestId('user-assignment-cmp-assignment')).toContainText(serialNumber);
   const notification = detail.getByRole('region', { name: 'Notification delivery' });
   await expect(notification).toContainText('Delivered');
   await expect(notification).toContainText('v6');

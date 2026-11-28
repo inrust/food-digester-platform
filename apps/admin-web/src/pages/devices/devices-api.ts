@@ -16,6 +16,7 @@ export interface DeviceListFilter {
   readonly connectivity?: string | null;
   readonly licenseStatus?: string | null;
   readonly keyword?: string | null;
+  readonly serialNumber?: string | null;
 }
 
 export interface DeviceList {
@@ -26,7 +27,7 @@ export interface DeviceList {
 export async function fetchDevices(
   api: ApiClient,
   filter?: DeviceListFilter,
-  options?: { cursor?: string | null; limit?: number },
+  options?: { cursor?: string | null; limit?: number; deviceIds?: readonly string[]; signal?: AbortSignal },
 ): Promise<DeviceList> {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filter ?? {})) {
@@ -34,9 +35,11 @@ export async function fetchDevices(
   }
   if (options?.cursor) params.set('cursor', options.cursor);
   if (options?.limit !== undefined) params.set('limit', String(options.limit));
+  if (options?.deviceIds !== undefined) params.set('deviceIds', JSON.stringify(options.deviceIds));
   const query = params.toString();
   const response = await api.request<{ data: DeviceView[]; meta: { nextCursor: string | null } }>(
     `/admin/devices${query === '' ? '' : `?${query}`}`,
+    options?.signal === undefined ? undefined : { signal: options.signal },
   );
   return { items: response.data, nextCursor: response.meta.nextCursor };
 }

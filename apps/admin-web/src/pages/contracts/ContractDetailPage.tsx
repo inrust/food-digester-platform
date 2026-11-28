@@ -1,3 +1,4 @@
+import { deviceLabel, useDeviceIdentities } from '../devices/device-identity.js';
 import { Button, Input } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
 /**
@@ -94,6 +95,10 @@ export function ContractDetailPage({
   onBack,
   onRefresh,
 }: ContractDetailPageProps) {
+  const knownHardwareIds = new Map(devices.rows?.map(({ device }) => [device.deviceId, device.serialNumber]));
+  const associatedDevices = useDeviceIdentities(
+    associations?.map(({ deviceId }) => (knownHardwareIds.has(deviceId) ? null : deviceId)) ?? [],
+  );
   const [editDraft, setEditDraft] = useState<ContractFormDraft | null>(null);
   const [editReason, setEditReason] = useState('');
   const [renewEndDate, setRenewEndDate] = useState<string | null>(null);
@@ -390,7 +395,7 @@ export function ContractDetailPage({
               <thead>
                 <tr>
                   <th scope="col">{translate('page.70b208202ce5')}</th>
-                  <th scope="col">{translate('page.95789af4f9fc')}</th>
+                  <th scope="col">{translate('device.hardwareId')}</th>
                   <th scope="col">{translate('page.ec537c546d90')}</th>
                   <th scope="col">{translate('page.17fc93c9cdbb')}</th>
                   <th scope="col">{translate('page.e1973949d60a')}</th>
@@ -408,7 +413,7 @@ export function ContractDetailPage({
                       {association.status === 'ACTIVE' ? (
                         <Input
                           type="checkbox"
-                          aria-label={translate('page.70b208202ce5') + ' ' + device.deviceId}
+                          aria-label={translate('page.70b208202ce5') + ' ' + device.serialNumber}
                           data-testid={`contract-unbind-check-${device.deviceId}`}
                           checked={unbindSelected.includes(device.deviceId)}
                           onChange={(event) =>
@@ -423,7 +428,7 @@ export function ContractDetailPage({
                         '—'
                       )}
                     </td>
-                    <td>{device.deviceId}</td>
+                    <td>{device.serialNumber}</td>
                     <td>{device.alias ?? '—'}</td>
                     <td>{device.site?.region ?? '—'}</td>
                     <td>{device.site?.subregion ?? '—'}</td>
@@ -477,7 +482,7 @@ export function ContractDetailPage({
             <table aria-label={translate('page.b7fed88bb343')}>
               <thead>
                 <tr>
-                  <th scope="col">{translate('page.01f2c16cda65')}</th>
+                  <th scope="col">{translate('device.hardwareId')}</th>
                   <th scope="col">{translate('page.a70a15135c37')}</th>
                   <th scope="col">{translate('page.62e951a692ff')}</th>
                   <th scope="col">{translate('page.fcbd0932929e')}</th>
@@ -487,7 +492,11 @@ export function ContractDetailPage({
               <tbody>
                 {associations.map((association) => (
                   <tr key={association.associationId}>
-                    <td>{association.deviceId}</td>
+                    <td>
+                      {knownHardwareIds.get(association.deviceId) ??
+                        associatedDevices.get(association.deviceId)?.serialNumber ??
+                        '—'}
+                    </td>
                     <td>{formatServicePeriod(association.validFrom, association.validTo)}</td>
                     <td>{ASSOCIATION_STATUS_LABELS[association.status] ?? association.status}</td>
                     <td>
@@ -677,7 +686,7 @@ export function ContractDetailPage({
                     )
                   }
                 />
-                {device.alias ?? device.serialNumber}（{device.model}）
+                {deviceLabel(device)}
               </label>
             ))}
           </div>

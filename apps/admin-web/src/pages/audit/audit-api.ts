@@ -20,6 +20,7 @@ export interface AuditLogListFilter {
   readonly customerId?: string | null;
   readonly objectType?: string | null;
   readonly objectId?: string | null;
+  readonly deviceSerialNumber?: string | null;
   readonly action?: string | null;
   readonly result?: AuditResult | null;
   /** createdAt 起（UTC ISO，含）。 */

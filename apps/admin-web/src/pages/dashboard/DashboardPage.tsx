@@ -1,3 +1,4 @@
+import { useDeviceIdentities } from '../devices/device-identity.js';
 import { Button } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
 /**
@@ -76,8 +77,9 @@ function DeviceCard({
         <AxisBadge axis="connectivity" value={card.connectivity} />
       </div>
       <div className="info">
-        <span>ID：{card.deviceId}</span>
-        <span>SN：{card.serialNumber}</span>
+        <span>
+          {translate('device.hardwareId')} · {card.serialNumber}
+        </span>
         <span>
           {translate('page.882b33c96f60')}
           {card.firmwareVersion ?? '—'}
@@ -100,6 +102,7 @@ function DeviceCard({
       <div className="actions">
         <DeviceCommandActions
           deviceId={card.deviceId}
+          serialNumber={card.serialNumber}
           actions={card.capabilities.commands}
           onSubmit={onSubmitCommand}
         />
@@ -133,6 +136,11 @@ export function DashboardPage({
   onSubmitCommand,
   onNavigate,
 }: DashboardPageProps) {
+  const identityOverview = state.status === 'ready' ? state.overview : null;
+  const cardHardwareIds = new Map(identityOverview?.deviceCards.map((card) => [card.deviceId, card.serialNumber]));
+  const alarmDevices = useDeviceIdentities(
+    identityOverview?.latestAlarms.map(({ deviceId }) => (cardHardwareIds.has(deviceId) ? null : deviceId)) ?? [],
+  );
   const { language, t } = useI18n();
   if (state.status === 'loading') {
     return (
@@ -241,8 +249,9 @@ export function DashboardPage({
                   {ALARM_SEVERITY_LABELS[alarm.severity]}
                 </span>
                 <span>
-                  {translate('page.01f2c16cda65') + ' '}
-                  {alarm.deviceId} · {alarm.code}
+                  {translate('device.hardwareId') + ' '}
+                  {cardHardwareIds.get(alarm.deviceId) ?? alarmDevices.get(alarm.deviceId)?.serialNumber ?? '—'} ·{' '}
+                  {alarm.code}
                 </span>
                 <TimeText iso={alarm.detectedTime} />
               </li>

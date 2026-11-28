@@ -344,6 +344,8 @@ export interface DeviceListOptions {
   readonly licenseStatus?: string | undefined;
   readonly model?: string | undefined;
   readonly keyword?: string | undefined;
+  readonly serialNumber?: string | undefined;
+  readonly deviceIds?: readonly string[] | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: string | number | undefined;
   readonly now: Date;
@@ -368,8 +370,10 @@ export function buildDeviceListWhere(options: DeviceListOptions): Record<string,
   if (options.siteId) where.siteId = options.siteId;
   if (options.model) where.model = options.model;
   if (options.lifecycleStatus) where.lifecycleStatus = options.lifecycleStatus;
+  if (options.serialNumber) where.serialNumber = hardwareIdContains(options.serialNumber);
 
   const and: Record<string, unknown>[] = [];
+  if (options.deviceIds !== undefined) and.push({ id: { in: [...options.deviceIds] } });
   if (options.region) and.push({ site: { region: options.region } });
   if (options.subregion) and.push({ site: { subregion: options.subregion } });
   if (options.operationalStatus) and.push({ latestState: { operationalStatus: options.operationalStatus } });
@@ -423,4 +427,9 @@ export async function listDevices(client: DbClient, options: DeviceListOptions):
     items: page.map((row) => ({ row, contract: contracts.get(row.id) ?? null })),
     nextCursor: rows.length > limit && last ? encodeKeysetCursor(last.id) : null,
   };
+}
+
+/** Serial-number searches match literal text, including PostgreSQL LIKE wildcard characters. */
+export function hardwareIdContains(value: string) {
+  return { contains: value.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' as const };
 }

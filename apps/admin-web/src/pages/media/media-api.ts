@@ -16,6 +16,7 @@ export interface Page<T> {
 
 export interface MediaListFilter {
   readonly deviceId?: string | null;
+  readonly serialNumber?: string | null;
   readonly mediaType?: MediaType | null;
   readonly status?: MediaStatus | null;
   /** 仅平台角色可传；Customer 角色由服务端强制 actor.customerId。 */

@@ -55,6 +55,7 @@ export interface EsgDevicesPageProps {
     readonly sites: ScopeFilterProps['sites'];
     readonly devices: NonNullable<ScopeFilterProps['devices']>;
   };
+  readonly deviceHardwareIds?: ReadonlyMap<string, string>;
   /** 设备 → 区域归属映射（region/subregion 客户端收窄行）。 */
   readonly deviceScope: Readonly<
     Record<
@@ -87,6 +88,7 @@ export function EsgDevicesPage({
   onPeriodChange,
   scopeOptions,
   deviceScope,
+  deviceHardwareIds,
   applied,
   onApply,
   rows,
@@ -180,7 +182,7 @@ export function EsgDevicesPage({
             region: translate('page.17fc93c9cdbb'),
             subregion: translate('page.e1973949d60a'),
             site: translate('page.619bc67325a4'),
-            device: translate('page.01f2c16cda65'),
+            device: translate('device.hardwareId'),
           }}
         />
         <div className="filter-field">
@@ -268,7 +270,7 @@ export function EsgDevicesPage({
           <table aria-label={translate('page.653b40d96d6e')} data-testid="esg-device-metrics">
             <thead>
               <tr>
-                <th scope="col">{translate('page.01f2c16cda65')}</th>
+                <th scope="col">{translate('device.hardwareId')}</th>
                 <th scope="col">
                   {ESG_PERIOD_LABELS[period]}
                   {translate('page.24cd18eefa93')}
@@ -292,7 +294,7 @@ export function EsgDevicesPage({
             <tbody>
               {aggregated.map((row) => (
                 <tr key={`${row.deviceId}-${row.bucket}`} data-testid={`esg-device-row-${row.deviceId}-${row.bucket}`}>
-                  <td>{row.deviceId}</td>
+                  <td>{deviceHardwareIds?.get(row.deviceId) ?? '—'}</td>
                   <td>{row.bucket}</td>
                   <td>{formatKg(row.feedingWeightKg, language)}</td>
                   <td>{formatKg(row.dischargeWeightKg, language)}</td>

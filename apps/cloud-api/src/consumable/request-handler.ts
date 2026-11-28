@@ -142,6 +142,7 @@ export function createAdminConsumableRequestHandlers(
     const items = await listConsumableRequests(deps, actorOf(req), {
       ...(q.customerId !== undefined ? { customerId: q.customerId } : {}),
       ...(q.deviceId !== undefined ? { deviceId: q.deviceId } : {}),
+      ...(q.serialNumber?.trim() ? { serialNumber: q.serialNumber.trim() } : {}),
       ...(q.status !== undefined ? { status: q.status } : {}),
       ...(q.consumableType !== undefined ? { consumableType: q.consumableType } : {}),
     });

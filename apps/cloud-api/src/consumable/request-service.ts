@@ -13,6 +13,7 @@
  * - ADMIN 原有开放申请重放；DEVICE 请求绑定证书设备、当前分配和持久化请求标识；
  *   完成后保留完整记录（终态行 + 审计历史）。
  */
+import { hardwareIdContains } from '../admin/device/repository.js';
 import { createHash } from 'node:crypto';
 import type { DbClient } from '@fdp/database';
 import { audited, recordAudit } from '@fdp/database';
@@ -462,6 +463,7 @@ export async function cancelConsumableRequest(
 export interface ListConsumableRequestsFilter {
   readonly customerId?: string | undefined;
   readonly deviceId?: string | undefined;
+  readonly serialNumber?: string;
   readonly status?: string | undefined;
   readonly consumableType?: string | undefined;
 }
@@ -476,12 +478,25 @@ export async function listConsumableRequests(
     throw consumableValidationFailed('status must be one of PENDING, PROCESSING, COMPLETED, CANCELLED');
   }
   if (filter.consumableType !== undefined) assertKnownConsumableType(filter.consumableType);
+  const customerId = scopedCustomerId(actor, filter.customerId);
+  const matchingDevices = filter.serialNumber
+    ? await deps.client.device.findMany({
+        where: {
+          serialNumber: hardwareIdContains(filter.serialNumber),
+          ...(customerId !== undefined ? { customerId } : {}),
+          ...(filter.deviceId !== undefined ? { id: filter.deviceId } : {}),
+        },
+        select: { id: true },
+      })
+    : null;
   const rows = await requests(deps.client).findMany({
     where: {
-      ...(scopedCustomerId(actor, filter.customerId) !== undefined
-        ? { customerId: scopedCustomerId(actor, filter.customerId) }
-        : {}),
-      ...(filter.deviceId !== undefined ? { deviceId: filter.deviceId } : {}),
+      ...(customerId !== undefined ? { customerId } : {}),
+      ...(matchingDevices !== null
+        ? { deviceId: { in: matchingDevices.map(({ id }) => id) } }
+        : filter.deviceId !== undefined
+          ? { deviceId: filter.deviceId }
+          : {}),
       ...(filter.status !== undefined ? { status: filter.status } : {}),
       ...(filter.consumableType !== undefined ? { consumableType: filter.consumableType } : {}),
     },

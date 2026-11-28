@@ -1,3 +1,4 @@
+import { deviceLabel, useDeviceIdentities } from '../devices/device-identity.js';
 import { FilterBar } from '../../components/FilterBar.js';
 import { Button, Input } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
@@ -111,6 +112,13 @@ export function AlarmsPage({
   onClear,
 }: AlarmsPageProps) {
   const tab = urlState.tab;
+  const currentRows = tab === 'alarm' ? alarms.rows : tab === 'event' ? events.rows : tampers.rows;
+  const identities = useDeviceIdentities([
+    ...(currentRows?.map(({ deviceId }) => (deviceId === device?.id ? null : deviceId)) ?? []),
+    alarmDetail.kind === 'ready' && alarmDetail.alarm.deviceId !== device?.id ? alarmDetail.alarm.deviceId : null,
+  ]);
+  const hardwareId = (id: string) =>
+    (id === device?.id ? device.serialNumber : identities.get(id)?.serialNumber) ?? '—';
   const [draftAlarm, setDraftAlarm] = useState(urlState.alarm);
   const [draftEvent, setDraftEvent] = useState(urlState.event);
   const [draftTamper, setDraftTamper] = useState(urlState.tamper);
@@ -192,8 +200,8 @@ export function AlarmsPage({
         </Button>
       </header>
       {device ? (
-        <p data-testid="alarm-device-scope">
-          {translate('deviceWorkbench.scope', { name: device.alias ?? device.serialNumber, id: device.id })}
+        <p className="device-identity-text" data-testid="alarm-device-scope">
+          {translate('deviceWorkbench.scope', { name: deviceLabel(device) })}
         </p>
       ) : null}
       <div className="tab-bar" role="tablist" data-testid="alarm-tabs">
@@ -287,7 +295,7 @@ export function AlarmsPage({
               ),
             },
             { key: 'code', header: translate('page.33246dda76cc'), render: (a) => a.code },
-            { key: 'deviceId', header: translate('page.01f2c16cda65'), render: (a) => a.deviceId },
+            { key: 'deviceId', header: translate('device.hardwareId'), render: (a) => hardwareId(a.deviceId) },
             { key: 'status', header: translate('page.62e951a692ff'), render: (a) => ALARM_STATUS_LABELS[a.status] },
             { key: 'message', header: translate('page.163aec9194a1'), render: (a) => a.message ?? '—' },
             {
@@ -335,7 +343,7 @@ export function AlarmsPage({
               header: translate('page.51f85a78cac4'),
               render: (e) => <TimeText iso={e.occurredAt} />,
             },
-            { key: 'deviceId', header: translate('page.01f2c16cda65'), render: (e) => e.deviceId },
+            { key: 'deviceId', header: translate('device.hardwareId'), render: (e) => hardwareId(e.deviceId) },
             { key: 'eventType', header: translate('page.5b2d75aa54d1'), render: (e) => e.eventType },
             { key: 'username', header: translate('page.0c7c09a07e12'), render: (e) => e.username ?? '—' },
             { key: 'source', header: translate('page.c63f79e6361e'), render: (e) => e.source ?? '—' },
@@ -373,7 +381,7 @@ export function AlarmsPage({
               header: translate('page.51f85a78cac4'),
               render: (t) => <TimeText iso={t.occurredAt} />,
             },
-            { key: 'deviceId', header: translate('page.01f2c16cda65'), render: (t) => t.deviceId },
+            { key: 'deviceId', header: translate('device.hardwareId'), render: (t) => hardwareId(t.deviceId) },
             { key: 'eventType', header: translate('page.5b2d75aa54d1'), render: (t) => t.eventType },
             {
               key: 'severity',
@@ -489,8 +497,8 @@ export function AlarmsPage({
                     <dd>
                       {alarm.code} / {alarm.category}
                     </dd>
-                    <dt>{translate('page.01f2c16cda65')}</dt>
-                    <dd>{alarm.deviceId}</dd>
+                    <dt>{translate('device.hardwareId')}</dt>
+                    <dd>{hardwareId(alarm.deviceId)}</dd>
                   </dl>
                 </section>
                 <section className="detail-card" aria-label={translate('detail.alarm.timeline')}>
@@ -675,7 +683,7 @@ function CommonFilterFields({
             </select>
           </div>
           <div className="filter-field">
-            <label htmlFor="filter-device">{translate('page.01f2c16cda65')}</label>
+            <label htmlFor="filter-device">{translate('device.hardwareId')}</label>
             <select
               id="filter-device"
               data-testid="filter-device"

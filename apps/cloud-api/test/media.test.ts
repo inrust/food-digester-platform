@@ -537,6 +537,11 @@ describe('BE-MED-01 管理端列表与下载', () => {
     assert.ok((all.body as ListBody).data.length >= 3);
     const byDevice = await h.listMedia(req(superAdmin, { query: { deviceId: deviceA.deviceId } }));
     assert.equal((byDevice.body as ListBody).data.length, 2);
+    const { serialNumber } = await prisma.device.findUniqueOrThrow({ where: { id: deviceA.deviceId } });
+    const byHardware = await h.listMedia(req(superAdmin, { query: { serialNumber: serialNumber.toLowerCase() } }));
+    assert.deepEqual((byHardware.body as ListBody).data.map((row) => row.mediaId).sort(), [m1, m2].sort());
+    const byInternalId = await h.listMedia(req(superAdmin, { query: { serialNumber: deviceA.deviceId } }));
+    assert.deepEqual((byInternalId.body as ListBody).data, []);
     const byType = await h.listMedia(req(superAdmin, { query: { mediaType: 'VIDEO' } }));
     assert.equal((byType.body as ListBody).data.filter((m) => [m1, m2].includes(m.mediaId)).length, 0);
     // 视图不泄露 objectPath

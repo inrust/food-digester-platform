@@ -11,6 +11,8 @@ import { translate } from '../../i18n/i18n.js';
  * - 历史时间线：listLicenseHistory（createdAt 倒序）；操作成功后经 onRefresh 回源；
  * - 冲突可读：设备已有非终态 License 时创建 → 409 CONFLICT 原样呈现后端 message。
  */
+import { deviceLabel, useDeviceIdentities } from '../devices/device-identity.js';
+import type { LicenseScopeDevice } from './licenses-api.js';
 import { useRef, useState } from 'react';
 import type { Role } from '@fdp/auth/browser';
 import { ConfirmDialog } from '../../components/ConfirmDialog.js';
@@ -56,6 +58,8 @@ export const EMPTY_LICENSE_FILTER: LicenseFilter = { licenseStatus: null, keywor
 export interface LicensesPageProps {
   readonly role: Role;
   readonly scopeLabel?: string;
+  readonly scopeDevice?: LicenseScopeDevice | undefined;
+  readonly scopeDevices?: readonly LicenseScopeDevice[];
   readonly list: {
     readonly rows: readonly LicenseView[] | null;
     readonly loading?: boolean;
@@ -84,6 +88,8 @@ type PendingAction = 'issue' | 'activate' | 'revoke';
 export function LicensesPage({
   role,
   scopeLabel,
+  scopeDevice,
+  scopeDevices = [],
   list,
   appliedFilter,
   onApplyFilter,
@@ -108,6 +114,26 @@ export function LicensesPage({
   const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
   const license = detail.kind === 'ready' ? detail.license : null;
+  const scopeIdentities = new Map(
+    scopeDevices.flatMap((device) =>
+      device.serialNumber
+        ? [[device.deviceId, { serialNumber: device.serialNumber, alias: device.alias ?? null }] as const]
+        : [],
+    ),
+  );
+  const identities = useDeviceIdentities(
+    [
+      ...(list.rows?.map(({ deviceId }) => deviceId) ?? []),
+      license?.deviceId,
+      scopeDevice?.deviceId,
+      ...(createOpen ? createCandidates.map(({ deviceId }) => deviceId) : []),
+    ].filter((id) => id !== undefined && !scopeIdentities.has(id)),
+  );
+  const identity = (id: string) => scopeIdentities.get(id) ?? identities.get(id);
+  const scopedIdentity = scopeDevice && identity(scopeDevice.deviceId);
+  const workbenchScopeLabel = scopedIdentity
+    ? translate('deviceWorkbench.scope', { name: deviceLabel(scopedIdentity) })
+    : scopeLabel;
   const canWrite = canCreateLicense(role);
   const runAction = async (execute: () => Promise<unknown>, successText: string) => {
     // 防重复点击：在途请求直接忽略（后端幂等/状态条件兜底）
@@ -136,7 +162,11 @@ export function LicensesPage({
       <header className="page-header">
         <h1>{translate('design.page.licenses')}</h1>
       </header>
-      {scopeLabel ? <p data-testid="license-workbench-scope">{scopeLabel}</p> : null}
+      {workbenchScopeLabel ? (
+        <p className="device-identity-text" data-testid="license-workbench-scope">
+          {workbenchScopeLabel}
+        </p>
+      ) : null}
       <div className="filter-bar" data-testid="license-filter-bar">
         <div className="filter-field">
           <label htmlFor="license-status-filter">{translate('page.ac3cc79f9199')}</label>
@@ -157,7 +187,7 @@ export function LicensesPage({
           </select>
         </div>
         <div className="filter-field">
-          <label htmlFor="license-keyword">{translate('page.621219ff9885')}</label>
+          <label htmlFor="license-keyword">{translate('device.licenseOrHardwareId')}</label>
           <Input
             id="license-keyword"
             data-testid="license-keyword"
@@ -207,7 +237,11 @@ export function LicensesPage({
         ariaLabel={translate('page.559620d8d042')}
         columns={[
           { key: 'licenseId', header: 'License ID', render: (license) => license.licenseId },
-          { key: 'deviceId', header: translate('page.9a04e46a8d92'), render: (license) => license.deviceId },
+          {
+            key: 'deviceId',
+            header: translate('device.hardwareId'),
+            render: (license) => identity(license.deviceId)?.serialNumber ?? '—',
+          },
           { key: 'customerId', header: translate('page.a20148b7e39a'), render: (license) => license.customerId },
           {
             key: 'status',
@@ -248,6 +282,7 @@ export function LicensesPage({
       {license !== null && detail.kind === 'ready' ? (
         <LicenseDetailPanel
           license={license}
+          hardwareId={identity(license.deviceId)?.serialNumber ?? '—'}
           history={detail.history}
           {...(detail.historyError !== undefined ? { historyError: detail.historyError } : {})}
           role={role}
@@ -266,7 +301,10 @@ export function LicensesPage({
         onClose={() => setCreateOpen(false)}
       >
         <CreateLicenseForm
-          candidates={createCandidates}
+          candidates={createCandidates.map(({ deviceId }) => {
+            const device = identity(deviceId);
+            return { deviceId, label: device ? deviceLabel(device) : '—' };
+          })}
           busy={busy}
           onSubmit={(input) => void runAction(() => onCreate(input), translate('page.5447e7009f29'))}
         />
@@ -332,6 +370,7 @@ export function LicensesPage({
 }
 function LicenseDetailPanel({
   license,
+  hardwareId,
   history,
   historyError,
   role,
@@ -342,6 +381,7 @@ function LicenseDetailPanel({
   onRenewIntent,
 }: {
   readonly license: LicenseView;
+  readonly hardwareId: string;
   readonly history: readonly LicenseHistoryEntryView[] | null;
   readonly historyError?: unknown;
   readonly role: Role;
@@ -373,8 +413,8 @@ function LicenseDetailPanel({
           <dl>
             <dt>License ID</dt>
             <dd data-testid="license-id">{license.licenseId}</dd>
-            <dt>{translate('page.01f2c16cda65')}</dt>
-            <dd>{license.deviceId}</dd>
+            <dt>{translate('device.hardwareId')}</dt>
+            <dd>{hardwareId}</dd>
             <dt>{translate('page.f20687060126')}</dt>
             <dd>{license.customerId}</dd>
             <dt>{translate('page.989d1affa089')}</dt>

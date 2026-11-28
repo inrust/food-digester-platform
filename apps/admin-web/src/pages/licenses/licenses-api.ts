@@ -28,6 +28,8 @@ export interface LicenseScopeDevice {
   readonly customerId: string;
   readonly associationId: string | null;
   readonly label: string;
+  readonly serialNumber?: string;
+  readonly alias?: string | null;
   readonly canCreate: boolean;
 }
 
@@ -55,6 +57,7 @@ export async function fetchLicenses(
     deviceId?: string | null;
     status?: string | null;
     keyword?: string | null;
+    licenseOrSerial?: string | null;
     scope?: LicenseScope;
   } = {},
   options: { cursor?: string | null; limit?: number } = {},
@@ -69,6 +72,7 @@ export async function fetchLicenses(
   if (filter.deviceId) params.set('deviceId', filter.deviceId);
   if (filter.status) params.set('status', filter.status);
   if (filter.keyword) params.set('keyword', filter.keyword);
+  if (filter.licenseOrSerial) params.set('licenseOrSerial', filter.licenseOrSerial);
   if (options.cursor) params.set('cursor', options.cursor);
   if (options.limit !== undefined) params.set('limit', String(options.limit));
   const query = params.toString();

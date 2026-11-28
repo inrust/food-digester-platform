@@ -4,7 +4,7 @@ import { translate } from '../../i18n/i18n.js';
 /**
  * FE-06 设备群管理页（/devices/groups）：设备台账列表 + 新增设备请求（FE-04 面板嵌入）。
  *
- * 列与 CT-06 对齐：序号/设备区域/设备子区域/设备唯一ID/设备别名/关联合约名称/租期期限/软件版本/
+ * 列与 CT-06 对齐：序号/设备区域/设备子区域/设备硬件 ID/设备别名/关联合约名称/租期期限/软件版本/
  * 四轴状态徽标（DEC-010，替代被 Reject 的“是否启用/启用状态”）/操作（管理 → /devices/manage）。
  * 筛选：关键字 + Region/Subregion/Site（ScopeFilter）+ 四轴状态 + 授权状态；搜索/重置。
  */
@@ -169,12 +169,11 @@ export function DeviceGroupsPage({
         }
       >
         <span className="filter-field">
-          <label htmlFor="device-keyword">{translate('page.621219ff9885')}</label>
+          <label htmlFor="device-keyword">{translate('device.hardwareId')}</label>
           <Input
             id="device-keyword"
             data-testid="device-keyword"
             value={draft.keyword}
-            placeholder={translate('page.766542953317')}
             onChange={(e) => setDraft({ ...draft, keyword: e.target.value })}
           />
         </span>
@@ -236,7 +235,7 @@ export function DeviceGroupsPage({
           },
           { key: 'region', header: translate('page.406e0f8c6852'), render: (d) => d.site?.region ?? '—' },
           { key: 'subregion', header: translate('page.ff0beacd69e2'), render: (d) => d.site?.subregion ?? '—' },
-          { key: 'deviceId', header: translate('page.d79416b3896a'), render: (d) => d.serialNumber },
+          { key: 'deviceId', header: translate('device.hardwareId'), render: (d) => d.serialNumber },
           { key: 'alias', header: translate('page.270ec5a97320'), render: (d) => d.alias ?? '—' },
           { key: 'contractName', header: translate('page.0bb94d970554'), render: (d) => d.contract?.name ?? '—' },
           {

@@ -1,3 +1,4 @@
+import { deviceLabel } from '../devices/device-identity.js';
 import { Button, Input } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
 /**
@@ -439,11 +440,7 @@ export function ContractNewPage({
                       )
                     }
                   />
-                  {device.alias ?? device.serialNumber}（{device.model}
-                  {device.site !== null
-                    ? `，${device.site.region ?? '—'}/${device.site.subregion ?? '—'}/${device.site.name}`
-                    : ''}
-                  ）
+                  {deviceLabel(device)}
                 </label>
               ))}
             </div>

@@ -411,6 +411,38 @@ describe('GET /admin/devices（列表：四轴组合筛选互不覆盖）', () =
     assert.equal(new Set(seen).size, 2, '分页不重不漏');
   });
 
+  test('serialNumber matches literal hardware IDs and deviceIds batches enforce customer scope', async () => {
+    const ownCustomer = await plantCustomer();
+    const otherCustomer = await plantCustomer();
+    const serialNumber = 'HW-UNIT_100%-' + '01'.repeat(32);
+    const [own, sibling, unnamed, foreign] = await Promise.all([
+      plantDevice({ customerId: ownCustomer.id, serialNumber, alias: 'Shared device alias' }),
+      plantDevice({ customerId: ownCustomer.id, serialNumber: 'HW-UNITX100X-PEER' }),
+      plantDevice({ customerId: ownCustomer.id, serialNumber: 'HW-UNNAMED' }),
+      plantDevice({ customerId: otherCustomer.id, serialNumber: 'HW-FOREIGN', alias: 'Shared device alias' }),
+    ]);
+    const h = handlers();
+    const actor = customerActor(ownCustomer.id);
+    const queryIds = async (query: Record<string, string>) => {
+      const res = await h.list(req(actor, { query }));
+      assert.equal(res.status, 200);
+      return (res.body as ListBody).data.map((device) => device.id).sort();
+    };
+    const deviceIds = JSON.stringify([foreign.id, sibling.id, own.id, unnamed.id]);
+    assert.deepEqual(await queryIds({ serialNumber: 'hw-unit_100%' }), [own.id]);
+    assert.deepEqual(await queryIds({ serialNumber }), [own.id]);
+    assert.deepEqual(await queryIds({ serialNumber: 'Shared device alias' }), []);
+    assert.deepEqual(await queryIds({ serialNumber: own.id }), []);
+    assert.deepEqual(await queryIds({ serialNumber: 'HW-FOREIGN', alias: 'Shared device alias' }), []);
+    assert.deepEqual(await queryIds({ deviceIds }), [own.id, sibling.id, unnamed.id].sort());
+    assert.deepEqual(await queryIds({ deviceIds, serialNumber: 'hw-unnamed' }), [unnamed.id]);
+    const cross = await h.list(req(actor, { query: { customerId: otherCustomer.id, deviceIds } }));
+    assert.equal(cross.status, 403);
+    for (const malformed of ['[]', 'broken', '[1]', JSON.stringify(Array.from({ length: 41 }, (_, i) => String(i)))]) {
+      assert.equal((await h.list(req(actor, { query: { deviceIds: malformed } }))).status, 400);
+    }
+  });
+
   test('Customer 角色只看到本 Customer 设备；指定他人 customerId → 403', async () => {
     const a = await plantCustomer();
     const b = await plantCustomer();

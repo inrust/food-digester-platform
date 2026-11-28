@@ -222,6 +222,23 @@ describe('BE-AUD-01 筛选与分页', () => {
     assert.ok((await q({ actorId: `${prefix}-actor` })).data.every((r) => r.actorId === a.actorId));
     assert.ok((await q({ objectType: `${prefix}-type` })).data.every((r) => r.objectType === `${prefix}-type`));
     assert.ok((await q({ objectId: `${prefix}-obj` })).data.every((r) => r.objectId === `${prefix}-obj`));
+    const device = await prisma.device.create({
+      data: {
+        id: 'audit-internal-device',
+        serialNumber: 'AUDIT-HARDWARE-SN',
+        model: 'BNX-100',
+        hardwareVersion: 'HW1',
+        manufacturer: 'Hiddenjoy',
+        manufactureDate: NOW,
+      },
+    });
+    const deviceAudit = await plantAudit({ objectId: device.id });
+    await plantAudit({ objectType: 'other', objectId: device.id });
+    assert.deepEqual(
+      (await q({ deviceSerialNumber: 'audit-hardware' })).data.map((row) => row.auditId),
+      [deviceAudit.auditId],
+    );
+    assert.deepEqual((await q({ deviceSerialNumber: device.id })).data, []);
     assert.ok((await q({ action: `${prefix}.action` })).data.every((r) => r.action === `${prefix}.action`));
     const failures = await q({ result: 'FAILURE' });
     assert.ok(failures.data.length >= 1);

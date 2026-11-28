@@ -1,3 +1,4 @@
+import { deviceLabel } from './device-identity.js';
 import { Button } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
 /**
@@ -131,7 +132,7 @@ function ConsoleContent({
   return (
     <div className="device-console" key={view.device.deviceId} data-testid="device-console">
       <div className="console-header">
-        <h4>{view.device.alias ?? view.device.serialNumber}</h4>
+        <h4>{deviceLabel(view.device)}</h4>
         <FourAxisBadges
           status={{
             connectivity: view.device.connectivity,
@@ -287,7 +288,7 @@ function ConsoleContent({
           <dl>
             <dt>{translate('page.4433eb13beca')}</dt>
             <dd>{device.alias ?? '—'}</dd>
-            <dt>{translate('page.2b1b63de6e4a')}</dt>
+            <dt>{translate('device.hardwareId')}</dt>
             <dd>{device.serialNumber}</dd>
             <dt>{translate('page.0132ce7298ec')}</dt>
             <dd>{device.model}</dd>

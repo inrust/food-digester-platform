@@ -99,7 +99,7 @@ test('列表渲染元数据；类型/设备/状态/时间筛选经回调应用�
 
   await user.selectOptions(screen.getByTestId('media-filter-type'), 'VIDEO');
   await user.selectOptions(screen.getByTestId('media-filter-status'), 'AVAILABLE');
-  await user.type(screen.getByTestId('media-filter-device'), 'dev-001');
+  await user.type(screen.getByTestId('media-filter-device'), 'SN-001');
   await user.type(screen.getByTestId('media-filter-customer'), 'cust-9');
   fireEvent.change(screen.getByTestId('media-filter-from'), { target: { value: '2026-09-01T10:00' } });
   fireEvent.change(screen.getByTestId('media-filter-to'), { target: { value: '2026-09-02T10:00' } });
@@ -107,7 +107,7 @@ test('列表渲染元数据；类型/设备/状态/时间筛选经回调应用�
 
   assert.deepEqual(calls.filterApplied, [
     {
-      deviceId: 'dev-001',
+      serialNumber: 'SN-001',
       mediaType: 'VIDEO',
       status: 'AVAILABLE',
       customerId: 'cust-9',

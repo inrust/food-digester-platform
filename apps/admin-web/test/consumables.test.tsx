@@ -111,7 +111,7 @@ function renderPage(overrides: Partial<ConsumablesPageProps> = {}) {
     },
     requestFilter: {},
     onApplyRequestFilter: (f) => calls.requestFilters.push(f),
-    onLoadRequestDevices: async () => [{ value: 'dev-001', label: 'XJ-001 · dev-001' }],
+    onLoadRequestDevices: async () => [{ value: 'dev-001', label: '设备甲（XJ-001）', serialNumber: 'XJ-001' }],
     onCreateRequest: async (deviceId, consumableType, note) => {
       calls.created.push({ deviceId, type: consumableType, ...(note !== undefined ? { note } : {}) });
       const result: ConsumableRequestCreateResult = {
@@ -151,15 +151,17 @@ test('列表：列与筛选覆盖（Region/Subregion/Site/连接/关键字/阈�
   assert.ok(screen.getByText('华东'));
   assert.ok(screen.getByText('上海'));
   assert.ok(screen.getByText('总店'));
-  // dev-001 同时出现在耗材表与申请表 → getAllByText
-  assert.ok(screen.getAllByText('dev-001').length >= 2);
+  // 两个表格都以入网序列号显示关联设备。
+  assert.ok(within(screen.getByTestId('consumable-table')).getByText('SN-001'));
+  assert.ok(within(screen.getByTestId('consumable-requests-table')).getAllByText('SN-001').length > 0);
+  assert.equal(screen.queryByText('dev-001'), null);
   assert.ok(screen.getByText('厨房一号'));
 
   await user.type(screen.getByTestId('consumable-filter-region'), '华东');
   await user.type(screen.getByTestId('consumable-filter-subregion'), '上海');
   await user.type(screen.getByTestId('consumable-filter-site'), 'site-1');
   await user.selectOptions(screen.getByTestId('consumable-filter-connectivity'), 'OFFLINE');
-  await user.type(screen.getByTestId('consumable-filter-keyword'), '厨房');
+  await user.type(screen.getByTestId('consumable-filter-keyword'), 'SN-001');
   await user.type(screen.getByTestId('consumable-filter-max'), '30');
   await user.selectOptions(screen.getByTestId('consumable-filter-type'), 'CARBON_FILTER');
   await user.type(screen.getByTestId('consumable-filter-customer'), 'cust-1');
@@ -169,7 +171,7 @@ test('列表：列与筛选覆盖（Region/Subregion/Site/连接/关键字/阈�
     subregion: '上海',
     siteId: 'site-1',
     connectivity: 'OFFLINE',
-    keyword: '厨房',
+    serialNumber: 'SN-001',
     maxRemainingPercent: 30,
     consumableType: 'CARBON_FILTER',
     customerId: 'cust-1',

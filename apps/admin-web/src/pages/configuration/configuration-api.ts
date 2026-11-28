@@ -21,6 +21,7 @@ import type {
 export interface ConfigurationListFilter {
   readonly targetModel?: string;
   readonly targetDeviceId?: string;
+  readonly serialNumber?: string;
 }
 
 export async function fetchConfigurations(
@@ -31,6 +32,7 @@ export async function fetchConfigurations(
   if (filter.targetModel !== undefined && filter.targetModel !== '') params.set('targetModel', filter.targetModel);
   if (filter.targetDeviceId !== undefined && filter.targetDeviceId !== '')
     params.set('targetDeviceId', filter.targetDeviceId);
+  if (filter.serialNumber) params.set('serialNumber', filter.serialNumber);
   const query = params.toString();
   const response = await api.request<{ data: ConfigurationSummaryView[] }>(
     `/admin/configurations${query === '' ? '' : `?${query}`}`,

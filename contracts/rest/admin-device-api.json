@@ -144,6 +144,20 @@
               "type": "string"
             },
             "description": "关键字（序列号/别名/设备 id，大小写不敏感包含匹配）"
+          },
+          {
+            "name": "serialNumber",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "按设备入网序列号进行大小写不敏感的字面包含匹配"
+          },
+          {
+            "name": "deviceIds",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "JSON 字符串数组，包含 1 至 40 个内部设备 ID，用于当前页关联记录的批量查询。继续应用租户范围和其他筛选。"
           }
         ],
         "responses": {

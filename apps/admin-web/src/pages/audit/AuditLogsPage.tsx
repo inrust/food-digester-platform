@@ -1,3 +1,4 @@
+import { useDeviceIdentities } from '../devices/device-identity.js';
 import { FilterBar } from '../../components/FilterBar.js';
 import { Button, Input } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
@@ -78,7 +79,7 @@ export function AuditLogsPage({
     actorId: filter.actorId ?? '',
     customerId: filter.customerId ?? '',
     objectType: filter.objectType ?? '',
-    objectId: filter.objectId ?? '',
+    objectId: filter.deviceSerialNumber ?? filter.objectId ?? '',
     action: filter.action ?? '',
     result: filter.result ?? '',
   });
@@ -89,13 +90,16 @@ export function AuditLogsPage({
   const fromInvalid = draft.from !== '' && fromUtc === null;
   const toInvalid = draft.to !== '' && toUtc === null;
   const rangeInvalid = !fromInvalid && !toInvalid && !isUtcRangeOrdered(fromUtc, toUtc);
+  const deviceFilter = draft.objectType.trim().toLowerCase() === 'device';
   const applyFilter = () => {
     if (fromInvalid || toInvalid || rangeInvalid) return;
     onApplyFilter({
       actorId: draft.actorId.trim() === '' ? null : draft.actorId.trim(),
       customerId: isPlatformRole && draft.customerId.trim() !== '' ? draft.customerId.trim() : null,
-      objectType: draft.objectType.trim() === '' ? null : draft.objectType.trim(),
-      objectId: draft.objectId.trim() === '' ? null : draft.objectId.trim(),
+      objectType: deviceFilter ? 'device' : draft.objectType.trim() || null,
+      ...(deviceFilter
+        ? { deviceSerialNumber: draft.objectId.trim() || null }
+        : { objectId: draft.objectId.trim() || null }),
       action: draft.action.trim() === '' ? null : draft.action.trim(),
       result: draft.result === '' ? null : draft.result,
       from: fromUtc,
@@ -107,6 +111,19 @@ export function AuditLogsPage({
     onApplyFilter({});
   };
   const readyDetail = detail.kind === 'ready' ? detail.detail : null;
+  const isDevice = (log: AuditLogView) => log.objectType.toLowerCase() === 'device';
+  const deviceReferences = (log: AuditLogView) => [
+    isDevice(log) ? log.objectId : null,
+    log.actorRole === 'DEVICE' ? log.actorId : null,
+  ];
+  const devices = useDeviceIdentities([
+    ...(logs.rows?.flatMap(deviceReferences) ?? []),
+    ...(readyDetail !== null ? deviceReferences(readyDetail) : []),
+  ]);
+  const actorLabel = (log: AuditLogView) =>
+    (log.actorRole === 'DEVICE' && log.actorId ? devices.get(log.actorId)?.serialNumber : log.actorId) ?? '—';
+  const objectLabel = (log: AuditLogView) =>
+    isDevice(log) ? (devices.get(log.objectId)?.serialNumber ?? '—') : log.objectId;
   const sortableColumn = (
     key: AuditLogSortField,
     header: string,
@@ -183,7 +200,9 @@ export function AuditLogsPage({
             />
           </div>
           <div className="filter-field">
-            <label htmlFor="audit-filter-object-id">{translate('page.685ea0707c73')}</label>
+            <label htmlFor="audit-filter-object-id">
+              {translate(deviceFilter ? 'device.hardwareId' : 'page.685ea0707c73')}
+            </label>
             <Input
               id="audit-filter-object-id"
               data-testid="audit-filter-object-id"
@@ -253,10 +272,14 @@ export function AuditLogsPage({
           ariaLabel={translate('page.c0aeecbe7b29')}
           columns={[
             sortableColumn('createdAt', translate('page.89b4aa6364ce'), (log) => <TimeText iso={log.createdAt} />),
-            sortableColumn('actorId', translate('page.ffb50d38789e'), (log) => log.actorId ?? '—'),
+            sortableColumn('actorId', translate('page.ffb50d38789e'), actorLabel),
             sortableColumn('actorRole', translate('page.6b26695e4dce'), (log) => log.actorRole ?? '—'),
             sortableColumn('customerId', translate('page.f20687060126'), (log) => log.customerId ?? '—'),
-            sortableColumn('objectType', translate('page.539cb3b0a662'), (log) => `${log.objectType}/${log.objectId}`),
+            sortableColumn(
+              'objectType',
+              translate('page.539cb3b0a662'),
+              (log) => `${log.objectType}/${objectLabel(log)}`,
+            ),
             sortableColumn('action', translate('page.d9d9827827e1'), (log) => log.action),
             sortableColumn('result', translate('page.0a2c91cec6c8'), (log) => (
               <span className={log.result === 'FAILURE' ? 'severity-badge severity-major' : undefined}>
@@ -316,13 +339,13 @@ export function AuditLogsPage({
                   </dd>
                   <dt>{translate('page.558f09d9d926')}</dt>
                   <dd>
-                    {readyDetail.actorId ?? '—'} / {readyDetail.actorRole ?? '—'}
+                    {actorLabel(readyDetail)} / {readyDetail.actorRole ?? '—'}
                   </dd>
                   <dt>{translate('page.f20687060126')}</dt>
                   <dd>{readyDetail.customerId ?? '—'}</dd>
                   <dt>{translate('page.a426465ce19a')}</dt>
                   <dd>
-                    {readyDetail.objectType} / {readyDetail.objectId}
+                    {readyDetail.objectType} / {objectLabel(readyDetail)}
                   </dd>
                   <dt>{translate('detail.audit.action')}</dt>
                   <dd>{readyDetail.action}</dd>

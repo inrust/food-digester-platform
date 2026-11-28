@@ -1,3 +1,4 @@
+import { deviceLabel } from '../pages/devices/device-identity.js';
 import { deviceScopeMismatch } from './DeviceWorkbench.js';
 import { translate } from '../i18n/i18n.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -131,7 +132,7 @@ function scopeOptions(devices: readonly DeviceView[], sites: readonly SiteView[]
     }),
     sites: sites.map((site) => ({ ...option(site.id, site.name), subregion: site.subregion ?? '' })),
     devices: devices.map((device) => ({
-      ...option(device.id, device.alias ?? device.serialNumber),
+      ...option(device.id, deviceLabel(device)),
       siteId: device.site?.id ?? '',
     })),
   };
@@ -295,6 +296,7 @@ export function EsgDevicesController({ api, session }: { readonly api: ApiClient
       onPeriodChange={setPeriod}
       scopeOptions={options}
       deviceScope={deviceScope}
+      deviceHardwareIds={new Map(devices.map(({ id, serialNumber }) => [id, serialNumber]))}
       applied={applied}
       onApply={setApplied}
       rows={currentReport?.rows ?? null}
@@ -446,7 +448,7 @@ export function DeviceOperateController({
             key={`${session.username}:${session.customerId}:${session.roles.join(',')}:${selected.id}`}
             api={api}
             deviceId={selected.id}
-            label={selected.alias ?? selected.serialNumber}
+            label={deviceLabel(selected)}
           />
         ) : null
       }
@@ -620,7 +622,7 @@ export function OtaCampaignsController({
               ['Active', 'Maintenance'].includes(d.operationalStatus ?? '') &&
               (d.license?.entitlements.includes('OTA_UPDATE') || d.license?.entitlements.includes('OTA')),
           )
-          .map((d) => ({ deviceId: d.id, label: d.alias ?? d.serialNumber })),
+          .map((d) => ({ deviceId: d.id, label: deviceLabel(d), serialNumber: d.serialNumber })),
       );
     });
   }, [api, load]);

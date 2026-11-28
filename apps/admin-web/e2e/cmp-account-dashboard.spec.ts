@@ -68,7 +68,7 @@ test('R01 CMP-01/02 platform shows account details on demand and previews ten of
   await expect(page.getByTestId('metric-devices')).toContainText('可见设备总数');
   await expect(page.getByTestId('metric-devices').locator('.value')).toHaveText('13');
   await expect(page.getByTestId('device-preview-scope')).toHaveText('可见范围：全平台设备');
-  await expect(page.getByTestId('device-cards')).toContainText('按设备 ID 升序预览，最多显示 10 台');
+  await expect(page.getByTestId('device-cards')).toContainText('最多预览 10 台设备');
   await expect(page.getByTestId('device-preview-count')).toHaveText('已显示 10 台，可见设备共 13 台。');
   const cards = page.getByTestId('device-cards').locator('.device-card');
   expect(await cards.evaluateAll((elements) => elements.map((element) => element.getAttribute('data-testid')))).toEqual(

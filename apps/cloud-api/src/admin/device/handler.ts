@@ -50,9 +50,29 @@ function requireDeviceId(req: AdminHttpRequest): string {
 function effectiveCustomerFilter(actor: ActorContext, queryCustomerId: string | undefined): string | undefined {
   if (actor.actorType === 'customer') {
     if (queryCustomerId !== undefined) assertCustomerScope(actor, queryCustomerId);
-    return actor.customerId ?? undefined;
+    if (!actor.customerId) throw new AuthError('FORBIDDEN', 'Customer scope is required');
+    return actor.customerId;
   }
   return queryCustomerId;
+}
+
+function deviceIdsFromQuery(raw: string | undefined): readonly string[] | undefined {
+  if (raw === undefined) return undefined;
+  let ids: unknown;
+  try {
+    ids = JSON.parse(raw);
+  } catch {
+    throw deviceValidationFailed('deviceIds must be a JSON array of device IDs');
+  }
+  if (
+    !Array.isArray(ids) ||
+    ids.length < 1 ||
+    ids.length > 40 ||
+    !ids.every((id: unknown): id is string => typeof id === 'string' && id.trim() !== '' && id.length <= 128)
+  ) {
+    throw deviceValidationFailed('deviceIds must contain 1 to 40 device IDs');
+  }
+  return ids;
 }
 
 function toErrorResponse(err: unknown, req: AdminHttpRequest): AdminHttpResponse {
@@ -92,6 +112,8 @@ export function createAdminDeviceHandlers(deps: AdminDeviceHandlerDeps): AdminDe
       licenseStatus: req.query?.licenseStatus,
       model: req.query?.model,
       keyword: req.query?.keyword,
+      serialNumber: req.query?.serialNumber?.trim(),
+      deviceIds: deviceIdsFromQuery(req.query?.deviceIds),
       cursor: req.query?.cursor,
       limit: req.query?.limit,
       now: at,

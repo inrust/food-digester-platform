@@ -17,6 +17,7 @@
  */
 import type { DbClient, Page } from '@fdp/database';
 import { CursorInvalidError, Prisma, decodeKeysetCursor, encodeKeysetCursor, normalizeLimit } from '@fdp/database';
+import { hardwareIdContains } from '../admin/device/repository.js';
 import type { ActorContext } from '@fdp/auth';
 import { handleMediaMetadata } from '@fdp/media';
 import type { MediaUploadPolicyQuery } from '@fdp/media';
@@ -79,6 +80,7 @@ export { handleMediaMetadata };
 
 export interface ListMediaFilter {
   readonly deviceId?: string | undefined;
+  readonly serialNumber?: string;
   readonly mediaType?: string | undefined;
   readonly status?: string | undefined;
   readonly customerId?: string | undefined;
@@ -161,6 +163,14 @@ export async function listMedia(
   const where: Prisma.Sql[] = [];
   if (scopedCustomerId) where.push(Prisma.sql`customer_id = ${scopedCustomerId}`);
   if (filter.deviceId) where.push(Prisma.sql`device_id = ${filter.deviceId}`);
+  if (filter.serialNumber) {
+    const text = '%' + hardwareIdContains(filter.serialNumber).contains + '%';
+    const deviceScope =
+      actor.actorType === 'customer' ? Prisma.sql`AND customer_id = ${scopedCustomerId}` : Prisma.empty;
+    where.push(
+      Prisma.sql`device_id IN (SELECT id FROM "public"."devices" WHERE serial_number ILIKE ${text} ${deviceScope})`,
+    );
+  }
   if (filter.mediaType) where.push(Prisma.sql`media_type = ${filter.mediaType}`);
   if (filter.status) where.push(Prisma.sql`status = ${filter.status}`);
   const from = parseTime(filter.from, 'from');

@@ -132,6 +132,7 @@ export function createAdminConfigurationHandlers(deps: AdminConfigurationHandler
     const items = await listConfigurations(deps, {
       ...(req.query?.targetModel !== undefined ? { targetModel: req.query.targetModel } : {}),
       ...(req.query?.targetDeviceId !== undefined ? { targetDeviceId: req.query.targetDeviceId } : {}),
+      ...(req.query?.serialNumber?.trim() ? { serialNumber: req.query.serialNumber.trim() } : {}),
     });
     return { status: 200, body: { data: items, meta: meta(req) } };
   });

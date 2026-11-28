@@ -1,3 +1,4 @@
+import { deviceLabel } from '../devices/device-identity.js';
 import { deviceWorkbenchPath } from '../../router/device-navigation.js';
 import { Button, Input, TextArea } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
@@ -182,10 +183,7 @@ export function DeviceManagePage({
         <Button type="button" data-testid="manage-back" onClick={onBack}>
           {translate('page.11d024154013')}
         </Button>
-        <h3>
-          {device.alias ?? device.serialNumber}
-          {device.alias !== null ? <span className="device-serial">（{device.serialNumber}）</span> : null}
-        </h3>
+        <h3>{deviceLabel(device)}</h3>
       </div>
 
       <div className="action-row">
@@ -247,8 +245,8 @@ export function DeviceManagePage({
         >
           <h4>{translate('detail.device.summary')}</h4>
           <dl>
-            <dt>{translate('page.01f2c16cda65')}</dt>
-            <dd>{device.id}</dd>
+            <dt>{translate('device.hardwareId')}</dt>
+            <dd>{device.serialNumber}</dd>
             <dt>{translate('page.0132ce7298ec')}</dt>
             <dd>{device.model}</dd>
             <dt>{translate('page.467c1137f479')}</dt>

@@ -74,7 +74,7 @@ for (const language of ['zh-CN', 'en']) {
     await consumables;
     await page.getByTestId('request-filter-device').fill(longId);
     await verifyControls(page, page.getByTestId('consumable-request-filter'));
-    const requests = filteredRequest(page, 'consumable-requests', { deviceId: longId });
+    const requests = filteredRequest(page, 'consumable-requests', { serialNumber: longId });
     await page.getByTestId('request-filter-search').click();
     await requests;
 
@@ -153,8 +153,9 @@ for (const language of ['zh-CN', 'en']) {
     expect(create!.y + create!.height).toBeLessThan(filters!.y);
     expect(create!.x).toBe(filters!.x);
     await page.getByTestId('config-filter-model').fill(longId);
+    await page.getByTestId('config-filter-device').fill('SN-P0');
     await verifyControls(page, config);
-    const configurations = filteredRequest(page, 'configurations', { targetModel: longId });
+    const configurations = filteredRequest(page, 'configurations', { targetModel: longId, serialNumber: 'SN-P0' });
     await page.getByTestId('config-search').click();
     await configurations;
     await page.getByTestId('config-reset').click();
@@ -183,6 +184,17 @@ for (const language of ['zh-CN', 'en']) {
     await seedSession(page, 'CustomerAdmin', { customerId: 'cust-a' });
     await page.addInitScript((locale) => window.localStorage.setItem('fdp.admin.lang.v1', locale), language);
     await mockFilters(page);
+    await page.route('**/api/v1/admin/devices?*', (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      const batch = params.get('deviceIds');
+      if (batch === null) return route.fallback();
+      expect(params.get('customerId')).toBe('cust-a');
+      const ids = JSON.parse(batch) as string[];
+      return json(route, {
+        data: ids.map((id) => ({ ...p0Device, id, serialNumber: id === 'device-first' ? 'SN-FIRST' : 'SN-SECOND' })),
+        meta: { nextCursor: null },
+      });
+    });
     for (const [tab, endpoint] of Object.entries(tabs)) {
       const received: Record<string, string>[] = [];
       await page.route(`**/api/v1/admin/${endpoint}**`, (route) => {
@@ -236,23 +248,23 @@ for (const language of ['zh-CN', 'en']) {
       await expect(table).toHaveAttribute('aria-busy', 'false');
       await next.click();
       await expect.poll(() => received.at(-1)).toEqual({ ...active, cursor: 'alarm-next' });
-      await expect(table.getByText('device-second')).toBeVisible();
+      await expect(table.getByText('SN-SECOND')).toBeVisible();
 
       await reset.click();
       await expect.poll(() => received.at(-1)).toEqual(fixed);
-      await expect(table.getByText('device-first')).toBeVisible();
-      await expect(table.getByText('device-second')).toHaveCount(0);
+      await expect(table.getByText('SN-FIRST')).toBeVisible();
+      await expect(table.getByText('SN-SECOND')).toHaveCount(0);
       await expect(page).toHaveURL(new RegExp(`/alarms\\?tab=${tab}&customerId=cust-a$`));
       await expect(page.getByTestId(`tab-${tab}`)).toHaveAttribute('aria-selected', 'true');
       for (const field of await layout.locator('input, select').all()) await expect(field).toHaveValue('');
 
       // The reset still fetches page one if the applied URL is already at its defaults.
       await next.click();
-      await expect(table.getByText('device-second')).toBeVisible();
+      await expect(table.getByText('SN-SECOND')).toBeVisible();
       await layout.getByTestId('filter-to').fill(to);
       await reset.focus();
       await reset.press('Enter');
-      await expect(table.getByText('device-first')).toBeVisible();
+      await expect(table.getByText('SN-FIRST')).toBeVisible();
       await expect.poll(() => received.at(-1)).toEqual(fixed);
       await expect(layout.getByTestId('filter-to')).toHaveValue('');
     }
@@ -302,8 +314,8 @@ for (const language of ['zh-CN', 'en']) {
     const active = {
       actorId: longId,
       customerId: 'cust-a',
-      objectType: 'Device',
-      objectId: longId,
+      objectType: 'device',
+      deviceSerialNumber: longId,
       action: 'COMMAND_CREATED',
       result: 'SUCCESS',
       from: '2026-09-09T16:00:00.000Z',
@@ -312,7 +324,7 @@ for (const language of ['zh-CN', 'en']) {
     await layout.getByTestId('audit-filter-actor').fill(active.actorId);
     await layout.getByTestId('audit-filter-customer').fill(active.customerId);
     await layout.getByTestId('audit-filter-object-type').fill(active.objectType);
-    await layout.getByTestId('audit-filter-object-id').fill(active.objectId);
+    await layout.getByTestId('audit-filter-object-id').fill(active.deviceSerialNumber);
     await layout.getByTestId('audit-filter-action').fill(active.action);
     await layout.getByTestId('audit-filter-result').selectOption(active.result);
     await layout.getByTestId('audit-filter-from').fill('2026-09-10T00:00');
@@ -419,7 +431,7 @@ test('CMP-09 one device-group reset returns to scoped page one and clears every 
   const active = {
     customerId: 'cust-a',
     limit: '50',
-    keyword: 'SN-P0',
+    serialNumber: 'SN-P0',
     region: 'CN',
     subregion: 'SH',
     siteId: p0Device.site.id,

@@ -5,7 +5,14 @@ import { json, p0Device, routeFe11To15Apis, seedSession } from './qa05-api-fixtu
 test('CMP-19 selects eligible devices and recovers when the server invalidates a selection', async ({ page }) => {
   await seedSession(page, 'PlatformOperator');
   const invalidAtSubmit = { ...p0Device, id: 'dev-changed', serialNumber: 'SN-CHANGED' };
-  const valid = { ...p0Device, id: 'dev-valid', serialNumber: 'SN-VALID', site: null };
+  const valid = {
+    ...p0Device,
+    id: 'dev-valid',
+    serialNumber: 'SN-VALID-' + '1234567890'.repeat(7),
+    customer: { id: 'cust-b', name: '租户 B' },
+    site: null,
+  };
+  const unnamed = { ...p0Device, id: 'dev-unnamed', serialNumber: 'SN-NAMELESS', alias: null };
   const retired = { ...p0Device, id: 'dev-retired', lifecycleStatus: 'Retired' };
   const unassigned = { ...p0Device, id: 'dev-unassigned', customer: null, site: null };
   const bodies: Record<string, unknown>[] = [];
@@ -17,7 +24,7 @@ test('CMP-19 selects eligible devices and recovers when the server invalidates a
     deviceCursors.push(cursor);
     return cursor === null
       ? json(route, { data: [retired, unassigned, invalidAtSubmit], meta: { nextCursor: 'devices-page-2' } })
-      : json(route, { data: [valid], meta: { nextCursor: null } });
+      : json(route, { data: [valid, unnamed], meta: { nextCursor: null } });
   });
   await page.route('**/api/v1/admin/consumable-requests**', (route) => {
     if (route.request().method() === 'GET') return json(route, { data: [] });
@@ -43,17 +50,25 @@ test('CMP-19 selects eligible devices and recovers when the server invalidates a
   const select = modal.getByTestId('consumable-create-device');
   const type = modal.getByTestId('consumable-create-type');
   const submit = modal.getByTestId('consumable-create-submit');
-  await expect(select.locator('option')).toHaveCount(3);
+  await expect(select.locator('option')).toHaveCount(4);
   expect(deviceCursors).toEqual([null, 'devices-page-2']);
+  for (const sameAlias of [invalidAtSubmit, valid]) {
+    await expect(select.locator(`option[value="${sameAlias.id}"]`)).toHaveText(
+      `${sameAlias.alias}（${sameAlias.serialNumber}）`,
+    );
+  }
+  await expect(select.locator(`option[value="${unnamed.id}"]`)).toHaveText(unnamed.serialNumber);
   for (const device of [retired, unassigned]) {
     await expect(select.locator(`option[value="${device.id}"]`)).toHaveCount(0);
   }
   await type.selectOption('CARBON_FILTER');
-  await modal.getByLabel('按名称、序列号或设备 ID 搜索').fill('dev-missing');
+  await modal.getByLabel('按设备硬件 ID 搜索').fill(valid.id);
   await expect(modal.getByText('没有符合搜索条件的可用设备。')).toBeVisible();
   await expect(submit).toBeDisabled();
   expect(bodies).toEqual([]);
-  await modal.getByLabel('按名称、序列号或设备 ID 搜索').clear();
+  await modal.getByLabel('按设备硬件 ID 搜索').fill(valid.alias);
+  await expect(modal.getByText('没有符合搜索条件的可用设备。')).toBeVisible();
+  await modal.getByLabel('按设备硬件 ID 搜索').clear();
   await select.selectOption(invalidAtSubmit.id);
   await modal.getByTestId('consumable-create-note').fill('保留备注');
   await submit.click();
@@ -62,7 +77,7 @@ test('CMP-19 selects eligible devices and recovers when the server invalidates a
   await expect(submit).toBeDisabled();
   await expect(select.locator(`option[value="${invalidAtSubmit.id}"]`)).toHaveCount(0);
 
-  await modal.getByLabel('按名称、序列号或设备 ID 搜索').fill(valid.serialNumber);
+  await modal.getByLabel('按设备硬件 ID 搜索').fill(valid.serialNumber.toLowerCase());
   await select.selectOption(valid.id);
   await submit.click();
   await expect(modal).toHaveCount(0);
@@ -223,6 +238,15 @@ test('E/T12 R20 device and legacy requests remain actionable across admin intake
       stageNotes: { request: { note: '存量平台申请', source: 'RECORDED' } },
     },
   ];
+  const devices = [
+    { ...p0Device, id: rows[0]!.deviceId, serialNumber: 'SN-DEVICE-T12' },
+    { ...p0Device, id: rows[1]!.deviceId, serialNumber: 'SN-LEGACY-T12' },
+  ];
+  await page.route('**/api/v1/admin/devices?*', (route) => {
+    const ids = JSON.parse(new URL(route.request().url()).searchParams.get('deviceIds') ?? '[]');
+    expect(ids).toEqual(devices.map(({ id }) => id));
+    return json(route, { data: devices, meta: { nextCursor: null } });
+  });
   let switched = false;
   let releaseCutoverList!: () => void;
   const cutoverList = new Promise<void>((resolve) => {
@@ -260,10 +284,11 @@ test('E/T12 R20 device and legacy requests remain actionable across admin intake
   await expect(list).toBeVisible();
   await expect(trigger).toHaveCount(0);
   releaseCutoverList();
-  const deviceRow = list.getByRole('row').filter({ hasText: 'fixture-device-t12' });
-  const adminRow = list.getByRole('row').filter({ hasText: 'fixture-legacy-t12' });
+  const deviceRow = list.getByRole('row').filter({ hasText: 'SN-DEVICE-T12' });
+  const adminRow = list.getByRole('row').filter({ hasText: 'SN-LEGACY-T12' });
   await expect(deviceRow.getByRole('cell', { name: '设备', exact: true })).toBeVisible();
   await expect(adminRow.getByRole('cell', { name: '平台', exact: true })).toBeVisible();
+  await expect(deviceRow).not.toContainText(devices[0]!.id);
   await expect(trigger).toHaveCount(0);
 
   for (const [action, requestId, note] of [

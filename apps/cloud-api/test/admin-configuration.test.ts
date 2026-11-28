@@ -412,6 +412,12 @@ describe('详情与权限', () => {
     assert.equal(list.status, 200);
     assert.equal((list.body as { data: unknown[] }).data.length, 1);
 
+    const { serialNumber } = await prisma.device.findUniqueOrThrow({ where: { id: deviceId } });
+    const byHardwareId = await h.list(req(auditor, { query: { serialNumber: serialNumber.toLowerCase() } }));
+    assert.deepEqual((byHardwareId.body as { data: unknown[] }).data, (list.body as { data: unknown[] }).data);
+    const byInternalId = await h.list(req(auditor, { query: { serialNumber: deviceId } }));
+    assert.deepEqual((byInternalId.body as { data: unknown[] }).data, []);
+
     // 权限：Auditor 读放行/写 403；CustomerAdmin 读写均 403；未认证 401
     assert.equal((await h.create(req(auditor, { body: { name: 'x', targetModel: 'M' } }))).status, 403);
     assert.equal(

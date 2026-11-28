@@ -58,6 +58,7 @@ export function createAdminAuditHandlers(deps: AdminAuditHandlerDeps): AdminAudi
       ...(q.customerId !== undefined ? { customerId: q.customerId } : {}),
       ...(q.objectType !== undefined ? { objectType: q.objectType } : {}),
       ...(q.objectId !== undefined ? { objectId: q.objectId } : {}),
+      ...(q.deviceSerialNumber?.trim() ? { deviceSerialNumber: q.deviceSerialNumber.trim() } : {}),
       ...(q.action !== undefined ? { action: q.action } : {}),
       ...(q.result !== undefined ? { result: q.result } : {}),
       ...(q.from !== undefined ? { from: q.from } : {}),

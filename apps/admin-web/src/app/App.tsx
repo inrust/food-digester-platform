@@ -31,6 +31,7 @@ import {
 import { LoginPage } from './LoginPage.js';
 import { deviceGroupsReturnPath, deviceWorkbenchId, uniqueQueryId } from '../router/device-navigation.js';
 import { ValidatedDeviceWorkbench } from './DeviceWorkbench.js';
+import { DeviceIdentityProvider } from '../pages/devices/device-identity.js';
 import { safeReturnPath, useBrowserRouter } from './browser-router.js';
 import {
   ConsumablesController,
@@ -389,7 +390,9 @@ function AdminWebAppInner({ services }: { readonly services: AdminWebServices })
         onNavigate={navigateWithinApp}
         onLogout={() => void services.auth.logout()}
       >
-        {page}
+        <DeviceIdentityProvider key={sessionScope} api={services.api} customerId={session.customerId}>
+          {page}
+        </DeviceIdentityProvider>
       </AppShell>
       <ToastHost toasts={toasts.toasts} onDismiss={toasts.dismiss} />
     </>

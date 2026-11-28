@@ -301,6 +301,22 @@ describe('非法路径与边界', () => {
     assert.equal(revokedRows.length, 1);
     assert.equal(revokedRows[0]?.licenseId, firstId);
     assert.equal(revokedRows[0]?.status, 'Revoked');
+
+    const { serialNumber } = await prisma.device.findUniqueOrThrow({ where: { id: deviceId } });
+    const search = async (licenseOrSerial: string) => {
+      const response = await h.list(req(auditor, { query: { licenseOrSerial } }));
+      assert.equal(response.status, 200);
+      return (response.body as { data: { deviceId: string; licenseId: string }[] }).data;
+    };
+    assert.deepEqual(
+      (await search(serialNumber.toLowerCase())).map((row) => row.deviceId),
+      [deviceId, deviceId],
+    );
+    assert.deepEqual(
+      (await search(firstId)).map((row) => row.licenseId),
+      [firstId],
+    );
+    assert.deepEqual(await search(deviceId), []);
   });
 
   test('非法迁移 409；缺原因/非法参数 400；evaluate 无变化无写入', async () => {
