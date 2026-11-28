@@ -61,6 +61,7 @@ function renderPage(overrides: Partial<SettingsPageProps> = {}) {
     userFilter: {},
     onApplyUserFilter: (f) => calls.filterApplied.push(f),
     onLoadMoreUsers: () => {},
+    onLoadPreviousUsers: () => {},
     onInviteUser: async (input) => {
       calls.invited.push(input);
       return makeUser({ userId: 'usr-new', email: input.email, status: 'INVITED', roles: input.roles });

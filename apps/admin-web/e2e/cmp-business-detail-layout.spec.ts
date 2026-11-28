@@ -5,6 +5,67 @@ import { p0Device, json, layoutViolations, routeFe11To15Apis, routeP0Apis, seedS
 const time = '2026-09-10T00:00:00Z';
 const longValue = 'fixture-long-detail-'.repeat(9);
 
+test('Platform user pagination replaces rows and resets to the first page on search', async ({ page }) => {
+  await seedSession(page, 'Auditor');
+  const users = Array.from({ length: 45 }, (_, index) => ({
+    userId: `account-${index + 1}`,
+    email: `account-${index + 1}@example.test`,
+    displayName: `User ${index + 1}`,
+    status: 'ACTIVE',
+    mfaEnabled: true,
+    roles: ['PlatformOperator'],
+    customerId: null,
+    createdAt: time,
+    updatedAt: time,
+  }));
+  const received: Record<string, string>[] = [];
+  await page.route('**/api/v1/admin/users**', (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    received.push(Object.fromEntries(query));
+    const offset = Number(query.get('cursor') ?? '0');
+    const limit = Number(query.get('limit'));
+    const matches = users.filter((user) => user.email.includes(query.get('q') ?? ''));
+    return json(route, {
+      data: matches.slice(offset, offset + limit),
+      meta: { nextCursor: offset + limit < matches.length ? String(offset + limit) : null },
+    });
+  });
+  await page.goto('/settings');
+  const list = page.getByTestId('platform-users-tab').getByTestId('cursor-table');
+  const rows = list.locator('tbody tr.ant-table-row');
+  const next = list.getByRole('button', { name: '下一页' });
+  const previous = list.getByRole('button', { name: '上一页' });
+  await expect(rows).toHaveCount(20);
+  await expect(previous).toBeDisabled();
+  await expect(list.getByText('account-1@example.test', { exact: true })).toBeVisible();
+  await next.click();
+  await expect(list.getByText('account-21@example.test', { exact: true })).toBeVisible();
+  await expect(list.getByText('account-1@example.test', { exact: true })).toHaveCount(0);
+  await expect(rows).toHaveCount(20);
+  await next.click();
+  await expect(rows).toHaveCount(5);
+  await expect(next).toBeDisabled();
+  await previous.click();
+  await expect(rows).toHaveCount(20);
+  await expect(list.getByText('account-21@example.test', { exact: true })).toBeVisible();
+  await page.getByTestId('user-filter-q').fill('no-match');
+  await page.getByTestId('user-filter-search').click();
+  await expect(list.getByTestId('table-empty')).toBeVisible();
+  await expect(previous).toBeDisabled();
+  await page.getByTestId('user-filter-q').clear();
+  await page.getByTestId('user-filter-search').click();
+  await expect(rows).toHaveCount(20);
+  await expect(list.getByText('account-1@example.test', { exact: true })).toBeVisible();
+  expect(received).toEqual([
+    { limit: '20' },
+    { limit: '20', cursor: '20' },
+    { limit: '20', cursor: '40' },
+    { limit: '20', cursor: '20' },
+    { q: 'no-match', limit: '20' },
+    { limit: '20' },
+  ]);
+});
+
 test('CMP-35/37 platform users expose full values and the searchable matrix stays read-only', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await seedSession(page, 'PlatformSuperAdmin');

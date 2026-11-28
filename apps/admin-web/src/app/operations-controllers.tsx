@@ -3,9 +3,12 @@ import { translate } from '../i18n/i18n.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Role } from '@fdp/auth/browser';
 import { hasPermission } from '@fdp/auth/browser';
+import { DEFAULT_AUDIT_LOG_SORT } from '@fdp/contracts/rest/admin-audit-sort.js';
+import type { AuditLogSort } from '@fdp/contracts/rest/admin-audit-sort.js';
 import { LiveImagePreview } from '../pages/devices/LiveImagePreview.js';
 import type { ApiClient } from '../api/http-client.js';
 import { useDevicePicker } from './device-picker.js';
+import { useCursorController } from './cursor-controller.js';
 import { DEFAULT_TIME_ZONE } from '../components/TimeText.js';
 import type { FilterOption } from '../components/ScopeFilter.js';
 import { EMPTY_SCOPE_FILTER } from '../components/filter-state.js';
@@ -68,7 +71,7 @@ import type { SiteView } from '../pages/sites/types.js';
 import { getAuditLogDetail, listAuditLogs } from '../pages/audit/audit-api.js';
 import type { AuditLogListFilter } from '../pages/audit/audit-api.js';
 import { AuditLogsPage } from '../pages/audit/AuditLogsPage.js';
-import type { AuditDetailState, AuditLogListState } from '../pages/audit/types.js';
+import type { AuditDetailState } from '../pages/audit/types.js';
 import type { SessionSnapshot } from '../session/session-manager.js';
 type Navigate = (
   path: string,
@@ -786,41 +789,28 @@ export function MediaController({
 }
 export function AuditLogsController({ api, session }: { readonly api: ApiClient; readonly session: SessionSnapshot }) {
   const [filter, setFilter] = useState<AuditLogListFilter>({});
-  const [logs, setLogs] = useState<AuditLogListState>({ rows: null, loading: true });
+  const [sort, setSort] = useState(DEFAULT_AUDIT_LOG_SORT);
   const [detail, setDetail] = useState<AuditDetailState>({ kind: 'none' });
-  const listRequest = useRef(0);
   const detailRequest = useRef(0);
-  const load = useCallback(
-    async (next: AuditLogListFilter, cursor?: string) => {
-      const request = ++listRequest.current;
-      if (cursor === undefined) setLogs({ rows: null, loading: true });
-      else setLogs((old) => ({ ...old, loading: true, nextCursor: null }));
-      try {
-        const page = await listAuditLogs(api, next, cursor);
-        if (request !== listRequest.current) return;
-        setLogs((old) => ({
-          rows: cursor === undefined ? page.rows : [...(old.rows ?? []), ...page.rows],
-          nextCursor: page.nextCursor,
-        }));
-      } catch (error) {
-        if (request === listRequest.current) setLogs({ rows: [], error });
-      }
-    },
-    [api],
-  );
-  useEffect(() => {
-    void load(filter);
-    return () => {
-      listRequest.current += 1;
-    };
-  }, [filter, load]);
+  const load = useCallback((cursor: string | null) => listAuditLogs(api, filter, sort, cursor), [api, filter, sort]);
+  const logs = useCursorController(load, false);
   return (
     <AuditLogsPage
       role={roleOf(session)}
       logs={logs}
       filter={filter}
-      onApplyFilter={setFilter}
-      onLoadMore={(cursor) => void load(filter, cursor)}
+      onApplyFilter={(next) => {
+        setFilter(next);
+        logs.reset();
+      }}
+      sort={sort}
+      onSort={(next: AuditLogSort) => {
+        setSort(next);
+        logs.reset();
+      }}
+      pageNumber={logs.pageNumber}
+      onLoadMore={logs.next}
+      onLoadPrevious={logs.prev}
       detail={detail}
       onSelectLog={(id) => {
         const request = ++detailRequest.current;
@@ -838,7 +828,7 @@ export function AuditLogsController({ api, session }: { readonly api: ApiClient;
         detailRequest.current += 1;
         setDetail({ kind: 'none' });
       }}
-      onRefresh={() => void load(filter)}
+      onRefresh={logs.refresh}
     />
   );
 }

@@ -9,6 +9,8 @@
 import { afterEach, assert, test } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { DEFAULT_AUDIT_LOG_SORT } from '@fdp/contracts/rest/admin-audit-sort.js';
+import type { AuditLogSort } from '@fdp/contracts/rest/admin-audit-sort.js';
 import { ForbiddenError } from '../src/api/errors.js';
 import type { ApiClient, ApiRequestOptions } from '../src/api/http-client.js';
 import { AuditLogsPage } from '../src/pages/audit/AuditLogsPage.js';
@@ -52,6 +54,8 @@ function renderPage(overrides: Partial<AuditLogsPageProps> = {}) {
   const calls = {
     filterApplied: [] as AuditLogListFilter[],
     loadMore: [] as string[],
+    sorts: [] as AuditLogSort[],
+    previous: 0,
     selected: [] as string[],
     closed: 0,
     refreshed: 0,
@@ -64,7 +68,13 @@ function renderPage(overrides: Partial<AuditLogsPageProps> = {}) {
     },
     filter: {},
     onApplyFilter: (f) => calls.filterApplied.push(f),
+    sort: DEFAULT_AUDIT_LOG_SORT,
+    onSort: (sort) => calls.sorts.push(sort),
+    pageNumber: 1,
     onLoadMore: (cursor) => calls.loadMore.push(cursor),
+    onLoadPrevious: () => {
+      calls.previous += 1;
+    },
     detail: { kind: 'none' },
     onSelectLog: (id) => calls.selected.push(id),
     onCloseDetail: () => {
@@ -114,11 +124,24 @@ test('时间范围倒置时失败关闭且不发起筛选', async () => {
   assert.deepEqual(calls.filterApplied, []);
 });
 
-test('分页正确：下一页携带 nextCursor', async () => {
+test('分页按钮、当前页码和默认时间倒序表头', async () => {
   const user = userEvent.setup();
-  const { calls } = renderPage();
+  const { calls } = renderPage({
+    pageNumber: 2,
+    logs: { rows: [makeLog()], nextCursor: 'cur-2', hasPrevPage: true },
+  });
+  assert.equal(screen.getByTestId('table-page-number').textContent, '第 2 页');
+  await user.click(screen.getByRole('button', { name: '上一页' }));
   await user.click(screen.getByRole('button', { name: '下一页' }));
+  assert.equal(calls.previous, 1);
   assert.deepEqual(calls.loadMore, ['cur-2']);
+  assert.equal(screen.getByRole('columnheader', { name: '时间' }).getAttribute('aria-sort'), 'descending');
+  await user.click(screen.getByRole('button', { name: '按时间升序排序' }));
+  await user.click(screen.getByRole('button', { name: '按动作升序排序' }));
+  assert.deepEqual(calls.sorts, [
+    { sortBy: 'createdAt', sortOrder: 'asc' },
+    { sortBy: 'action', sortOrder: 'asc' },
+  ]);
 });
 
 test('详情：显示脱敏前后值、requestId、原因与 IP/UA', () => {
@@ -171,7 +194,7 @@ test('只读性：页面无编辑/删除/修改入口；API 装配仅 GET', asyn
   assert.ok(screen.getByRole('button', { name: '关闭' }));
 
   const { api, calls } = stubApi();
-  await listAuditLogs(api, { actorId: 'a1', result: 'SUCCESS' });
+  await listAuditLogs(api, { actorId: 'a1', result: 'SUCCESS' }, DEFAULT_AUDIT_LOG_SORT, null);
   await getAuditLogDetail(api, 'aud-1');
   assert.equal(calls[0]?.options.method, undefined);
   assert.equal(calls[1]?.options.method, undefined);
@@ -229,11 +252,12 @@ test('API 装配：listAuditLogs 查询串；detail 路径', async () => {
       from: '2026-09-01T00:00:00Z',
       to: null,
     },
+    DEFAULT_AUDIT_LOG_SORT,
     'cur-1',
   );
   assert.equal(
     calls[0]?.path,
-    '/admin/audit-logs?actorId=a1&customerId=c1&objectType=device&objectId=d1&action=device.suspend&result=FAILURE&from=2026-09-01T00%3A00%3A00Z&cursor=cur-1',
+    '/admin/audit-logs?actorId=a1&customerId=c1&objectType=device&objectId=d1&action=device.suspend&result=FAILURE&from=2026-09-01T00%3A00%3A00Z&limit=20&sortBy=createdAt&sortOrder=desc&cursor=cur-1',
   );
   await getAuditLogDetail(api, 'aud-1');
   assert.equal(calls[1]?.path, '/admin/audit-logs/aud-1');

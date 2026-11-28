@@ -19,7 +19,7 @@ export interface CursorTableColumn<T> {
   readonly render: (row: T) => ReactNode;
   readonly width?: number;
   readonly sort?: {
-    readonly direction: 'asc' | 'desc';
+    readonly direction?: 'asc' | 'desc';
     readonly toggleLabel: string;
     readonly onToggle: () => void;
   };
@@ -37,6 +37,7 @@ export interface CursorTableProps<T> {
   readonly dataUpdatedAt?: string;
   readonly nextCursor?: string | null;
   readonly hasPrevPage?: boolean;
+  readonly pageNumber?: number;
   readonly onNextPage?: (cursor: string) => void;
   readonly onPrevPage?: () => void;
   readonly onRefresh?: () => void;
@@ -57,6 +58,7 @@ export function CursorTable<T>({
   dataUpdatedAt,
   nextCursor = null,
   hasPrevPage = false,
+  pageNumber,
   onNextPage,
   onPrevPage,
   onRefresh,
@@ -136,9 +138,13 @@ export function CursorTable<T>({
               key,
               ...(sort
                 ? {
-                    onHeaderCell: () => ({
-                      'aria-sort': sort.direction === 'asc' ? ('ascending' as const) : ('descending' as const),
-                    }),
+                    ...(sort.direction !== undefined
+                      ? {
+                          onHeaderCell: () => ({
+                            'aria-sort': sort.direction === 'asc' ? ('ascending' as const) : ('descending' as const),
+                          }),
+                        }
+                      : {}),
                     title: (
                       <Button
                         type="button"
@@ -146,7 +152,10 @@ export function CursorTable<T>({
                         aria-label={sort.toggleLabel}
                         onClick={sort.onToggle}
                       >
-                        {header} <span aria-hidden="true">{sort.direction === 'asc' ? '↑' : '↓'}</span>
+                        {header}
+                        {sort.direction !== undefined ? (
+                          <span aria-hidden="true">{sort.direction === 'asc' ? '↑' : '↓'}</span>
+                        ) : null}
                       </Button>
                     ),
                   }
@@ -163,6 +172,11 @@ export function CursorTable<T>({
         <Button type="button" disabled={!hasPrevPage} onClick={onPrevPage}>
           {t('common.prevPage')}
         </Button>
+        {pageNumber !== undefined ? (
+          <span data-testid="table-page-number" aria-live="polite">
+            {t('common.pageNumber', { page: pageNumber })}
+          </span>
+        ) : null}
         <Button
           type="button"
           disabled={nextCursor === null || (sortable && loading)}

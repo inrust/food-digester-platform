@@ -28,6 +28,7 @@ export interface SettingsPageProps {
   readonly userFilter: UserListFilter;
   readonly onApplyUserFilter: (filter: UserListFilter) => void;
   readonly onLoadMoreUsers: (cursor: string) => void;
+  readonly onLoadPreviousUsers: () => void;
   readonly onInviteUser: (input: InviteUserInput) => Promise<UserView>;
   readonly onAssignRoles: (userId: string, roles: readonly Role[]) => Promise<UserView>;
   readonly onSetScope: (userId: string, customerId: string) => Promise<UserView>;
@@ -57,6 +58,7 @@ export function SettingsPage({
   userFilter,
   onApplyUserFilter,
   onLoadMoreUsers,
+  onLoadPreviousUsers,
   onInviteUser,
   onAssignRoles,
   onSetScope,
@@ -393,7 +395,9 @@ export function SettingsPage({
             {...(users.loading !== undefined ? { loading: users.loading } : {})}
             {...(users.error !== undefined ? { error: users.error } : {})}
             {...(users.nextCursor !== undefined ? { nextCursor: users.nextCursor } : {})}
+            hasPrevPage={users.hasPrevPage ?? false}
             onNextPage={onLoadMoreUsers}
+            onPrevPage={onLoadPreviousUsers}
             onRefresh={onRefresh}
             emptyText={translate('page.3d268bdd3945')}
           />

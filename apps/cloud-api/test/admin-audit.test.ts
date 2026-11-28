@@ -15,7 +15,9 @@
 import { afterAll, beforeAll, describe, test } from 'vitest';
 import { assert } from 'vitest';
 import type { PrismaClient } from '@fdp/database';
+import { encodeKeysetCursor } from '@fdp/database';
 import type { ActorContext } from '@fdp/auth';
+import { AUDIT_LOG_SORT_FIELDS } from '@fdp/contracts/rest/admin-audit-sort.js';
 import { createAdminAuditHandlers, getAuditLogDetail, listAuditLogs } from '../src/index.js';
 import type { AdminHttpRequest, AuditQueryDeps } from '../src/index.js';
 import { createTestDb } from './helpers.js';
@@ -90,6 +92,7 @@ interface PlantedAudit {
 async function plantAudit(options: {
   customerId?: string | null;
   actorId?: string | null;
+  actorRole?: string | null;
   objectType?: string;
   objectId?: string;
   action?: string;
@@ -101,8 +104,8 @@ async function plantAudit(options: {
   seq += 1;
   const row = await prisma.auditLog.create({
     data: {
-      actorId: options.actorId ?? `actor-${seq}`,
-      actorRole: 'PlatformSuperAdmin',
+      actorId: options.actorId === undefined ? `actor-${seq}` : options.actorId,
+      actorRole: options.actorRole === undefined ? 'PlatformSuperAdmin' : options.actorRole,
       customerId: options.customerId ?? null,
       objectType: options.objectType ?? 'device',
       objectId: options.objectId ?? `obj-${seq}`,
@@ -187,6 +190,9 @@ describe('BE-AUD-01 权限隔离', () => {
     // 显式一致 customerId 放行
     const explicit = await listAuditLogs(deps(), custActor, { customerId: c1 });
     assert.ok(explicit.items.every((r) => r.customerId === c1));
+    const foreignCursor = encodeKeysetCursor(JSON.stringify(['createdAt', 'desc', other.auditId]));
+    const foreignPage = await listAuditLogs(deps(), custActor, { cursor: foreignCursor });
+    assert.deepEqual(foreignPage, { items: [], nextCursor: null });
     // 越权筛选 → FORBIDDEN
     await expectReject(listAuditLogs(deps(), custActor, { customerId: c2 }), 'FORBIDDEN');
     // 详情：自身放行、跨 Customer → 404、平台域（customerId null）→ 404
@@ -279,6 +285,72 @@ describe('BE-AUD-01 筛选与分页', () => {
     ).data;
     const times = sorted.map((r) => r.createdAt as string);
     assert.deepEqual(times, [...times].sort().reverse());
+    const legacyCursor = encodeKeysetCursor(`${all[1]!.createdAt}|${all[1]!.auditId}`);
+    const resumed = await h.listAuditLogs(req(auditor, { query: { objectType: marker, cursor: legacyCursor } }));
+    assert.equal(resumed.status, 200);
+    assert.deepEqual((resumed.body as ListBody).data, all.slice(2));
+  });
+
+  test('按每个支持的字段升降序查询三页，同值稳定且空值排在最后', async () => {
+    const h = createAdminAuditHandlers(deps());
+    const customerId = await plantCustomer();
+    const otherCustomer = await plantCustomer();
+    const from = '2026-07-01T00:00:00.000Z';
+    const to = '2026-07-01T00:00:10.000Z';
+    for (let index = 0; index < 45; index += 1) {
+      await plantAudit({
+        actorId: index % 3 === 0 ? null : `actor-${index % 3}`,
+        actorRole: index % 3 === 1 ? null : index % 3 === 0 ? 'Auditor' : 'PlatformSuperAdmin',
+        customerId: index % 3 === 2 ? null : index % 3 === 0 ? customerId : otherCustomer,
+        action: index % 2 === 0 ? 'device.update' : 'license.issue',
+        result: index % 2 === 0 ? 'FAILURE' : 'SUCCESS',
+        objectType: index % 2 === 0 ? 'device' : 'license',
+        objectId: `object-${index % 4}`,
+        createdAt: new Date(Date.parse(from) + (index % 4) * 1000),
+      });
+    }
+    const query = async (params: Record<string, string>) => {
+      const response = await h.listAuditLogs(req(auditor, { query: { from, to, ...params } }));
+      assert.equal(response.status, 200, JSON.stringify(response.body));
+      return response.body as ListBody;
+    };
+    const all = (await query({ limit: '50' })).data;
+    assert.equal(all.length, 45);
+    for (const sortBy of AUDIT_LOG_SORT_FIELDS) {
+      for (const sortOrder of ['asc', 'desc']) {
+        const sort = { sortBy, sortOrder, limit: '20' };
+        const first = await query(sort);
+        const second = await query({ ...sort, cursor: first.meta.nextCursor });
+        const third = await query({ ...sort, cursor: second.meta.nextCursor });
+        assert.deepEqual([first.data.length, second.data.length, third.data.length], [20, 20, 5], JSON.stringify(sort));
+        assert.isNull(third.meta.nextCursor);
+        const fields = sortBy === 'objectType' ? [sortBy, 'objectId', 'auditId'] : [sortBy, 'auditId'];
+        const expected = [...all].sort((a, b) => {
+          for (const field of fields) {
+            if (a[field] === b[field]) continue;
+            if (a[field] === null) return 1;
+            if (b[field] === null) return -1;
+            return (a[field] < b[field] ? -1 : 1) * (sortOrder === 'asc' ? 1 : -1);
+          }
+          return 0;
+        });
+        assert.deepEqual(
+          [...first.data, ...second.data, ...third.data].map((row) => row.auditId),
+          expected.map((row) => row.auditId),
+          JSON.stringify(sort),
+        );
+      }
+    }
+    const { meta } = await query({ sortBy: 'actorId', sortOrder: 'asc', limit: '20' });
+    for (const query of [
+      { sortBy: 'reason' },
+      { sortOrder: 'other' },
+      { sortBy: 'actorId', sortOrder: 'desc', cursor: meta.nextCursor },
+      { sortBy: 'action', sortOrder: 'asc', cursor: meta.nextCursor },
+    ]) {
+      const response = await h.listAuditLogs(req(auditor, { query }));
+      assert.equal(response.status, 400);
+    }
   });
 });
 

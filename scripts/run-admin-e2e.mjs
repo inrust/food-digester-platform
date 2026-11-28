@@ -152,6 +152,7 @@ export const REQUIRED_TITLES = [
   'CMP-01/02 CustomerViewer uses the verified email fallback and opens the fixed customer device list',
   'CMP-01/02 keeps the username fallback and list entry when profile and device data are absent',
   'CMP-35/37 platform users expose full values and the searchable matrix stays read-only',
+  'Platform user pagination replaces rows and resets to the first page on search',
   'CMP-38 independent details distinguish published notifications, acknowledged snapshots and unknown device application',
   'CMP-44 audit JSON scrolls independently, redacts nested values and keeps the detail keyboard loop',
   'CMP-17/D5 shows paged Sync winners and unknown application separately from per-version delivery',

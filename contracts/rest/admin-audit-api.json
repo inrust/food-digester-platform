@@ -3,7 +3,7 @@
   "info": {
     "title": "Bio-Nexa CMP Admin Audit API",
     "version": "0.1.0",
-    "description": "BE-AUD-01 审计日志查询 API（Cognito 认证，audit:read——V1 矩阵仅 PlatformSuperAdmin/Auditor 持有，DEC-012 固定只读）。GET /api/v1/admin/audit-logs 按 actor/Customer/对象/动作/结果/时间范围筛选 + 键集游标分页（createdAt 倒序 + id 决胜）；GET /api/v1/admin/audit-logs/{auditId} 详情含脱敏前后值。数据源为 DOM-03 append-only audit_logs（写入时已 sanitizeAuditPayload 脱敏；读取时再次脱敏兜底，敏感字段永不返回）。Auditor 可跨 Customer 只读；Customer 角色无 audit:read（403）——服务层仍强制 actor.customerId 租户隔离作为纵深防御。只读 API：不存在任何修改/删除路由。功能边界：不查询 CloudTrail 与基础设施日志。错误响应继承 openapi-base.json（CT-05）。",
+    "description": "BE-AUD-01 审计日志查询 API（Cognito 认证，audit:read——V1 矩阵仅 PlatformSuperAdmin/Auditor 持有，DEC-012 固定只读）。GET /api/v1/admin/audit-logs 按 actor/Customer/对象/动作/结果/时间范围筛选，支持服务端排序与键集游标分页，默认 createdAt 倒序，同值按 id 决胜。GET /api/v1/admin/audit-logs/{auditId} 详情含脱敏前后值。数据源为 DOM-03 append-only audit_logs（写入时已 sanitizeAuditPayload 脱敏；读取时再次脱敏兜底，敏感字段永不返回）。Auditor 可跨 Customer 只读；Customer 角色无 audit:read（403）——服务层仍强制 actor.customerId 租户隔离作为纵深防御。只读 API：不存在任何修改/删除路由。功能边界：不查询 CloudTrail 与基础设施日志。错误响应继承 openapi-base.json（CT-05）。",
     "x-decision-versions": ["DEC-012@1.0.0"],
     "x-decision-register-version": "1.40.0"
   },
@@ -22,7 +22,7 @@
       "get": {
         "tags": ["admin"],
         "operationId": "listAuditLogs",
-        "summary": "审计日志列表（actor/Customer/对象/动作/结果/时间筛选 + 键集游标分页）",
+        "summary": "审计日志列表（按条件筛选、排序与键集游标分页）",
         "security": [{ "CognitoJwt": [] }],
         "parameters": [
           { "name": "actorId", "in": "query", "required": false, "schema": { "type": "string" } },
@@ -55,6 +55,24 @@
             "required": false,
             "schema": { "type": "string", "format": "date-time" },
             "description": "createdAt 止（UTC，含）"
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["createdAt", "actorId", "actorRole", "customerId", "objectType", "action", "result"],
+              "default": "createdAt"
+            },
+            "description": "排序字段。对象列先按 objectType 再按 objectId，同值按审计 ID 决胜。空值排在末尾。"
+          },
+          {
+            "name": "sortOrder",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["asc", "desc"], "default": "desc" },
+            "description": "排序方向。翻页沿用相同排序字段与方向，切换排序时从首页查询。"
           },
           { "$ref": "#/components/parameters/Cursor" },
           { "$ref": "#/components/parameters/Limit" }
@@ -99,7 +117,7 @@
     },
     "responses": {
       "BadRequest": {
-        "description": "筛选参数非法（VALIDATION_FAILED）",
+        "description": "筛选、排序或分页参数非法（VALIDATION_FAILED）",
         "content": {
           "application/json": { "schema": { "$ref": "openapi-base.json#/components/schemas/ErrorResponse" } }
         }

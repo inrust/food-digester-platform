@@ -11,7 +11,7 @@ import type { Role } from '@fdp/auth/browser';
 import type { PasswordResetResult, UserStatus, UserView } from './types.js';
 
 export interface Page<T> {
-  readonly rows: readonly T[];
+  readonly items: readonly T[];
   readonly nextCursor: string | null;
 }
 
@@ -23,22 +23,26 @@ export interface UserListFilter {
   readonly q?: string | null;
 }
 
-function buildQuery(filter: UserListFilter, cursor?: string): string {
+function buildQuery(filter: UserListFilter, cursor: string | null): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filter)) {
     if (value !== undefined && value !== null && value !== '') params.set(key, String(value));
   }
-  if (cursor !== undefined && cursor !== '') params.set('cursor', cursor);
-  const query = params.toString();
-  return query === '' ? '' : `?${query}`;
+  params.set('limit', '20');
+  if (cursor) params.set('cursor', cursor);
+  return `?${params.toString()}`;
 }
 
-export async function listUsers(api: ApiClient, filter: UserListFilter, cursor?: string): Promise<Page<UserView>> {
+export async function listUsers(
+  api: ApiClient,
+  filter: UserListFilter,
+  cursor: string | null,
+): Promise<Page<UserView>> {
   const response = await api.request<{ data: UserView[]; meta: { nextCursor: string | null } }>(
     `/admin/users${buildQuery(filter, cursor)}`,
     { cache: 'no-store' },
   );
-  return { rows: response.data, nextCursor: response.meta.nextCursor };
+  return { items: response.data, nextCursor: response.meta.nextCursor };
 }
 
 /** 邀请输入（不含 password：临时凭证由 Cognito 生成并发送）。 */

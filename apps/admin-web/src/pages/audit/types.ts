@@ -36,6 +36,7 @@ export interface AuditLogListState {
   readonly loading?: boolean;
   readonly error?: unknown;
   readonly nextCursor?: string | null;
+  readonly hasPrevPage?: boolean;
 }
 
 export type AuditDetailState =

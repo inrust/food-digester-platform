@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { AUDIT_LOG_SORT_FIELDS, DEFAULT_AUDIT_LOG_SORT } from './admin-audit-sort.ts';
 
 const doc = JSON.parse(readFileSync(new URL('./admin-audit-api.json', import.meta.url), 'utf8'));
 const base = JSON.parse(readFileSync(new URL('./openapi-base.json', import.meta.url), 'utf8'));
@@ -64,6 +65,12 @@ test('筛选参数齐备（actor/Customer/对象/动作/结果/时间 + 游标�
     'SUCCESS',
     'FAILURE',
   ]);
+  const sortBy = list.parameters.find((p: Record<string, unknown>) => p.name === 'sortBy').schema;
+  const sortOrder = list.parameters.find((p: Record<string, unknown>) => p.name === 'sortOrder').schema;
+  assert.deepEqual(sortBy.enum, [...AUDIT_LOG_SORT_FIELDS]);
+  assert.deepEqual(sortOrder.enum, ['asc', 'desc']);
+  assert.equal(sortBy.default, DEFAULT_AUDIT_LOG_SORT.sortBy);
+  assert.equal(sortOrder.default, DEFAULT_AUDIT_LOG_SORT.sortOrder);
 
   // 视图禁止暴露敏感字段名（password/secret/token/privateKey/hash/credential）
   for (const schemaName of ['AuditLogView', 'AuditLogDetailView']) {

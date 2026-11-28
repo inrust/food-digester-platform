@@ -6,10 +6,11 @@
  * 服务层仍强制 actor.customerId 租户隔离作为纵深防御）。
  */
 import type { ApiClient } from '../../api/http-client.js';
+import type { AuditLogSort } from '@fdp/contracts/rest/admin-audit-sort.js';
 import type { AuditLogDetailView, AuditLogView, AuditResult } from './types.js';
 
 export interface Page<T> {
-  readonly rows: readonly T[];
+  readonly items: readonly T[];
   readonly nextCursor: string | null;
 }
 
@@ -27,25 +28,28 @@ export interface AuditLogListFilter {
   readonly to?: string | null;
 }
 
-function buildQuery(filter: AuditLogListFilter, cursor?: string): string {
+function buildQuery(filter: AuditLogListFilter, sort: AuditLogSort, cursor: string | null): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filter)) {
     if (value !== undefined && value !== null && value !== '') params.set(key, String(value));
   }
-  if (cursor !== undefined && cursor !== '') params.set('cursor', cursor);
-  const query = params.toString();
-  return query === '' ? '' : `?${query}`;
+  params.set('limit', '20');
+  params.set('sortBy', sort.sortBy);
+  params.set('sortOrder', sort.sortOrder);
+  if (cursor) params.set('cursor', cursor);
+  return `?${params.toString()}`;
 }
 
 export async function listAuditLogs(
   api: ApiClient,
   filter: AuditLogListFilter,
-  cursor?: string,
+  sort: AuditLogSort,
+  cursor: string | null,
 ): Promise<Page<AuditLogView>> {
   const response = await api.request<{ data: AuditLogView[]; meta: { nextCursor: string | null } }>(
-    `/admin/audit-logs${buildQuery(filter, cursor)}`,
+    `/admin/audit-logs${buildQuery(filter, sort, cursor)}`,
   );
-  return { rows: response.data, nextCursor: response.meta.nextCursor };
+  return { items: response.data, nextCursor: response.meta.nextCursor };
 }
 
 export async function getAuditLogDetail(api: ApiClient, auditId: string): Promise<AuditLogDetailView> {

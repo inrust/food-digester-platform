@@ -6,7 +6,7 @@ import { observeDataPathPhase, observeDataPathSyncPhase } from '@fdp/observabili
  * - 数据源为 DOM-03 audit_logs（写入时已经 sanitizeAuditPayload 脱敏）；
  *   本服务读取详情时对 beforeValue/afterValue 再次脱敏兜底——敏感字段永不返回；
  * - 筛选：actorId/customerId/objectType/objectId/action/result(SUCCESS|FAILURE)/createdAt 时间范围；
- * - 排序：createdAt 倒序 + id 决胜；键集游标为复合键（createdAt|id，复用共享游标编码）；
+ * - 排序：缺省 createdAt 倒序，同值用 id 决胜；游标绑定排序字段与方向；
  * - 租户隔离：Auditor/PlatformSuperAdmin 可跨 Customer 只读；Customer actor 强制
  *   actor.customerId scope（customerId 参数不一致 → 403；详情跨 Customer → 404）；
  *   V1 矩阵中 Customer 角色无 audit:read（handler 层 403），本层隔离为纵深防御；
@@ -16,6 +16,7 @@ import { observeDataPathPhase, observeDataPathSyncPhase } from '@fdp/observabili
 import type { DbClient, Page } from '@fdp/database';
 import { decodeKeysetCursor, encodeKeysetCursor, normalizeLimit, sanitizeAuditPayload } from '@fdp/database';
 import type { ActorContext } from '@fdp/auth';
+import { AUDIT_LOG_SORT_FIELDS, DEFAULT_AUDIT_LOG_SORT } from '@fdp/contracts/rest/admin-audit-sort.js';
 import { auditForbidden, auditNotFound, auditValidationFailed } from './errors.js';
 
 export interface AuditQueryDeps {
@@ -24,7 +25,7 @@ export interface AuditQueryDeps {
 }
 
 const AUDIT_RESULTS = ['SUCCESS', 'FAILURE'] as const;
-const CURSOR_KEY_SEPARATOR = '|';
+const NULLABLE_SORT_FIELDS = ['actorId', 'actorRole', 'customerId'];
 
 // ---------- 行类型与数据访问 ----------
 
@@ -47,7 +48,7 @@ interface AuditLogRow {
 }
 
 interface AuditLogDelegate {
-  findFirst(args: { where: Record<string, unknown> }): Promise<unknown>;
+  findFirst(args: { where: Record<string, unknown>; select?: { id: true } }): Promise<unknown>;
   findMany(args: Record<string, unknown>): Promise<unknown[]>;
 }
 
@@ -136,6 +137,8 @@ export interface ListAuditLogsFilter {
   readonly result?: string | undefined;
   readonly from?: string | undefined;
   readonly to?: string | undefined;
+  readonly sortBy?: string | undefined;
+  readonly sortOrder?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: string | number | undefined;
 }
@@ -150,6 +153,10 @@ export async function listAuditLogs(
   }
   const scopedCustomerId = resolveCustomerScope(actor, filter.customerId);
   const limit = normalizeLimit(filter.limit ?? null);
+  const sortBy = AUDIT_LOG_SORT_FIELDS.find((field) => field === (filter.sortBy ?? DEFAULT_AUDIT_LOG_SORT.sortBy));
+  if (sortBy === undefined) throw auditValidationFailed('sortBy is invalid');
+  const sortOrder = filter.sortOrder ?? DEFAULT_AUDIT_LOG_SORT.sortOrder;
+  if (sortOrder !== 'asc' && sortOrder !== 'desc') throw auditValidationFailed('sortOrder must be asc or desc');
 
   const conditions: Record<string, unknown>[] = [];
   if (scopedCustomerId) conditions.push({ customerId: scopedCustomerId });
@@ -164,37 +171,66 @@ export async function listAuditLogs(
     conditions.push({ createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } });
   }
 
-  // 复合键集游标（createdAt 倒序 + id 决胜）：复用共享游标编码，键为 `${iso}|${id}`
   const after = decodeKeysetCursor(filter.cursor ?? null);
-  if (after) {
-    const sep = after.lastIndexOf(CURSOR_KEY_SEPARATOR);
+  let cursorId: string | undefined;
+  if (after?.startsWith('[')) {
+    let decoded: unknown;
+    try {
+      decoded = JSON.parse(after);
+    } catch {
+      throw auditValidationFailed('cursor is invalid');
+    }
+    if (
+      !Array.isArray(decoded) ||
+      decoded.length !== 3 ||
+      decoded[0] !== sortBy ||
+      decoded[1] !== sortOrder ||
+      typeof decoded[2] !== 'string' ||
+      decoded[2].length === 0
+    ) {
+      throw auditValidationFailed('cursor is invalid for the requested sort');
+    }
+    cursorId = decoded[2];
+  } else if (after) {
+    // 已发出的时间倒序游标仍可用于原有排序。
+    const sep = after.lastIndexOf('|');
     const cursorTime = sep > 0 ? Date.parse(after.slice(0, sep)) : Number.NaN;
-    const cursorId = sep > 0 ? after.slice(sep + 1) : '';
-    if (Number.isNaN(cursorTime) || cursorId.length === 0) {
+    const legacyId = after.slice(sep + 1);
+    if (sortBy !== 'createdAt' || sortOrder !== 'desc' || Number.isNaN(cursorTime) || legacyId.length === 0) {
       throw auditValidationFailed('cursor is invalid');
     }
     const cursorDate = new Date(cursorTime);
-    conditions.push({ OR: [{ createdAt: { lt: cursorDate } }, { createdAt: cursorDate, id: { lt: cursorId } }] });
+    conditions.push({ OR: [{ createdAt: { lt: cursorDate } }, { createdAt: cursorDate, id: { lt: legacyId } }] });
   }
 
   const where: Record<string, unknown> =
     conditions.length === 0 ? {} : conditions.length === 1 ? { ...conditions[0] } : { AND: conditions };
 
-  const rows = (await observeDataPathPhase('audit-list-query', () =>
-    auditLogs(deps.client).findMany({
+  const rows = (await observeDataPathPhase('audit-list-query', async () => {
+    const logs = auditLogs(deps.client);
+    if (cursorId !== undefined && actor.actorType === 'customer') {
+      const anchor = await logs.findFirst({
+        where: { id: cursorId, customerId: scopedCustomerId },
+        select: { id: true },
+      });
+      if (!anchor) return [];
+    }
+    return logs.findMany({
       where,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      orderBy: [
+        { [sortBy]: NULLABLE_SORT_FIELDS.includes(sortBy) ? { sort: sortOrder, nulls: 'last' } : sortOrder },
+        ...(sortBy === 'objectType' ? [{ objectId: sortOrder }] : []),
+        { id: sortOrder },
+      ],
+      ...(cursorId !== undefined ? { cursor: { id: cursorId }, skip: 1 } : {}),
       take: limit + 1,
-    }),
-  )) as unknown as AuditLogRow[];
+    });
+  })) as unknown as AuditLogRow[];
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
   return {
     items: observeDataPathSyncPhase('audit-view', () => page.map(toView)),
-    nextCursor:
-      rows.length > limit && last
-        ? encodeKeysetCursor(`${last.createdAt.toISOString()}${CURSOR_KEY_SEPARATOR}${last.id}`)
-        : null,
+    nextCursor: rows.length > limit && last ? encodeKeysetCursor(JSON.stringify([sortBy, sortOrder, last.id])) : null,
   };
 }
 

@@ -265,18 +265,22 @@ for (const language of ['zh-CN', 'en']) {
     }, language);
     await mockFilters(page);
     const received: Record<string, string>[] = [];
+    const defaultSort = { limit: '20', sortBy: 'createdAt', sortOrder: 'desc' };
     let releasePendingPage!: () => void;
     const pendingPage = new Promise<void>((resolve) => {
       releasePendingPage = resolve;
     });
+    let thirdPageReads = 0;
     await page.route('**/api/v1/admin/audit-logs**', async (route) => {
       const query = Object.fromEntries(new URL(route.request().url()).searchParams);
       received.push(query);
-      if (query['cursor'] === 'audit-pending') await pendingPage;
-      const auditId = query['cursor'] ?? 'first-audit';
+      const cursor = query['cursor'];
+      if (cursor === 'audit-pending' && ++thirdPageReads > 1) await pendingPage;
+      const firstId = cursor ?? 'first-audit';
       await json(route, {
-        data: [
-          {
+        data: Array.from({ length: cursor === 'audit-pending' ? 5 : 20 }, (_, index) => {
+          const auditId = index === 0 ? firstId : `${firstId}-${index}`;
+          return {
             auditId,
             actorId: 'operator-1',
             actorRole: 'PlatformOperator',
@@ -286,9 +290,9 @@ for (const language of ['zh-CN', 'en']) {
             action: 'COMMAND_CREATED',
             result: 'SUCCESS',
             createdAt: '2026-09-10T00:00:00Z',
-          },
-        ],
-        meta: { nextCursor: query['cursor'] ? 'audit-pending' : 'audit-second' },
+          };
+        }),
+        meta: { nextCursor: cursor === 'audit-pending' ? null : cursor ? 'audit-pending' : 'audit-second' },
       });
     });
     await page.goto('/audit-logs');
@@ -316,21 +320,43 @@ for (const language of ['zh-CN', 'en']) {
     await verifyControls(page, layout.locator('.filter-bar--stacked'));
     await expect(reset).toHaveCount(1);
     await search.click();
-    await expect.poll(() => received.at(-1)).toEqual(active);
+    await expect.poll(() => received.at(-1)).toEqual({ ...active, ...defaultSort });
     const table = page.getByTestId('cursor-table');
     const next = table.getByRole('button', { name: nextLabel, exact: true });
+    const previous = table.getByRole('button', { name: language === 'en' ? 'Previous' : '上一页', exact: true });
+    const number = table.getByTestId('table-page-number');
+    const rows = table.locator('tbody tr.ant-table-row');
+    const expectPage = async (pageNumber: number, rowCount: number) => {
+      await expect(number).toHaveText(language === 'en' ? `Page ${pageNumber}` : `第 ${pageNumber} 页`);
+      await expect(rows).toHaveCount(rowCount);
+    };
+    await expectPage(1, 20);
+    await expect(previous).toBeDisabled();
+    await expect(table.locator('th[aria-sort=descending]')).toContainText(language === 'en' ? 'Time' : '时间');
     await next.click();
     await expect(table.getByTestId('audit-detail-audit-second')).toBeVisible();
-    await expect.poll(() => received.at(-1)).toEqual({ ...active, cursor: 'audit-second' });
+    await expect(table.getByTestId('audit-detail-first-audit')).toHaveCount(0);
+    await expect.poll(() => received.at(-1)).toEqual({ ...active, ...defaultSort, cursor: 'audit-second' });
+    await expectPage(2, 20);
+    await next.click();
+    await expectPage(3, 5);
+    await expect(next).toBeDisabled();
+    await previous.click();
+    await expectPage(2, 20);
+    await previous.click();
+    await expectPage(1, 20);
+    await next.click();
+    await expectPage(2, 20);
     try {
       await next.click();
-      await expect.poll(() => received.at(-1)).toEqual({ ...active, cursor: 'audit-pending' });
+      await expect.poll(() => received.at(-1)).toEqual({ ...active, ...defaultSort, cursor: 'audit-pending' });
+      await expect(next).toBeDisabled();
       await layout.getByTestId('audit-filter-to').fill('2026-09-08T00:00');
       await expect(search).toBeDisabled();
       await expect(layout.getByTestId('audit-filter-time-error')).toBeVisible();
       await reset.focus();
       await reset.press('Enter');
-      await expect.poll(() => received.at(-1)).toEqual({});
+      await expect.poll(() => received.at(-1)).toEqual(defaultSort);
       await expect(table.getByTestId('audit-detail-first-audit')).toBeVisible();
       await expect(table.getByTestId('audit-detail-audit-second')).toHaveCount(0);
       await expect(search).toBeEnabled();
@@ -348,6 +374,23 @@ for (const language of ['zh-CN', 'en']) {
     } finally {
       releasePendingPage();
     }
+    const sortAction = (direction: 'asc' | 'desc') =>
+      table.getByRole('button', {
+        name:
+          language === 'en'
+            ? `Sort by Action ${direction === 'asc' ? 'ascending' : 'descending'}`
+            : `按动作${direction === 'asc' ? '升序' : '降序'}排序`,
+      });
+    await next.click();
+    await expectPage(2, 20);
+    await sortAction('asc').click();
+    await expect.poll(() => received.at(-1)).toEqual({ ...defaultSort, sortBy: 'action', sortOrder: 'asc' });
+    await expectPage(1, 20);
+    await expect(table.locator('th[aria-sort=ascending]')).toContainText(language === 'en' ? 'Action' : '动作');
+    await sortAction('desc').click();
+    await expect.poll(() => received.at(-1)).toEqual({ ...defaultSort, sortBy: 'action' });
+    await expectPage(1, 20);
+    await expect(table.locator('th[aria-sort=descending]')).toContainText(language === 'en' ? 'Action' : '动作');
   });
 }
 

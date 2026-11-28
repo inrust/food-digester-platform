@@ -62,6 +62,8 @@ export function createAdminAuditHandlers(deps: AdminAuditHandlerDeps): AdminAudi
       ...(q.result !== undefined ? { result: q.result } : {}),
       ...(q.from !== undefined ? { from: q.from } : {}),
       ...(q.to !== undefined ? { to: q.to } : {}),
+      ...(q.sortBy !== undefined ? { sortBy: q.sortBy } : {}),
+      ...(q.sortOrder !== undefined ? { sortOrder: q.sortOrder } : {}),
       ...(q.cursor !== undefined ? { cursor: q.cursor } : {}),
       ...(q.limit !== undefined ? { limit: q.limit } : {}),
     });

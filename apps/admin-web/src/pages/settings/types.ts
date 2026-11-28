@@ -51,4 +51,5 @@ export interface ListState<T> {
   readonly loading?: boolean;
   readonly error?: unknown;
   readonly nextCursor?: string | null;
+  readonly hasPrevPage?: boolean;
 }

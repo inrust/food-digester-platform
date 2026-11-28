@@ -5,6 +5,7 @@ import type { Role } from '@fdp/auth/browser';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ApiClient } from '../api/http-client.js';
 import { collectAll } from './collect-all.js';
+import { useCursorController } from './cursor-controller.js';
 import { fetchDevices } from '../pages/devices/devices-api.js';
 import {
   activateContract,
@@ -47,7 +48,6 @@ import { fetchCustomers } from '../pages/customers/customers-api.js';
 import { getSetting } from '../pages/settings/settings-api.js';
 import { canReadSettings, canReadUsers } from '../pages/settings/settings-state.js';
 import { SettingsPage } from '../pages/settings/SettingsPage.js';
-import type { UserView } from '../pages/settings/types.js';
 import {
   assignUserRoles,
   disableUser,
@@ -103,44 +103,25 @@ export function SettingsController({
     session.roles.find(canReadUsers) ??
     roleOf(session);
   const [filter, setFilter] = useState<UserListFilter>({});
-  const [users, setUsers] = useState<{
-    rows: readonly UserView[] | null;
-    loading?: boolean;
-    error?: unknown;
-    nextCursor?: string | null;
-  }>({ rows: null });
-  const latestUsersRequest = useRef(0);
   const loadUsers = useCallback(
-    async (cursor?: string) => {
-      const request = ++latestUsersRequest.current;
-      if (!canReadUsers(role)) return setUsers({ rows: [] });
-      setUsers((current) => ({ ...current, loading: true }));
-      try {
-        const page = await listUsers(api, filter, cursor);
-        if (latestUsersRequest.current !== request) return;
-        setUsers((current) => ({
-          rows: cursor === undefined ? page.rows : [...(current.rows ?? []), ...page.rows],
-          nextCursor: page.nextCursor,
-        }));
-      } catch (error) {
-        if (latestUsersRequest.current === request) setUsers({ rows: [], error });
-      }
+    async (cursor: string | null) => {
+      if (!canReadUsers(role)) return { items: [], nextCursor: null };
+      return listUsers(api, filter, cursor);
     },
     [api, filter, role],
   );
-  useEffect(() => {
-    void loadUsers();
-    return () => {
-      latestUsersRequest.current += 1;
-    };
-  }, [loadUsers]);
+  const users = useCursorController(loadUsers, false);
   return (
     <SettingsPage
       role={role}
       users={users}
       userFilter={filter}
-      onApplyUserFilter={setFilter}
-      onLoadMoreUsers={(cursor) => void loadUsers(cursor)}
+      onApplyUserFilter={(next) => {
+        setFilter(next);
+        users.reset();
+      }}
+      onLoadMoreUsers={users.next}
+      onLoadPreviousUsers={users.prev}
       onInviteUser={(input) => inviteUser(api, input)}
       onAssignRoles={(userId, roles) => assignUserRoles(api, userId, roles)}
       onSetScope={(userId, customerId) => setUserScope(api, userId, customerId)}
@@ -148,7 +129,7 @@ export function SettingsController({
       onEnableUser={(userId) => enableUser(api, userId)}
       onStatusSuccess={onStatusSuccess}
       onResetPassword={(userId) => triggerUserPasswordReset(api, userId)}
-      onRefresh={loadUsers}
+      onRefresh={users.refresh}
     />
   );
 }

@@ -13,20 +13,26 @@ import { translate } from '../../i18n/i18n.js';
  */
 import { useState } from 'react';
 import type { Role } from '@fdp/auth/browser';
+import type { AuditLogSort, AuditLogSortField } from '@fdp/contracts/rest/admin-audit-sort.js';
 import { CursorTable } from '../../components/CursorTable.js';
+import type { CursorTableColumn } from '../../components/CursorTable.js';
 import { ErrorNotice } from '../../components/ErrorNotice.js';
 import { Modal } from '../../components/Modal.js';
 import { DEFAULT_TIME_ZONE, TimeText } from '../../components/TimeText.js';
 import { isUtcRangeOrdered, zonedDateTimeToUtcIso } from '../../components/date-time.js';
 import type { AuditLogListFilter } from './audit-api.js';
 import { AUDIT_RESULT_LABELS, AUDIT_RESULT_OPTIONS, formatAuditValue } from './audit-state.js';
-import type { AuditDetailState, AuditLogListState, AuditResult } from './types.js';
+import type { AuditDetailState, AuditLogListState, AuditLogView, AuditResult } from './types.js';
 export interface AuditLogsPageProps {
   readonly role: Role;
   readonly logs: AuditLogListState;
   readonly filter: AuditLogListFilter;
   readonly onApplyFilter: (filter: AuditLogListFilter) => void;
+  readonly sort: AuditLogSort;
+  readonly onSort: (sort: AuditLogSort) => void;
+  readonly pageNumber: number;
   readonly onLoadMore: (cursor: string) => void;
+  readonly onLoadPrevious: () => void;
   readonly detail: AuditDetailState;
   readonly onSelectLog: (auditId: string) => void;
   readonly onCloseDetail: () => void;
@@ -57,7 +63,11 @@ export function AuditLogsPage({
   logs,
   filter,
   onApplyFilter,
+  sort,
+  onSort,
+  pageNumber,
   onLoadMore,
+  onLoadPrevious,
   detail,
   onSelectLog,
   onCloseDetail,
@@ -97,6 +107,26 @@ export function AuditLogsPage({
     onApplyFilter({});
   };
   const readyDetail = detail.kind === 'ready' ? detail.detail : null;
+  const sortableColumn = (
+    key: AuditLogSortField,
+    header: string,
+    render: CursorTableColumn<AuditLogView>['render'],
+  ): CursorTableColumn<AuditLogView> => {
+    const active = sort.sortBy === key;
+    const nextOrder = active ? (sort.sortOrder === 'asc' ? 'desc' : 'asc') : key === 'createdAt' ? 'desc' : 'asc';
+    return {
+      key,
+      header,
+      render,
+      sort: {
+        ...(active ? { direction: sort.sortOrder } : {}),
+        toggleLabel: translate(nextOrder === 'asc' ? 'common.sortAscending' : 'common.sortDescending', {
+          column: header,
+        }),
+        onToggle: () => onSort({ sortBy: key, sortOrder: nextOrder }),
+      },
+    };
+  };
   return (
     <div className="audit-logs-page" data-testid="audit-logs-page">
       <div className="page-header">
@@ -222,29 +252,17 @@ export function AuditLogsPage({
         <CursorTable
           ariaLabel={translate('page.c0aeecbe7b29')}
           columns={[
-            {
-              key: 'createdAt',
-              header: translate('page.89b4aa6364ce'),
-              render: (log) => <TimeText iso={log.createdAt} />,
-            },
-            { key: 'actorId', header: translate('page.ffb50d38789e'), render: (log) => log.actorId ?? '—' },
-            { key: 'actorRole', header: translate('page.6b26695e4dce'), render: (log) => log.actorRole ?? '—' },
-            { key: 'customerId', header: translate('page.f20687060126'), render: (log) => log.customerId ?? '—' },
-            {
-              key: 'object',
-              header: translate('page.539cb3b0a662'),
-              render: (log) => `${log.objectType}/${log.objectId}`,
-            },
-            { key: 'action', header: translate('page.d9d9827827e1'), render: (log) => log.action },
-            {
-              key: 'result',
-              header: translate('page.0a2c91cec6c8'),
-              render: (log) => (
-                <span className={log.result === 'FAILURE' ? 'severity-badge severity-major' : undefined}>
-                  {AUDIT_RESULT_LABELS[log.result] ?? log.result}
-                </span>
-              ),
-            },
+            sortableColumn('createdAt', translate('page.89b4aa6364ce'), (log) => <TimeText iso={log.createdAt} />),
+            sortableColumn('actorId', translate('page.ffb50d38789e'), (log) => log.actorId ?? '—'),
+            sortableColumn('actorRole', translate('page.6b26695e4dce'), (log) => log.actorRole ?? '—'),
+            sortableColumn('customerId', translate('page.f20687060126'), (log) => log.customerId ?? '—'),
+            sortableColumn('objectType', translate('page.539cb3b0a662'), (log) => `${log.objectType}/${log.objectId}`),
+            sortableColumn('action', translate('page.d9d9827827e1'), (log) => log.action),
+            sortableColumn('result', translate('page.0a2c91cec6c8'), (log) => (
+              <span className={log.result === 'FAILURE' ? 'severity-badge severity-major' : undefined}>
+                {AUDIT_RESULT_LABELS[log.result] ?? log.result}
+              </span>
+            )),
             {
               key: 'actions',
               header: translate('page.f3ea6d345e2a'),
@@ -264,7 +282,10 @@ export function AuditLogsPage({
           {...(logs.loading !== undefined ? { loading: logs.loading } : {})}
           {...(logs.error !== undefined ? { error: logs.error } : {})}
           {...(logs.nextCursor !== undefined ? { nextCursor: logs.nextCursor } : {})}
+          hasPrevPage={logs.hasPrevPage ?? false}
+          pageNumber={pageNumber}
           onNextPage={onLoadMore}
+          onPrevPage={onLoadPrevious}
           onRefresh={onRefresh}
           emptyText={translate('page.4e95331245ac')}
         />

@@ -17,7 +17,7 @@
       },
       {
         "file": "admin-audit-api.json",
-        "sha256": "ce8e2b68835e01a998917c0bc3cf39c15d4ac52e8b5e0217f246c3e3aa1bba57",
+        "sha256": "20ed769dd2a64dbd676d84d96197a50b518388012d5be4924562634be8621c10",
         "status": "implemented"
       },
       {
@@ -744,7 +744,7 @@
           "admin"
         ],
         "operationId": "listAuditLogs",
-        "summary": "审计日志列表（actor/Customer/对象/动作/结果/时间筛选 + 键集游标分页）",
+        "summary": "审计日志列表（按条件筛选、排序与键集游标分页）",
         "security": [
           {
             "CognitoJwt": []
@@ -823,6 +823,39 @@
               "format": "date-time"
             },
             "description": "createdAt 止（UTC，含）"
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "createdAt",
+                "actorId",
+                "actorRole",
+                "customerId",
+                "objectType",
+                "action",
+                "result"
+              ],
+              "default": "createdAt"
+            },
+            "description": "排序字段。对象列先按 objectType 再按 objectId，同值按审计 ID 决胜。空值排在末尾。"
+          },
+          {
+            "name": "sortOrder",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "default": "desc"
+            },
+            "description": "排序方向。翻页沿用相同排序字段与方向，切换排序时从首页查询。"
           },
           {
             "$ref": "#/components/parameters/Cursor"
@@ -22931,7 +22964,7 @@
         }
       },
       "AdminAuditApi__BadRequest": {
-        "description": "筛选参数非法（VALIDATION_FAILED）",
+        "description": "筛选、排序或分页参数非法（VALIDATION_FAILED）",
         "content": {
           "application/json": {
             "schema": {

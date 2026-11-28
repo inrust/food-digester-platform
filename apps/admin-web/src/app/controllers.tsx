@@ -1,3 +1,4 @@
+import { useCursorController } from './cursor-controller.js';
 import { translate } from '../i18n/i18n.js';
 import { actorTypeOf, hasPermission } from '@fdp/auth/browser';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -51,75 +52,6 @@ import {
   updateSite,
 } from '../pages/sites/sites-api.js';
 import type { SiteInput, SiteView } from '../pages/sites/types.js';
-interface PageResult<T> {
-  readonly items: readonly T[];
-  readonly nextCursor: string | null;
-}
-function useCursorController<T>(loader: (cursor: string | null) => Promise<PageResult<T>>) {
-  const [rows, setRows] = useState<readonly T[] | null>(null);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [currentCursor, setCurrentCursor] = useState<string | null>(null);
-  const [previous, setPrevious] = useState<readonly (string | null)[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<unknown>(null);
-  const [dataUpdatedAt, setDataUpdatedAt] = useState<string | undefined>(undefined);
-  const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    void loader(currentCursor)
-      .then((result) => {
-        if (!active) return;
-        setRows(result.items);
-        setNextCursor(result.nextCursor);
-        setDataUpdatedAt(new Date().toISOString());
-      })
-      .catch((reason: unknown) => {
-        if (active) setError(reason);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [currentCursor, loader, revision]);
-  const reset = useCallback(() => {
-    setPrevious([]);
-    setCurrentCursor(null);
-    setNextCursor(null);
-    setRevision((value) => value + 1);
-  }, []);
-  const next = useCallback(
-    (cursor: string) => {
-      setPrevious((values) => [...values, currentCursor]);
-      setCurrentCursor(cursor);
-    },
-    [currentCursor],
-  );
-  const prev = useCallback(() => {
-    setPrevious((values) => {
-      if (values.length === 0) return values;
-      setCurrentCursor(values.at(-1) ?? null);
-      return values.slice(0, -1);
-    });
-  }, []);
-  const refresh = useCallback(() => setRevision((value) => value + 1), []);
-  return {
-    rows,
-    nextCursor,
-    loading,
-    error,
-    dataUpdatedAt,
-    stale: loading && rows !== null,
-    hasPrevPage: previous.length > 0,
-    next,
-    prev,
-    refresh,
-    reset,
-  };
-}
 function can(session: SessionSnapshot, permission: Parameters<typeof hasPermission>[1]): boolean {
   return session.roles.some((role) => hasPermission(role, permission));
 }
