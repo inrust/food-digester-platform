@@ -5,7 +5,7 @@
  * - 错误码统一映射两种语言均有明确提示；requestId 原文保留；服务端 message 原文展示；
  * - 语言切换即时更新（菜单/面包屑/共享组件）+ localStorage 持久化 + <html lang>；
  * - 刷新/重新登录保持（重新挂载读取持久化值）；
- * - 日期按语言区域格式化（时间仍按用户时区）；
+ * - 日期按语言区域格式化（时间使用后台默认时区）；
  * - 已迁移文件硬编码中文残留扫描 = 0（缺失文案/硬编码检测脚本）。
  */
 import { readFileSync, readdirSync } from 'node:fs';
@@ -17,7 +17,7 @@ import { userEvent } from '@testing-library/user-event';
 import { ApiClientError } from '../src/api/errors.js';
 import { CursorTable } from '../src/components/CursorTable.js';
 import { ErrorNotice } from '../src/components/ErrorNotice.js';
-import { formatInTimeZone, TimeZoneProvider } from '../src/components/TimeText.js';
+import { formatInTimeZone } from '../src/components/TimeText.js';
 import { I18nProvider, LANGUAGE_OPTIONS, LANGUAGE_STORAGE_KEY, localeForLanguage } from '../src/i18n/i18n.js';
 import { ZH_CN } from '../src/i18n/resources/zh-CN.js';
 import { EN } from '../src/i18n/resources/en.js';
@@ -36,11 +36,9 @@ const SESSION: SessionSnapshot = { username: 'zhang@example.com', roles: ['Platf
 function renderApp(language?: 'zh-CN' | 'en') {
   return render(
     <I18nProvider {...(language !== undefined ? { initialLanguage: language } : {})}>
-      <TimeZoneProvider>
-        <AppShell path="/dashboard" session={SESSION} onNavigate={() => {}} onLogout={() => {}}>
-          <CursorTable ariaLabel="示例" columns={[]} rows={[]} rowKey={() => 'x'} />
-        </AppShell>
-      </TimeZoneProvider>
+      <AppShell path="/dashboard" session={SESSION} onNavigate={() => {}} onLogout={() => {}}>
+        <CursorTable ariaLabel="示例" columns={[]} rows={[]} rowKey={() => 'x'} />
+      </AppShell>
     </I18nProvider>,
   );
 }
@@ -126,7 +124,7 @@ test('英文下错误提示翻译；requestId 与服务端 message 原文保留'
 
 // ---------- 日期区域格式化 ----------
 
-test('日期按语言区域格式化（时间仍按用户时区）', () => {
+test('日期按语言区域格式化（时间使用后台默认时区）', () => {
   const iso = '2026-09-06T04:00:00Z';
   const zh = formatInTimeZone(iso, 'Asia/Shanghai', localeForLanguage('zh-CN'));
   const en = formatInTimeZone(iso, 'Asia/Shanghai', localeForLanguage('en'));

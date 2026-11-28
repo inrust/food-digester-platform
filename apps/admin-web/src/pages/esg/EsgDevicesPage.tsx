@@ -7,7 +7,7 @@ import { translate } from '../../i18n/i18n.js';
  * - 数据源：设备提交 Report（REPORTS 数据集，reportType=DAILY）；region/subregion 为
  *   客户端级联收窄（契约无 region 参数），siteId/deviceId 入查询；
  * - 周/月聚合：可加指标求和，气体均值与完整率算术平均（列头标注“平均”）；
- * - 日期按用户时区转 UTC；导出筛选快照与页面一致（dataset=REPORTS）；
+ * - 日期按后台时区转 UTC；导出筛选快照与页面一致（dataset=REPORTS）；
  * - 固定展示“非第三方核证”声明。
  */
 import { useRef, useState } from 'react';

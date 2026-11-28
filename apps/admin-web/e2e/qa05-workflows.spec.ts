@@ -33,18 +33,6 @@ const routes: [string, Role[]][] = [
 for (const role of ROLES)
   test(`QA05 role route and button matrix ${role}`, async ({ page, qa05 }) => {
     await seedSession(page, role);
-    const storedZone = {
-      PlatformSuperAdmin: 'Europe/London',
-      PlatformOperator: 'America/New_York',
-      Auditor: 'UTC',
-      CustomerAdmin: 'Pacific/Auckland',
-      CustomerViewer: 'invalid-zone',
-    }[role];
-    await page.addInitScript((value) => {
-      if (sessionStorage.getItem('cmp-t09-timezone-seeded')) return;
-      localStorage.setItem('fdp.admin.time-zone.v1', value);
-      sessionStorage.setItem('cmp-t09-timezone-seeded', 'true');
-    }, storedZone);
     const deviceUserReads: string[] = [];
     page.on('request', (request) => {
       const path = new URL(request.url()).pathname;
@@ -54,12 +42,7 @@ for (const role of ROLES)
     await routeFe11To15Apis(page);
     await page.route('**/api/v1/admin/dashboard/overview', (route) => json(route, { data: dashboard }));
     await page.goto('/dashboard');
-    const zones = page.getByTestId('time-zone-select');
-    await expect(zones.locator('option')).toHaveText(['Asia/Shanghai', 'UTC']);
-    await expect(zones).toHaveValue(storedZone === 'UTC' ? 'UTC' : 'Asia/Shanghai');
-    expect(await page.evaluate(() => localStorage.getItem('fdp.admin.time-zone.v1'))).toBe(
-      storedZone === 'UTC' ? 'UTC' : null,
-    );
+    await expect(page.getByTestId('time-zone-select')).toHaveCount(0);
     await expect(page.getByTestId('notification-button')).toHaveCount(0);
     await expect(page.getByTestId('notification-badge')).toHaveCount(0);
     for (const [path, allowed] of routes.filter(
@@ -92,13 +75,9 @@ for (const role of ROLES)
     }
     await page.goto('/media?deviceId=dev-p0');
     const captureTime = page.getByTestId('media-list-section').locator('time').first();
-    await zones.selectOption('Asia/Shanghai');
     await expect(captureTime).toContainText('08:00:00');
-    await zones.selectOption('UTC');
-    await expect(captureTime).toContainText('00:00:00');
     await page.reload();
-    await expect(zones).toHaveValue('UTC');
-    await expect(captureTime).toContainText('00:00:00');
+    await expect(captureTime).toContainText('08:00:00');
 
     if (role === 'PlatformSuperAdmin' || role === 'CustomerAdmin') {
       const readsBeforeSettings = deviceUserReads.length;
@@ -182,7 +161,6 @@ test('QA05 login SRP MFA error success logout without persisting password', asyn
   });
   await page.route('**/api/v1/admin/dashboard/overview', (route) => json(route, { data: dashboard }));
   await page.goto('/login');
-  await page.evaluate(() => localStorage.setItem('fdp.admin.time-zone.v1', 'UTC'));
   await page.locator('#username').fill(qa05.prefix);
   await page.locator('#password').fill('QA05-Synthetic-Password-42!');
   await page.locator('button[type=submit]').click();
@@ -194,7 +172,6 @@ test('QA05 login SRP MFA error success logout without persisting password', asyn
   await page.locator('button[type=submit]').click();
   await expect(page).toHaveURL(/\/dashboard/);
   await expect(page.getByTestId('user-badge')).toContainText(qa05.prefix);
-  await expect(page.getByTestId('time-zone-select')).toHaveValue('Asia/Shanghai');
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain(
     'QA05-Synthetic-Password-42!',
   );
@@ -263,23 +240,16 @@ test('QA05 ESG cursor totals export snapshot timezone and empty state', async ({
       202,
     );
   });
+  await page.addInitScript(() => localStorage.setItem('fdp.admin.time-zone.v1', 'UTC'));
   await page.goto('/esg/overview');
-  await page.getByTestId('time-zone-select').selectOption('UTC');
   await page.getByTestId('esg-from-date').fill('2026-10-01');
   await page.getByTestId('esg-to-date').fill('2026-10-01');
-  await page.getByTestId('esg-apply').click();
-  await expect
-    .poll(() => seen.some((q) => q['from'] === '2026-10-01T00:00:00.000Z' && q['to'] === '2026-10-01T23:59:59.999Z'))
-    .toBe(true);
-  await page.getByTestId('time-zone-select').selectOption('Asia/Shanghai');
   await page.getByTestId('esg-apply').click();
   await expect(page.getByTestId('esg-summary-table')).toContainText('30');
   await page.getByTestId('esg-export-csv').click();
   await expect(page.getByTestId('esg-export-download')).toBeVisible();
   expect(exported).toMatchObject({ from: '2026-09-30T16:00:00.000Z', to: '2026-10-01T15:59:59.999Z' });
   expect(seen.some((q) => q['cursor'] === 'next' && q['from'] === exported!['from'])).toBe(true);
-  await page.reload();
-  await expect(page.getByTestId('time-zone-select')).toHaveValue('Asia/Shanghai');
   empty = true;
   await page.reload();
   await expect(page.getByTestId('esg-empty')).toBeVisible();

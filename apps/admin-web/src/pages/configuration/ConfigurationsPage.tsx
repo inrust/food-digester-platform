@@ -20,7 +20,7 @@ import { hasPermission } from '@fdp/auth/browser';
 import { ErrorNotice } from '../../components/ErrorNotice.js';
 import { Modal } from '../../components/Modal.js';
 import { NumberText, UnitValueText } from '../../components/LocaleValue.js';
-import { TimeText, useUserTimeZone } from '../../components/TimeText.js';
+import { DEFAULT_TIME_ZONE, TimeText } from '../../components/TimeText.js';
 import { zonedDateTimeToUtcIso } from '../../components/date-time.js';
 import { ConfigurationEffectiveDevices } from './ConfigurationEffectiveDevices.js';
 import type {
@@ -861,13 +861,12 @@ function PublishForm({
   readonly busy: boolean;
   readonly onSubmit: (effectiveAt: string, reason: string) => void;
 }) {
-  const { timeZone } = useUserTimeZone();
   const { t } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   const [effectiveAt, setEffectiveAt] = useState('');
   const [invalidInput, setInvalidInput] = useState(false);
   const [reason, setReason] = useState('');
-  const utc = effectiveAt === '' ? '' : zonedDateTimeToUtcIso(effectiveAt, timeZone);
+  const utc = effectiveAt === '' ? '' : zonedDateTimeToUtcIso(effectiveAt, DEFAULT_TIME_ZONE);
   const effectiveAtInvalid = invalidInput || utc === null;
   return (
     <div className="publish-form" data-testid="config-publish-form">
@@ -890,7 +889,7 @@ function PublishForm({
           }}
         />
         <p id="publish-time-help" className="field-hint">
-          {t('configuration.publish.timeZone', { timeZone })}
+          {t('configuration.publish.timeZone', { timeZone: DEFAULT_TIME_ZONE })}
         </p>
         {effectiveAtInvalid ? (
           <p id="publish-time-error" className="field-error" role="alert">

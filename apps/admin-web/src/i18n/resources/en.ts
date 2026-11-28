@@ -366,7 +366,6 @@ export const EN: Readonly<Record<string, string>> = {
   'common.reason': 'Reason',
   'common.reasonHint': 'Required; recorded in the audit log',
   'common.logout': 'Sign Out',
-  'common.timeZone': 'Display Time Zone',
   'common.language': 'Language',
   'common.openNav': 'Open navigation',
   'common.breadcrumb': 'Breadcrumb',

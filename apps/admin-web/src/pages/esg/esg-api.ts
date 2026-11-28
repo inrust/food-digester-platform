@@ -21,7 +21,7 @@ export interface EsgQueryFilter {
   readonly customerId?: string | null;
   readonly siteId?: string | null;
   readonly deviceId?: string | null;
-  /** UTC ISO（由页面按用户时区日历日转换）。 */
+  /** UTC ISO（由页面按后台时区日历日转换）。 */
   readonly from?: string | null;
   readonly to?: string | null;
 }

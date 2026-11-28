@@ -3,7 +3,6 @@ import { DesignProvider } from '../components/DesignProvider.js';
 import { translate } from '../i18n/i18n.js';
 import { useEffect, useState } from 'react';
 import { ToastHost, useToastQueue } from '../components/Toast.js';
-import { resetUserTimeZonePreference, TimeZoneProvider } from '../components/TimeText.js';
 import { I18nProvider, useI18n } from '../i18n/i18n.js';
 import { legacySettingsTarget } from '../router/routes.js';
 import { resolveRoute } from '../router/guard.js';
@@ -166,7 +165,6 @@ function AdminWebAppInner({ services }: { readonly services: AdminWebServices })
       <LoginPage
         auth={services.auth}
         onAuthenticated={() => {
-          resetUserTimeZonePreference();
           setSessionRevision((value) => value + 1);
           navigate(safeReturnPath(new URLSearchParams(location.search).get('returnTo')), { replace: true });
         }}
@@ -388,7 +386,7 @@ function AdminWebAppInner({ services }: { readonly services: AdminWebServices })
       );
   }
   return (
-    <TimeZoneProvider>
+    <>
       <AppShell
         path={location.pathname}
         search={location.search}
@@ -400,6 +398,6 @@ function AdminWebAppInner({ services }: { readonly services: AdminWebServices })
         {page}
       </AppShell>
       <ToastHost toasts={toasts.toasts} onDismiss={toasts.dismiss} />
-    </TimeZoneProvider>
+    </>
   );
 }

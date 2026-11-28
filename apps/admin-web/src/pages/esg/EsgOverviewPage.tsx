@@ -6,7 +6,7 @@ import { translate } from '../../i18n/i18n.js';
  * 投料/出料/减量/能耗、CSV 导出。
  *
  * - “碳排放”显示为“估算 CO2e（kg）”，固定展示“非第三方核证”声明（口径纪律）；
- * - 日期按用户时区日历日转 UTC 查询（zonedDateRangeToUtc），页面展示换算结果；
+ * - 日期按后台时区日历日转 UTC 查询（zonedDateRangeToUtc），页面展示换算结果；
  * - 周/月为日汇总客户端聚合：可加指标求和，完整率算术平均（标注），混合版本显示“多版本”；
  * - 导出筛选快照 = 页面当前已应用筛选（dataset=DAILY_SUMMARY）；过期链接明确提示。
  */
@@ -34,12 +34,12 @@ import type { EsgCalculationVersionView, EsgDailySummaryView, EsgExportJobView }
 import { useI18n } from '../../i18n/i18n.js';
 export interface EsgOverviewFilter {
   readonly customerId: string | null;
-  /** 用户时区日历日（YYYY-MM-DD）；空 = 不限。 */
+  /** 后台时区日历日（YYYY-MM-DD）；空 = 不限。 */
   readonly fromDate: string;
   readonly toDate: string;
 }
 export const EMPTY_ESG_OVERVIEW_FILTER: EsgOverviewFilter = { customerId: null, fromDate: '', toDate: '' };
-/** 已应用查询（UTC ISO；由页面按用户时区换算）。 */
+/** 已应用查询（UTC ISO；由页面按后台时区换算）。 */
 export interface EsgAppliedQuery {
   readonly customerId: string | null;
   readonly from: string | null;
@@ -47,7 +47,7 @@ export interface EsgAppliedQuery {
 }
 export interface EsgOverviewPageProps {
   readonly role: Role;
-  /** 用户时区（会话 profile；用于日历日 → UTC 换算）。 */
+  /** 后台时区（用于日历日 → UTC 换算）。 */
   readonly timeZone: string;
   readonly isCustomerRole: boolean;
   readonly customerOptions: readonly FilterOption[];

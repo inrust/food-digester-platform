@@ -8,7 +8,6 @@ import { userEvent } from '@testing-library/user-event';
 import type { Role } from '@fdp/auth';
 import { AppShell } from '../src/shell/AppShell.js';
 import { Topbar } from '../src/shell/Topbar.js';
-import { TimeZoneProvider } from '../src/components/TimeText.js';
 import type { SessionSnapshot } from '../src/session/session-manager.js';
 
 afterEach(cleanup);
@@ -22,19 +21,17 @@ function renderShell(options: { path?: string; search?: string; role?: Role } = 
   const navigated: string[] = [];
   let loggedOut = 0;
   const utils = render(
-    <TimeZoneProvider>
-      <AppShell
-        path={options.path ?? '/dashboard'}
-        search={options.search ?? ''}
-        session={sessionOf(options.role ?? 'PlatformSuperAdmin')}
-        onNavigate={(path) => navigated.push(path)}
-        onLogout={() => {
-          loggedOut += 1;
-        }}
-      >
-        <div>页面内容</div>
-      </AppShell>
-    </TimeZoneProvider>,
+    <AppShell
+      path={options.path ?? '/dashboard'}
+      search={options.search ?? ''}
+      session={sessionOf(options.role ?? 'PlatformSuperAdmin')}
+      onNavigate={(path) => navigated.push(path)}
+      onLogout={() => {
+        loggedOut += 1;
+      }}
+    >
+      <div>页面内容</div>
+    </AppShell>,
   );
   return { ...utils, navigated, isLoggedOut: () => loggedOut > 0 };
 }
@@ -166,30 +163,12 @@ test('R01 CMP-01 账号详情保留长名称与角色，键盘关闭后回收焦
   assert.equal(document.activeElement, trigger);
 });
 
-test('用户时区：顶部栏选择后持久化偏好', async () => {
-  window.localStorage.clear();
-  const user = userEvent.setup();
+test('顶部栏移除显示时区选择，保留语言选择', () => {
   renderShell();
-  const selector = screen.getByLabelText('显示时区') as HTMLSelectElement;
-  assert.deepEqual(
-    [...selector.options].map((option) => option.value),
-    ['Asia/Shanghai', 'UTC'],
-  );
-  assert.equal(selector.value, 'Asia/Shanghai');
-  await user.selectOptions(selector, 'UTC');
-  assert.equal(selector.value, 'UTC');
-  assert.equal(window.localStorage.getItem('fdp.admin.time-zone.v1'), 'UTC');
+  assert.equal(screen.queryByTestId('time-zone-select'), null);
+  assert.equal(screen.queryByLabelText('显示时区'), null);
+  assert.ok(screen.getByTestId('language-select'));
 });
-
-test.each(['Europe/London', 'America/New_York', 'Pacific/Auckland', 'invalid-zone'])(
-  '旧时区 %s 回退到上海并清除失效偏好',
-  (obsolete) => {
-    window.localStorage.setItem('fdp.admin.time-zone.v1', obsolete);
-    renderShell();
-    assert.equal((screen.getByTestId('time-zone-select') as HTMLSelectElement).value, 'Asia/Shanghai');
-    assert.equal(window.localStorage.getItem('fdp.admin.time-zone.v1'), null);
-  },
-);
 
 test('移动端抽屉（≤768px）：汉堡打开、遮罩关闭并回收焦点、Esc 关闭', async () => {
   const user = userEvent.setup();

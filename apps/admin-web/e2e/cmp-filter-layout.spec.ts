@@ -262,7 +262,6 @@ for (const language of ['zh-CN', 'en']) {
     await seedSession(page, 'Auditor');
     await page.addInitScript((locale) => {
       window.localStorage.setItem('fdp.admin.lang.v1', locale);
-      window.localStorage.setItem('fdp.admin.time-zone.v1', 'Asia/Shanghai');
     }, language);
     await mockFilters(page);
     const received: Record<string, string>[] = [];

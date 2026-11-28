@@ -3,11 +3,10 @@ import { Modal } from '../components/Modal.js';
 import { Icon } from '../components/Icon.js';
 import { Button } from '../components/ui.js';
 /**
- * FE-02 顶部栏：面包屑、显示时区、用户区（角色显示名 + 登出）、移动端抽屉开关。
+ * FE-02 顶部栏：面包屑、用户区（角色显示名 + 登出）、移动端抽屉开关。
  * FE-19：全部文案经 i18n 资源；用户区提供语言切换入口（en/zh-CN，localStorage 持久化）。
  */
 import { roleDisplayName } from '../menu/menu.js';
-import { SUPPORTED_TIME_ZONES, useUserTimeZone } from '../components/TimeText.js';
 import { LANGUAGE_LABELS, LANGUAGE_OPTIONS, isLanguage, useI18n } from '../i18n/i18n.js';
 import type { OwnAccountProfile } from '../session/account-profile.js';
 import type { SessionSnapshot } from '../session/session-manager.js';
@@ -42,7 +41,6 @@ export function Topbar({
   const crumbs = breadcrumbsFor(path, search);
   const primaryRole = session.roles[0];
   const roleName = primaryRole === undefined ? null : roleDisplayName(primaryRole);
-  const { timeZone, setTimeZone } = useUserTimeZone();
   const { language, setLanguage, t } = useI18n();
 
   return (
@@ -81,21 +79,6 @@ export function Topbar({
       </nav>
 
       <div className="topbar-right">
-        <label className="time-zone-control">
-          <span>{t('common.timeZone')}</span>
-          <select
-            aria-label={t('common.timeZone')}
-            data-testid="time-zone-select"
-            value={timeZone}
-            onChange={(event) => setTimeZone(event.target.value)}
-          >
-            {SUPPORTED_TIME_ZONES.map((zone) => (
-              <option key={zone} value={zone}>
-                {zone}
-              </option>
-            ))}
-          </select>
-        </label>
         <label className="language-control">
           <span>{t('common.language')}</span>
           <select

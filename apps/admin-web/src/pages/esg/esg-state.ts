@@ -2,7 +2,7 @@ import { translate } from '../../i18n/i18n.js';
 import type { Language } from '../../i18n/i18n.js';
 import { formatLocalePercent, formatLocaleUnit } from '../../components/LocaleValue.js';
 /**
- * FE-11 ESG 纯逻辑：日/周/月聚合、用户时区→UTC 转换、计算口径文案、权限门、CT-06 锚点。
+ * FE-11 ESG 纯逻辑：日/周/月聚合、后台时区→UTC 转换、计算口径文案、权限门、CT-06 锚点。
  *
  * 口径纪律（任务清单 §2.5 / §13.2）：
  * - “碳排放”一律显示为“估算 CO2e（kg）”，并展示完整率与计算版本；

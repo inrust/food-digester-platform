@@ -344,7 +344,6 @@ export const ZH_CN: Readonly<Record<string, string>> = {
   'common.reason': '操作原因',
   'common.reasonHint': '必填，将写入审计记录',
   'common.logout': '登出',
-  'common.timeZone': '显示时区',
   'common.language': '语言',
   'common.openNav': '打开导航菜单',
   'common.breadcrumb': '面包屑',

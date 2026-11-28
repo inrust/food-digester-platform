@@ -583,9 +583,7 @@ test('1440/768/375 响应式布局、横向表格和对话框键盘边界', asyn
   await expect(page.getByTestId('sidebar')).toBeInViewport();
   expect(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth)).toBe(true);
   await expect(page.getByTestId('dashboard-baseline')).toContainText('08:00:00');
-  await page.getByLabel('显示时区').selectOption('UTC');
-  await expect(page.getByTestId('dashboard-baseline')).toContainText('00:00:00');
-  expect(await page.evaluate(() => localStorage.getItem('fdp.admin.time-zone.v1'))).toBe('UTC');
+  await expect(page.getByTestId('time-zone-select')).toHaveCount(0);
   const desktopCards = await page.locator('.stats-grid .stat-card').count();
   expect(desktopCards).toBeGreaterThan(1);
 
@@ -635,8 +633,6 @@ test('FE-06 至 FE-10 六个生产路由可运行，并覆盖成功、空态、�
   await expect(page.getByTestId('media-image')).toHaveAttribute('src', 'https://media.example.test/latest.png');
   await expect(page.getByTestId('activity-activity-p1')).toContainText('SYNC');
   await expect(page.getByTestId('device-console')).toContainText('08:00:00');
-  await page.getByLabel('显示时区').selectOption('UTC');
-  await expect(page.getByTestId('device-console')).toContainText('00:00:00');
 
   await page.goto('/devices/manage?deviceId=dev-p0');
   await expect(page.getByTestId('device-manage-page')).toContainText('P0 设备');
@@ -827,7 +823,7 @@ test('FE-11 至 FE-15 API 403 与路由角色边界在真实浏览器失败关�
   await customer.close();
 });
 
-test('A/T03 草稿可离开并从详情重试关联，上海日期不随显示时区切换', async ({ qa05 }) => {
+test('A/T03 草稿可离开并从详情重试关联，按上海业务日期显示服务期限', async ({ qa05 }) => {
   const operator = await qa05.newPage();
   await seedSession(operator, 'PlatformOperator');
   await operator.goto('/contracts/new');
@@ -922,8 +918,6 @@ test('A/T03 草稿可离开并从详情重试关联，上海日期不随显示�
   await expect(admin.getByTestId('contract-list')).toContainText('2028-02-29 ~ 2028-02-29');
   await admin.getByTestId('contract-open-con-zero').click();
   const period = admin.getByRole('region', { name: '服务期限' });
-  await expect(period.locator('time')).toHaveText(['2028-02-29', '2028-02-29']);
-  await admin.getByTestId('time-zone-select').selectOption('UTC');
   await expect(period.locator('time')).toHaveText(['2028-02-29', '2028-02-29']);
   await admin.getByTestId('contract-bind-open').click();
   await admin.getByTestId('contract-bind-retry').click();

@@ -1,49 +1,6 @@
-/** FE-02 UTC/本地时间显示与用户时区偏好。FE-19：日期按所选语言区域格式化（时间仍按用户时区）。 */
-
-import { createContext, useContext, useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
 import { localeForLanguage, useI18n } from '../i18n/i18n.js';
 
 export const DEFAULT_TIME_ZONE = 'Asia/Shanghai';
-export const SUPPORTED_TIME_ZONES = [DEFAULT_TIME_ZONE, 'UTC'] as const;
-type SupportedTimeZone = (typeof SUPPORTED_TIME_ZONES)[number];
-const TIME_ZONE_KEY = 'fdp.admin.time-zone.v1';
-
-export function resetUserTimeZonePreference(): void {
-  window.localStorage.removeItem(TIME_ZONE_KEY);
-}
-
-function isSupportedTimeZone(value: string): value is SupportedTimeZone {
-  return SUPPORTED_TIME_ZONES.some((zone) => zone === value);
-}
-
-interface TimeZoneValue {
-  readonly timeZone: SupportedTimeZone;
-  readonly setTimeZone: (value: string) => void;
-}
-
-const TimeZoneContext = createContext<TimeZoneValue>({ timeZone: DEFAULT_TIME_ZONE, setTimeZone: () => undefined });
-
-export function TimeZoneProvider({ children }: { readonly children: ReactNode }) {
-  const [timeZone, setTimeZoneState] = useState(() => {
-    const stored = window.localStorage.getItem(TIME_ZONE_KEY);
-    return stored !== null && isSupportedTimeZone(stored) ? stored : DEFAULT_TIME_ZONE;
-  });
-  useEffect(() => {
-    const stored = window.localStorage.getItem(TIME_ZONE_KEY);
-    if (stored !== null && !isSupportedTimeZone(stored)) resetUserTimeZonePreference();
-  }, []);
-  const setTimeZone = (value: string) => {
-    if (!isSupportedTimeZone(value)) return;
-    window.localStorage.setItem(TIME_ZONE_KEY, value);
-    setTimeZoneState(value);
-  };
-  return <TimeZoneContext.Provider value={{ timeZone, setTimeZone }}>{children}</TimeZoneContext.Provider>;
-}
-
-export function useUserTimeZone(): TimeZoneValue {
-  return useContext(TimeZoneContext);
-}
 
 /** ISO(UTC) → 指定时区可读格式；非法输入/时区回退安全值；locale 控制日期区域格式。 */
 export function formatInTimeZone(iso: string, timeZone: string = DEFAULT_TIME_ZONE, locale: string = 'zh-CN'): string {
@@ -72,10 +29,8 @@ export interface TimeTextProps {
   readonly timeZone?: string;
 }
 
-export function TimeText({ iso, timeZone: explicitTimeZone }: TimeTextProps) {
-  const { timeZone: userTimeZone } = useUserTimeZone();
+export function TimeText({ iso, timeZone }: TimeTextProps) {
   const { language } = useI18n();
-  const timeZone = explicitTimeZone ?? userTimeZone;
   const date = new Date(iso);
   const valid = !Number.isNaN(date.getTime());
   return (

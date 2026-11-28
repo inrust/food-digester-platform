@@ -167,17 +167,16 @@ test('CMP-17/D5 shows paged Sync winners and unknown application separately from
   qa05.proof = { deviceReads, statusReads };
 });
 
-for (const [zone, input, effectiveAt] of [
-  ['Asia/Shanghai', '2026-09-07T00:30', '2026-09-06T16:30:00.000Z'],
-  ['UTC', '2026-09-07T00:30', '2026-09-07T00:30:00.000Z'],
-  ['Asia/Shanghai', '', undefined],
+for (const [scenario, input, effectiveAt, storedZone] of [
+  ['Asia/Shanghai', '2026-09-07T00:30', '2026-09-06T16:30:00.000Z', null],
+  ['Asia/Shanghai despite a legacy UTC preference', '2026-09-07T00:30', '2026-09-06T16:30:00.000Z', 'UTC'],
+  ['no scheduled time', '', undefined, null],
 ] as const) {
-  test(`CMP-16 publishes with ${input === '' ? 'no scheduled time' : zone} and preserves the reason`, async ({
-    page,
-    qa05,
-  }) => {
+  test(`CMP-16 publishes with ${scenario} and preserves the reason`, async ({ page, qa05 }) => {
     await seedSession(page, 'PlatformOperator');
-    await page.addInitScript((value) => localStorage.setItem('fdp.admin.time-zone.v1', value), zone);
+    if (storedZone !== null) {
+      await page.addInitScript((value) => localStorage.setItem('fdp.admin.time-zone.v1', value), storedZone);
+    }
     await routeP0Apis(page);
     const writes: unknown[] = [];
     await page.route('**/api/v1/admin/configurations**', (route) => {
@@ -198,7 +197,7 @@ for (const [zone, input, effectiveAt] of [
     await page.getByTestId('config-expand-3').click();
     await page.getByTestId('config-publish-3').click();
     const dialog = page.getByTestId('config-publish-dialog');
-    await expect(dialog).toContainText(zone);
+    await expect(dialog).toContainText('Asia/Shanghai');
     const field = dialog.getByTestId('publish-effective-at');
     const submit = dialog.getByTestId('config-publish');
     await expect(field).toHaveAttribute('type', 'datetime-local');
@@ -214,7 +213,7 @@ for (const [zone, input, effectiveAt] of [
     expect(writes).toEqual([
       { reason: 'CMP scheduled fixture', ...(effectiveAt === undefined ? {} : { effectiveAt }) },
     ]);
-    qa05.proof = { zone, input, writes };
+    qa05.proof = { zone: 'Asia/Shanghai', input, writes };
   });
 }
 

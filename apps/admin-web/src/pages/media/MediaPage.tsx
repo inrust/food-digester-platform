@@ -15,9 +15,8 @@ import type { Role } from '@fdp/auth/browser';
 import { CursorTable } from '../../components/CursorTable.js';
 import { MediaPreview } from '../../components/MediaPreview.js';
 import { Modal } from '../../components/Modal.js';
-import { TimeText } from '../../components/TimeText.js';
+import { DEFAULT_TIME_ZONE, TimeText } from '../../components/TimeText.js';
 import { UnitValueText } from '../../components/LocaleValue.js';
-import { useUserTimeZone } from '../../components/TimeText.js';
 import { isUtcRangeOrdered } from '../../components/date-time.js';
 import type { DeviceView } from '../devices/types.js';
 import type { MediaListFilter } from './media-api.js';
@@ -90,11 +89,10 @@ export function MediaPage({
   });
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const inFlight = useRef(false);
-  const { timeZone } = useUserTimeZone();
   // 仅平台角色可跨 Customer 筛选（Customer 角色由服务端强制 actor.customerId）
   const isPlatformRole = !role.startsWith('Customer');
-  const fromUtc = draft.from === '' ? null : localDateTimeToUtcIso(draft.from, timeZone);
-  const toUtc = draft.to === '' ? null : localDateTimeToUtcIso(draft.to, timeZone);
+  const fromUtc = draft.from === '' ? null : localDateTimeToUtcIso(draft.from, DEFAULT_TIME_ZONE);
+  const toUtc = draft.to === '' ? null : localDateTimeToUtcIso(draft.to, DEFAULT_TIME_ZONE);
   const fromInvalid = draft.from !== '' && fromUtc === null;
   const toInvalid = draft.to !== '' && toUtc === null;
   const rangeInvalid = !fromInvalid && !toInvalid && !isUtcRangeOrdered(fromUtc, toUtc);
@@ -242,7 +240,7 @@ export function MediaPage({
           <p className="field-hint" data-testid="media-filter-time-error">
             {rangeInvalid
               ? translate('page.1c35c2baf9f1')
-              : translate('page.19cd7110c11d') + ' ' + timeZone + (' ' + translate('page.0d864b52e306'))}
+              : translate('page.19cd7110c11d') + ' ' + DEFAULT_TIME_ZONE + (' ' + translate('page.0d864b52e306'))}
           </p>
         ) : null}
       </section>

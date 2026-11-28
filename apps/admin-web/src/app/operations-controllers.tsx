@@ -6,7 +6,7 @@ import { hasPermission } from '@fdp/auth/browser';
 import { LiveImagePreview } from '../pages/devices/LiveImagePreview.js';
 import type { ApiClient } from '../api/http-client.js';
 import { useDevicePicker } from './device-picker.js';
-import { useUserTimeZone } from '../components/TimeText.js';
+import { DEFAULT_TIME_ZONE } from '../components/TimeText.js';
 import type { FilterOption } from '../components/ScopeFilter.js';
 import { EMPTY_SCOPE_FILTER } from '../components/filter-state.js';
 import { fetchCustomers } from '../pages/customers/customers-api.js';
@@ -143,7 +143,6 @@ export function EsgOverviewController({
   readonly session: SessionSnapshot;
 }) {
   const role = roleOf(session);
-  const { timeZone } = useUserTimeZone();
   const [period, setPeriod] = useState<EsgPeriod>('day');
   const [applied, setApplied] = useState<EsgAppliedQuery>({ customerId: session.customerId, from: null, to: null });
   const [rows, setRows] = useState<readonly EsgDailySummaryView[] | null>(null);
@@ -185,7 +184,7 @@ export function EsgOverviewController({
   return (
     <EsgOverviewPage
       role={role}
-      timeZone={timeZone}
+      timeZone={DEFAULT_TIME_ZONE}
       isCustomerRole={session.customerId !== null}
       customerOptions={customers}
       period={period}
@@ -208,7 +207,6 @@ export function EsgOverviewController({
   );
 }
 export function EsgDevicesController({ api, session }: { readonly api: ApiClient; readonly session: SessionSnapshot }) {
-  const { timeZone } = useUserTimeZone();
   const customerId = session.customerId;
   const [period, setPeriod] = useState<EsgPeriod>('day');
   const [applied, setApplied] = useState<EsgDeviceAppliedQuery>({
@@ -291,7 +289,7 @@ export function EsgDevicesController({ api, session }: { readonly api: ApiClient
   return (
     <EsgDevicesPage
       role={roleOf(session)}
-      timeZone={timeZone}
+      timeZone={DEFAULT_TIME_ZONE}
       period={period}
       onPeriodChange={setPeriod}
       scopeOptions={options}

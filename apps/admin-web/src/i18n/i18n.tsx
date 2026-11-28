@@ -31,7 +31,7 @@ export function isLanguage(value: string): value is Language {
   return (LANGUAGE_OPTIONS as readonly string[]).includes(value);
 }
 
-/** 日期/数字区域格式化 locale（时间仍按用户时区显示）。 */
+/** 日期/数字区域格式化 locale（时间使用后台默认时区显示）。 */
 export function localeForLanguage(language: Language): string {
   return language === 'en' ? 'en-US' : 'zh-CN';
 }

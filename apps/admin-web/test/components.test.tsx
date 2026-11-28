@@ -11,7 +11,7 @@ import { classifyError, ErrorNotice } from '../src/components/ErrorNotice.js';
 import { applyScopeChange, EMPTY_SCOPE_FILTER } from '../src/components/filter-state.js';
 import { FourAxisBadges } from '../src/components/FourAxisBadge.js';
 import { ScopeFilter } from '../src/components/ScopeFilter.js';
-import { formatInTimeZone, TimeText, TimeZoneProvider, useUserTimeZone } from '../src/components/TimeText.js';
+import { formatInTimeZone, TimeText } from '../src/components/TimeText.js';
 import { toastReducer } from '../src/components/toast-store.js';
 import { ToastHost, useToastQueue } from '../src/components/Toast.js';
 
@@ -189,35 +189,6 @@ test('ConfirmDialog：背景 inert，Tab/Shift+Tab 焦点在对话框内循环',
   assert.equal(document.activeElement, cancel);
 });
 
-test('TimeText：用户选择的时区立即应用并持久化', async () => {
-  window.localStorage.clear();
-  const user = userEvent.setup();
-  function Harness() {
-    const { timeZone, setTimeZone } = useUserTimeZone();
-    return (
-      <>
-        <label>
-          时区
-          <select value={timeZone} onChange={(event) => setTimeZone(event.target.value)}>
-            <option>Asia/Shanghai</option>
-            <option>UTC</option>
-          </select>
-        </label>
-        <TimeText iso="2026-09-10T00:00:00Z" />
-      </>
-    );
-  }
-  render(
-    <TimeZoneProvider>
-      <Harness />
-    </TimeZoneProvider>,
-  );
-  assert.ok(screen.getByText(/2026\/09\/10 08:00:00/));
-  await user.selectOptions(screen.getByLabelText('时区'), 'UTC');
-  assert.ok(screen.getByText(/2026\/09\/10 00:00:00/));
-  assert.equal(window.localStorage.getItem('fdp.admin.time-zone.v1'), 'UTC');
-});
-
 // ---------- ScopeFilter：联动与标签 ----------
 
 const REGIONS = [{ value: 'cn-east', label: '华东' }];
@@ -305,7 +276,7 @@ test('CustomerScope：Customer 角色只读；平台角色可切换', async () =
   assert.deepEqual(selected, ['cust-1']);
 });
 
-// ---------- TimeText：UTC 按用户时区显示 ----------
+// ---------- TimeText：UTC 按后台时区显示 ----------
 
 test('TimeText：UTC 按 Asia/Shanghai 渲染，title 保留 UTC；非法输入安全回退', () => {
   const { unmount } = render(<TimeText iso="2026-09-06T04:00:00Z" />);
