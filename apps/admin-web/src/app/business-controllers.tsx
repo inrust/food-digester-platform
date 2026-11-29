@@ -1,5 +1,4 @@
 import { deviceLabel } from '../pages/devices/device-identity.js';
-import { licenseWorkbenchPath } from '../router/device-navigation.js';
 import { translate } from '../i18n/i18n.js';
 import { hasPermission } from '@fdp/auth/browser';
 import type { Role } from '@fdp/auth/browser';
@@ -398,15 +397,6 @@ export function ContractDetailController({
       {...(associationsError !== undefined ? { associationsError } : {})}
       licenses={licenses}
       {...(licenseError !== undefined ? { licenseError } : {})}
-      onOpenLicense={(licenseId, deviceId) =>
-        onNavigate(
-          licenseWorkbenchPath({
-            contractId: requireId(),
-            licenseId,
-            ...(deviceId ? { deviceId } : {}),
-          }),
-        )
-      }
       onListSites={listSites}
       onCreateSite={
         canCreateSite && contract ? (input) => createSite(api, contract.customerId, input, requireId()) : undefined

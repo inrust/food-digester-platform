@@ -55,7 +55,6 @@ export interface ContractDetailPageProps {
   /** 每设备 License 摘要（独立授权轴；DEC-007 并列展示，不联动修改）。 */
   readonly licenses?: Readonly<Record<string, DeviceLicenseSummaryView | null>>;
   readonly licenseError?: unknown;
-  readonly onOpenLicense: (licenseId: string, deviceId?: string) => void;
   readonly onListSites: (contractId: string) => Promise<readonly SiteView[]>;
   readonly onCreateSite?: ((input: ContractSiteInput) => Promise<SiteView>) | undefined;
   readonly onListAvailable: (
@@ -104,7 +103,6 @@ export function ContractDetailPage({
   associationsError,
   licenses,
   licenseError,
-  onOpenLicense,
   onListAvailable,
   onListSites,
   onCreateSite,
@@ -591,10 +589,7 @@ export function ContractDetailPage({
                         </span>
                       </td>
                       <td>
-                        <LicenseSummary
-                          summary={licenses?.[device.deviceId] ?? null}
-                          onOpen={(id) => onOpenLicense(id, device.deviceId)}
-                        />
+                        <LicenseSummary summary={licenses?.[device.deviceId] ?? null} />
                       </td>
                       <td>
                         {formatServicePeriod(association.validFrom, association.validTo)}（

@@ -231,7 +231,9 @@ test('B/T07 R15 旧授权直达定位合约或存量设备，并拒绝迟到详�
   await page.getByTestId(`manage-${deviceId}`).click();
   await page.getByTestId('manage-licenses').click();
   await expect(page).toHaveURL(/contractId=t07-contract&deviceId=dev-p0$/);
-  await expect(page.getByTestId('license-detail-lic-t07')).toBeVisible();
+  await page.getByTestId('license-detail-lic-t07').click();
+  await expect(page.getByTestId('license-id')).toHaveText(license.licenseId);
+  await expect(page.getByTestId('license-history')).toBeVisible();
   await page.goto('/licenses?licenseId=lic-t07-legacy');
   await expect(page).toHaveURL(/deviceId=dev-t07-peer&licenseId=lic-t07-legacy$/);
   await expect(page.getByTestId('license-id')).toHaveText(legacy.licenseId);

@@ -1,7 +1,6 @@
-import { Button } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
 /**
- * FE-08 授权摘要（可复用组件）：供授权管理列表与 FE-17 合约详情页嵌入。
+ * FE-17 合约关联设备中的只读授权摘要。
  *
  * DEC-007：License 授权状态独立展示，绝不把 Contract 状态直接显示成 License 状态；
  * 无授权（NoLicense）明确展示，不伪造。
@@ -11,10 +10,8 @@ import { ENTITLEMENT_LABELS, licenseStatusLabel } from './license-state.js';
 import type { EntitlementCode } from './types.js';
 export interface LicenseSummaryProps {
   readonly summary: DeviceLicenseSummaryView | null;
-  /** 提供时显示“查看授权”入口（跳转授权详情）。 */
-  readonly onOpen?: (licenseId: string) => void;
 }
-export function LicenseSummary({ summary, onOpen }: LicenseSummaryProps) {
+export function LicenseSummary({ summary }: LicenseSummaryProps) {
   if (summary === null) {
     return (
       <span className="license-summary empty" data-testid="license-summary">
@@ -34,11 +31,6 @@ export function LicenseSummary({ summary, onOpen }: LicenseSummaryProps) {
         {summary.validFrom} ~ {summary.validTo}
       </span>
       <span className="license-entitlements">{entitlements === '' ? '—' : entitlements}</span>
-      {onOpen !== undefined ? (
-        <Button type="button" data-testid="license-summary-open" onClick={() => onOpen(summary.licenseId)}>
-          {translate('page.642b717e63c6')}
-        </Button>
-      ) : null}
     </span>
   );
 }

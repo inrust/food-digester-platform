@@ -1361,11 +1361,8 @@ test('FE-17 Chromium 覆盖绑定、解绑、续约与终止并保留 License �
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-09-10T00:00:00Z',
   };
-  await page.route('**/api/v1/admin/licenses**', (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith('/lic-fe17/history')) return json(route, { data: [] });
-    if (path.endsWith('/lic-fe17')) return json(route, { data: license });
-    return json(route, {
+  await page.route('**/api/v1/admin/licenses?*', (route) =>
+    json(route, {
       data: [license],
       meta: {
         nextCursor: null,
@@ -1382,8 +1379,8 @@ test('FE-17 Chromium 覆盖绑定、解绑、续约与终止并保留 License �
           ],
         },
       },
-    });
-  });
+    }),
+  );
   await page.route('**/api/v1/admin/contracts/con-fe17**', (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -1428,13 +1425,13 @@ test('FE-17 Chromium 覆盖绑定、解绑、续约与终止并保留 License �
   await expect(page.getByRole('region', { name: '服务期限' })).toContainText('2027-01-01');
   await expect(page.getByRole('region', { name: '客户与联系人' })).toContainText('ops@example.test');
   await expect(page.getByTestId('contract-associations')).toContainText('SN-BOUND');
-  await expect(page.getByTestId('license-summary')).toContainText('授权有效');
-  await page.getByTestId('license-summary-open').click();
-  await expect(page).toHaveURL(/\/licenses\?contractId=con-fe17&deviceId=dev-bound&licenseId=lic-fe17$/);
-  await expect(page.getByTestId('license-id')).toContainText('lic-fe17');
-  await expect(page.getByRole('region', { name: '能力授权（Entitlement）' })).toContainText('已启用');
-  await expect(page.getByTestId('license-history')).toBeVisible();
-  await page.goto('/contracts/detail?contractId=con-fe17');
+  const associatedDevices = page.getByTestId('contract-devices-table');
+  const licenseSummary = associatedDevices.getByTestId('license-summary');
+  await expect(licenseSummary.getByTestId('license-summary-status')).toHaveText('授权有效');
+  await expect(licenseSummary).toContainText('2026-01-01 ~ 2027-01-01');
+  await expect(licenseSummary).toContainText('远程控制');
+  await expect(licenseSummary.getByRole('button').or(licenseSummary.getByRole('link'))).toHaveCount(0);
+  await expect(associatedDevices.getByRole('button', { name: /查看授权|授权管理/ })).toHaveCount(0);
   const editContract = page.getByTestId('contract-edit-open');
   await editContract.click();
   await page.getByTestId('contract-edit-name').fill('Unsaved');
