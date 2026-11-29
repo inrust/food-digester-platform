@@ -21,6 +21,7 @@ import { DEVICE_SYNC_ERROR_HTTP_STATUS, createDeviceSyncHandler } from '../src/i
 import type { DeviceSyncHandlerDeps } from '../src/index.js';
 import { createTestDb } from './helpers.js';
 import { createAdminConfigurationHandlers } from '../src/admin/configuration/handler.js';
+import type { DeviceConfigurationEditorView } from '../src/admin/configuration/service.js';
 import { parseVerifiedDeviceClientTargets } from '../src/device/verified-client-targets.js';
 import type { ConfigurationDeliveryView } from '../src/device/configuration-delivery.js';
 import { assertOpenApiResponse } from './openapi-response.js';
@@ -598,9 +599,13 @@ test('D/T11 R19 authenticated devices pull versioned JSON and only matching rece
   const modelConfigId = await plantConfiguration({ model }, new Date(NOW.getTime() - DAY_MS));
   const ownConfigId = await plantConfiguration({ deviceId: a.deviceId }, new Date(NOW.getTime() - DAY_MS));
   const ownSettings = { ...VALID_PAYLOAD, temperatureThreshold: 72.5 };
-  await prisma.configurationVersion.update({
+  const deviceVersionOne = await prisma.configurationVersion.update({
     where: { configurationId_version: { configurationId: ownConfigId, version: 1 } },
-    data: { payload: ownSettings },
+    data: { payload: ownSettings, createdAt: new Date(NOW.getTime() - 20_000) },
+  });
+  await prisma.configurationVersion.update({
+    where: { configurationId_version: { configurationId: modelConfigId, version: 1 } },
+    data: { createdAt: new Date(NOW.getTime() - 10_000) },
   });
 
   const b = await plantDevice({ model, lastHeartbeatAt: null });
@@ -805,13 +810,19 @@ test('D/T11 R19 authenticated devices pull versioned JSON and only matching rece
 
   const editorResponse = await admin.deviceEditor(scoped(a.deviceId));
   assertOpenApiResponse('getDeviceConfigurationEditor', 200, editorResponse.body);
-  const editor = dataOf(editorResponse).data;
-  assert.equal(editor.effective.version, 2);
+  const editor: DeviceConfigurationEditorView = dataOf(editorResponse).data;
+  assert.equal(editor.effective?.version, 2);
+  const versionOnes = editor.versions.filter(({ version }) => version === 1);
   assert.deepEqual(
-    editor.versions.find((entry: { source: string }) => entry.source === 'MODEL').payload,
-    VALID_PAYLOAD,
+    versionOnes.map(({ configurationId, source }) => [configurationId, source]),
+    [
+      [modelConfigId, 'MODEL'],
+      [ownConfigId, 'DEVICE'],
+    ],
   );
-  const original = editor.versions.find((version: { version: number }) => version.version === 1);
+  assert.deepEqual(versionOnes[0]?.payload, VALID_PAYLOAD);
+  const original = editor.versions.find(({ versionId }) => versionId === deviceVersionOne.id);
+  assert.ok(original);
   assert.deepEqual(original.payload, ownSettings);
   const rollback = await admin.createDeviceVersion(scoped(a.deviceId, { payload: original.payload }));
   assert.equal(rollback.status, 201);

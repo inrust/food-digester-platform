@@ -1,0 +1,160 @@
+{
+  "date": "2026-11-29",
+  "timezone": "Asia/Shanghai",
+  "baselineCommit": "b825f66b19947969b1029864c51e70d02334acbd",
+  "verifiedTrees": {
+    "adminWeb": "e4aaba945f731aee9929ec1b6e4793fd861070ec",
+    "adminWebSource": "8f5cdbab82cf5472316717834a59198f9c6094c5",
+    "cloudApiWithTests": "a1e5b69e0e98f9fae05e8caff7a9fdcfe38c729b",
+    "cloudApiSource": "e32c247c10c967fd2ac26488d284d618ff471db9",
+    "baselineCloudApiSource": "e32c247c10c967fd2ac26488d284d618ff471db9",
+    "contracts": "ca148fb4e6649d6f6dc96d0f6167437c361168db"
+  },
+  "localRuns": {
+    "vitest": {
+      "files": 48,
+      "passed": 594,
+      "failed": 0,
+      "selectedServiceCounts": {
+        "admin-configuration.test.ts": 13,
+        "admin-consumable-request.test.ts": 13,
+        "admin-consumable.test.ts": 9,
+        "admin-dashboard.test.ts": 10,
+        "device-sync.test.ts": 19,
+        "live-image-leases.test.ts": 30,
+        "live-image-postgres.test.ts": 21
+      }
+    },
+    "playwright": {
+      "startedUtc": "2026-11-29T13:03:31.568Z",
+      "passed": 33,
+      "failed": 0,
+      "flaky": 0
+    },
+    "qa08Consumables": {
+      "startedUtc": "2026-11-29T13:04:31.579Z",
+      "passed": 2,
+      "failed": 0,
+      "flaky": 0,
+      "widths": [
+        375,
+        1440
+      ],
+      "updatedSnapshots": false
+    },
+    "contractsAndTraceability": {
+      "passed": 48,
+      "failed": 0
+    },
+    "adminAndBrowserTypechecks": "PASS_LOCAL",
+    "eslintAndFormat": "PASS_LOCAL",
+    "prototypeTraceability": "PASS_LOCAL",
+    "dec009DecisionReference": "PASS_LOCAL"
+  },
+  "items": {
+    "D01": {
+      "status": "PASS_LOCAL",
+      "test": "apps/admin-web/e2e/cmp-consumable-esg.spec.ts",
+      "fixture": "dev-p0",
+      "observedRequestsAfterPageLoadBeforeActivation": 0,
+      "contactCases": [
+        {
+          "role": "PlatformSuperAdmin",
+          "testStatus": "passed",
+          "contactResponses": [
+            {
+              "method": "GET",
+              "status": 200
+            }
+          ]
+        },
+        {
+          "role": "PlatformOperator",
+          "testStatus": "passed",
+          "contactResponses": [
+            {
+              "method": "GET",
+              "status": 200
+            }
+          ]
+        },
+        {
+          "role": "CustomerAdmin",
+          "testStatus": "passed",
+          "contactResponses": [
+            {
+              "method": "GET",
+              "status": 200
+            }
+          ]
+        },
+        {
+          "role": "CustomerViewer",
+          "testStatus": "passed",
+          "contactResponses": []
+        }
+      ],
+      "directApiCases": {
+        "customerViewer": 403,
+        "auditor": 403,
+        "customerAdminOutsideScope": 404,
+        "missingDevice": 404
+      }
+    },
+    "D02": {
+      "status": "PASS_LOCAL",
+      "evidence": [
+        "dashboard paging across tenant scope",
+        "UTC summary and online time reference"
+      ]
+    },
+    "D03": {
+      "status": "PASS_LOCAL",
+      "evidence": [
+        "DEC-009@2.1.0",
+        "idle device, viewer leases and archive separation"
+      ]
+    },
+    "D04": {
+      "status": "PASS_LOCAL",
+      "operationId": "getConsumableContact",
+      "evidence": [
+        "contact is absent from status list DTO",
+        "current OpenAPI and prototype traceability pass"
+      ]
+    },
+    "D05": {
+      "status": "PASS_LOCAL",
+      "test": "apps/cloud-api/test/device-sync.test.ts",
+      "deterministicHistoryOrder": [
+        "MODEL v1",
+        "DEVICE v1"
+      ],
+      "restoredBy": "versionId",
+      "restoredDeviceThresholdC": 72.5,
+      "focusedRepeats": [
+        {
+          "attempt": 1,
+          "passed": 1,
+          "failed": 0
+        },
+        {
+          "attempt": 2,
+          "passed": 1,
+          "failed": 0
+        },
+        {
+          "attempt": 3,
+          "passed": 1,
+          "failed": 0
+        }
+      ]
+    }
+  },
+  "productChoices": {
+    "open": 11,
+    "source": "docs/audit/2026-11-29-admin-ui-index19-task10-business-regression.md"
+  },
+  "targetEnvironment": "NOT_RUN",
+  "physicalDevices": "NOT_RUN"
+}

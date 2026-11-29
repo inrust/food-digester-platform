@@ -529,6 +529,9 @@ export function ConsumablesController({
         });
       }}
       status={{ ...status, hasPrevPage: statusPrevious.length > 0 }}
+      canReadContact={session.roles.some(
+        (entry) => entry === 'PlatformSuperAdmin' || entry === 'PlatformOperator' || entry === 'CustomerAdmin',
+      )}
       onLoadContact={(deviceId) => getConsumableContact(api, deviceId)}
       requests={requests}
       legacyCreationOffered={requests.legacyCreationOffered}

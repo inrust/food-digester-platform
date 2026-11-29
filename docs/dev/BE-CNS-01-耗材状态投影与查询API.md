@@ -14,12 +14,13 @@
 | 字典映射 | 原型两列严格分离：`碳包/碳滤网/carbon*`→CARBON_FILTER，`活性菌/添加剂/bio*`→BIO_ADDITIVE（trim+小写归一）；未知名称失败关闭（`UNKNOWN_CONSUMABLE_TYPE`，不落库） |
 | 乱序防护 | 每设备每耗材仅最新投影：领域 `decideProjectionUpdate`（更旧/同时刻异消息 → 拒绝；同消息同时间 → replay 幂等）+ `observedAt` 条件更新并发兜底 |
 | stale | 读取时点派生（observedAt 超过 DEC-008@1.0.0 冻结阈值 24h，或未上报 → stale），不回写 |
-| 联系人授权摘要 | Site 联系方式仅 PlatformSuperAdmin/PlatformOperator/CustomerAdmin 可见；Auditor/CustomerViewer → null；Customer 角色租户隔离（仅本 Customer） |
+| 联系人授权摘要 | 列表无联系人字段。PlatformSuperAdmin、PlatformOperator、CustomerAdmin 可按设备请求 Site 联系方式。CustomerAdmin 仅限本客户，Auditor 与 CustomerViewer 请求返回 403。 |
 | 功能边界 | 不预测更换日期、不虚构未上报值、不自动联系客户或创建采购单（BE-CNS-02 才管理工单） |
 
 ## 2. 接口与写路径
 
-- `GET /api/v1/admin/consumables`（device:read）：耗材状态列表。筛选（AND 组合）：`region`/`subregion`/`siteId`/`connectivity`(ONLINE|OFFLINE)/`keyword`（设备 ID/序列号/别名）/`maxRemainingPercent`+`consumableType`（阈值；unknown 不参与）/`customerId`（平台角色）。
+- `GET /api/v1/admin/consumables`（`device:read`）返回耗材状态列表。页面硬件 ID 筛选使用 `serialNumber`，API 兼容旧 `keyword`（设备 ID／序列号／别名）。其余条件包括 `region`、`subregion`、`siteId`、`connectivity`、`maxRemainingPercent` 配合 `consumableType` 及平台的 `customerId`。条件按 AND 组合，unknown 不参与余量阈值筛选。列表响应不含联系人。
+- `GET /api/v1/admin/consumables/{deviceId}/contact`（`getConsumableContact`）按需读取单设备关联 Site 的姓名、电话与邮箱。授权角色在页面点击后发起请求。未认证返回 401，角色无权返回 403，跨客户与设备不存在均返回 404。
 - 投影写路径 `recordConsumableReport`（service 导出，供采集链路调用；BE-IOT-05 的冻结 telemetry 契约无耗材字段，故投影接入点在本任务落地）：字典映射 → 百分比校验 → 乱序防护 → 落库（含来源消息 sourceMessageId 与 observedAt）。
 - DB：`consumable_projections.customer_id` 改为可空（migration `20260829100000`；设备未分配 Customer 时投影仍可保存，customerId 为冗余查询列镜像 devices 可空性）。
 
@@ -32,7 +33,7 @@
 | 未知值显示 unknown 而非 50% | 未上报百分比 → `remainingPercent=null` + `remainingDisplay='unknown'`；未上报耗材列 → null | ✅ |
 | 未知类型/越界拒绝 | 未知耗材名失败关闭零落库；百分比 -1/101/50.5 拒绝；设备不存在 404 | ✅ |
 | 阈值和多条件筛选正确 | maxRemainingPercent+consumableType、Region/Subregion/Site、连接状态、关键字组合；unknown 不参与阈值筛选；非法筛选值 400 | ✅ |
-| 联系人只向授权角色返回 | SuperAdmin/Operator/CustomerAdmin 见联系人；Auditor/CustomerViewer → null；Customer 租户隔离；未认证 401 | ✅ |
+| 联系人按需授权 | 列表零预载；SuperAdmin/Operator/CustomerAdmin 按端点读取；Auditor/CustomerViewer 返回 403；跨客户与缺失设备返回 404；未认证返回 401 | ✅ |
 | 附加 | stale 派生（25h → stale=true）；DTO 与契约封闭一致；错误码对齐 CT-05；无 AWS 依赖 | ✅ |
 
 领域单测 6/6；契约测试 3/3（`node --import tsx --test contracts/rest/admin-consumable-api.test.ts`）。
@@ -42,4 +43,3 @@
 - stale 阈值已按 DEC-008@1.0.0 冻结为 24h，由 `CONSUMABLE_STALE_AFTER_MS` 统一承载；
 - 投影写路径目前由本任务 service 提供；BE-IOT-05 冻结的 telemetry 契约不含耗材字段，设备耗材上报消息格式待协议定义后由采集链路调用 `recordConsumableReport`；
 - 正式展示名称与低余量阈值已按 DEC-008@1.0.0 冻结：`CARBON_FILTER`/碳滤网为 20%，`BIO_ADDITIVE`/生物添加剂为 15%；查询 API 的 `maxRemainingPercent` 仍是显式覆盖入参；
-- 联系人授权角色集合（SuperAdmin/Operator/CustomerAdmin）为暂定判定，冻结需业务方确认。

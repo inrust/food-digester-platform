@@ -2,6 +2,8 @@
 
 2026 年 11 月 29 日（Asia/Shanghai）。按初审第 1–30 项及同设备跨页读数核对。签收结论只覆盖各行列明的环境和断言。本地可签收的批次、任务 10 保留问题和待定项分别记录。[初审报告](2026-11-29-admin-ui-index19-review.md) · [执行计划](../管理后台原型差异修复顺序与提示词-20261129.md#L106) · [任务 10 原始结论](2026-11-29-admin-ui-index19-task10-business-regression.md)
 
+后续本地候选已修复 D01–D05，当前状态见文末的逐项复验。下方原签收按候选 C 保留。[后续回执](evidence/admin-ui-index19-task11-2026-11-29/d01-d05-retest.json)
+
 ## 候选版本与证据范围
 
 | 代号 | 前端 | API / 数据 | 结果范围 |
@@ -73,3 +75,17 @@ C 的离线样本为合成设备。S 在五页均读到云端授权有效与 `5.
 - **目标签收输入。** 发布负责人提供同一候选的前端构建与资源指纹对应、管理 API 运行版本和所需迁移回执。验收负责人提供可用的管理员、审计员及两租户只读样本和可读取的已激活设备。先验 1、7、4、跨页，再按本清单验其他条目。需实际写入的流程依授权窗口和受控对象验收。
 - **真机签收输入。** 设备及上位机负责人提供机型、软件构建和可授权设备。第 3 项五类状态逐项补 Topic、原始字段、枚举、物理含义和采样时间，入料门与出料门需可独立识别。重点业务另留实际命令 ACK、配置版本应用、实机图片、换证或设备工单回执。回执须能对应设备、版本与操作窗口。
 - **产品和缺陷处置。** 产品方确认任务 10 的 11 项选择。前端负责人按 D01 定点建议处理可操作的无权按钮，测试负责人按 D05 用稳定版本键重跑。文档负责人按 D02–D04 更新说明，保留历史回执原样。
+
+## D01–D05 后续复验
+
+基线为任务 11 签收提交 `b825f66b`。本轮回执固定前端、Cloud API 测试和契约的 Git 树；Cloud API 运行源码树与基线一致。下表的结论适用于本轮本地候选。[本地复验回执](evidence/admin-ui-index19-task11-2026-11-29/d01-d05-retest.json)
+
+| 编号 | 修复与实得 | 当前结果 |
+| --- | --- | --- |
+| D01 · 耗材联系人权限 | 客户只读账号显示「无权限查看联系方式」，没有可操作按钮，联系人请求为零。平台管理员、平台运维人员、客户管理员加载表格时请求均为零，激活按钮后各发出一次 GET 并展开联系人。独立 API 夹具仍验证只读角色 403、客户管理员越界及设备不存在均 404，列表 DTO 无联系人字段。 [浏览器四角色对照](../../apps/admin-web/e2e/cmp-consumable-esg.spec.ts#L16) · [服务权限](../../apps/cloud-api/test/admin-consumable.test.ts#L349) | `PASS_LOCAL` |
+| D02 · 总览分页和时间口径 | 现行指南写明硬件 ID 升序、每页十台、`devicePage` 与 `deviceCardPage` 及 `generatedAt` 的时间用途。早期 CMP-02 记录保留并链接现行指南。浏览器和服务回归验证翻页、租户边界及聚合。 [总览指南](../BE-DASH-01-管理后台总览聚合API.md) · [分页浏览器](../../apps/admin-web/e2e/cmp-account-dashboard.spec.ts#L7) · [聚合用例](../../apps/cloud-api/test/admin-dashboard.test.ts) | `PASS_LOCAL` |
+| D03 · 预览准入说明 | DEV 指南以 DEC-009 2.1.0 记录设备本地启用、服务端准入和查看租约，保留 2.0.0 的历史链接。决策引用、无查看者的 `IDLE`、共享流、失权和归档读取夹具通过。 [摄像头指南](../dev/DEC-009-摄像头交互语义.md) · [租约服务测试](../../apps/cloud-api/test/live-image-leases.test.ts) · [共享查看者](../../apps/admin-web/e2e/live-image-shared-viewers.spec.ts) | `PASS_LOCAL` |
+| D04 · 联系人接口追踪 | 原型追踪表改指 `getConsumableContact`。BE-CNS-01 同步列表零预载、许可角色按需读取、403 和 404 的含义。追踪表、OpenAPI 和服务回归一致。 [原型追踪表](../../contracts/prototype-traceability.yaml#L157) · [耗材指南](../dev/BE-CNS-01-耗材状态投影与查询API.md) · [OpenAPI](../../contracts/rest/admin-consumable-api.json#L84) | `PASS_LOCAL` |
+| D05 · 配置历史版本定位 | 固定夹具让型号 v1 排在设备 v1 前。恢复测试使用设备 v1 的 `versionId`，校验恢复阈值 72.5，随后发布并经本地 Sync 读回。完整 Sync 套件 19 项通过，定向用例另独立重跑三次，均通过。 [Sync 断言](../../apps/cloud-api/test/device-sync.test.ts#L815) · [回执](evidence/admin-ui-index19-task11-2026-11-29/d01-d05-retest.json) | `PASS_LOCAL` |
+
+本轮通过 594 项 Vitest、33 项 Playwright、2 项耗材页 QA08 和 48 项契约与追踪测试。前端与浏览器测试类型检查通过。11 项产品选择继续为 `OPEN`，目标环境及真机复验仍为 `NOT_RUN`。[任务 10 产品待定项](2026-11-29-admin-ui-index19-task10-business-regression.md#待用户确认的产品选择)

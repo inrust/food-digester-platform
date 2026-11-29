@@ -12,6 +12,59 @@ import {
 
 const otherTrendDevice = { ...p0Device, id: 'dev-trend-b', serialNumber: 'SN-TREND-B', alias: null };
 
+for (const role of ['PlatformSuperAdmin', 'PlatformOperator', 'CustomerAdmin', 'CustomerViewer'] as const) {
+  test(`D01 耗材联系人按权限展示 ${role}`, async ({ page }) => {
+    await seedSession(page, role);
+    await page.route('**/api/v1/admin/settings/alarm.thresholds', (route) =>
+      json(route, { error: { code: 'FORBIDDEN', message: 'Fixture settings unavailable' } }, 403),
+    );
+    await page.route('**/api/v1/admin/consumables?*', (route) =>
+      json(route, {
+        data: [
+          {
+            deviceId: p0Device.id,
+            serialNumber: p0Device.serialNumber,
+            model: p0Device.model,
+            alias: p0Device.alias,
+            site: { ...p0Device.site, siteId: p0Device.site.id },
+            lifecycleStatus: 'Active',
+            connectivity: 'ONLINE',
+            consumables: { CARBON_FILTER: null, BIO_ADDITIVE: null },
+          },
+        ],
+        meta: { nextCursor: null },
+      }),
+    );
+    await page.route('**/api/v1/admin/consumable-requests**', (route) =>
+      json(route, { data: [], meta: { adminCreateAllowed: false } }),
+    );
+    const requests: string[] = [];
+    const contactName = 'D01 fixture contact';
+    await page.route('**/api/v1/admin/consumables/dev-p0/contact', (route) => {
+      requests.push(route.request().method());
+      return role === 'CustomerViewer'
+        ? json(route, { error: { code: 'FORBIDDEN', message: 'Fixture denies contact' } }, 403)
+        : json(route, { data: { name: contactName, phone: null, email: null } });
+    });
+
+    await page.goto('/consumables');
+    const row = page.getByTestId('consumable-table').getByRole('row', { name: /SN-P0/ });
+    await expect(row).toBeVisible();
+    expect(requests).toEqual([]);
+    await expect(row).not.toContainText(contactName);
+    const button = row.getByRole('button', { name: '联系方式', exact: true });
+    if (role === 'CustomerViewer') {
+      await expect(row.getByText('无权限查看联系方式', { exact: true })).toBeVisible();
+      await expect(button).toHaveCount(0);
+      expect(requests).toEqual([]);
+    } else {
+      await button.press('Enter');
+      await expect(row.getByTestId('consumable-contact-info-dev-p0')).toContainText(contactName);
+      expect(requests).toEqual(['GET']);
+    }
+  });
+}
+
 test('任务 07 概览趋势与明细使用相同 UTC 桶，旧筛选回包不会覆盖新结果', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 850 });
   await seedSession(page, 'PlatformSuperAdmin');
