@@ -95,6 +95,7 @@ interface ContractDeviceRow {
     readonly contractNumber: string;
     readonly name: string;
     readonly status: string;
+    readonly startAt: Date;
     readonly endAt: Date;
   };
 }
@@ -221,6 +222,7 @@ export interface DeviceDto {
     readonly contractNumber: string;
     readonly name: string;
     readonly status: string;
+    readonly startAt: string;
     readonly endAt: string;
   } | null;
   readonly retirement: {
@@ -311,6 +313,7 @@ export function toDeviceDto(
           contractNumber: contract.contractNumber,
           name: contract.name,
           status: contract.status,
+          startAt: contract.startAt.toISOString(),
           endAt: contract.endAt.toISOString(),
         }
       : null,
@@ -354,7 +357,9 @@ async function loadActiveContracts(
         },
       ],
     },
-    include: { contract: { select: { id: true, contractNumber: true, name: true, status: true, endAt: true } } },
+    include: {
+      contract: { select: { id: true, contractNumber: true, name: true, status: true, startAt: true, endAt: true } },
+    },
   });
   for (const row of rows) if (!map.has(row.deviceId)) map.set(row.deviceId, row.contract);
   return map;

@@ -560,8 +560,13 @@
             "type": "string",
             "enum": ["DRAFT", "EFFECTIVE", "EXPIRING_SOON", "EXPIRED", "TERMINATED"]
           },
+          "startAt": {
+            "$ref": "openapi-base.json#/components/schemas/UtcTimestamp",
+            "description": "合约服务期开始边界（contracts.start_at，含）。"
+          },
           "endAt": {
-            "$ref": "openapi-base.json#/components/schemas/UtcTimestamp"
+            "$ref": "openapi-base.json#/components/schemas/UtcTimestamp",
+            "description": "合约服务期结束边界（contracts.end_at，不含）。"
           }
         }
       },

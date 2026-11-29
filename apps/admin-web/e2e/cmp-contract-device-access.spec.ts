@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { test } from './qa05-fixture.js';
-import { json, layoutViolations, p0Device, routeP0Apis, seedSession } from './qa05-api-fixtures.js';
+import { json, layoutViolations, p0Device, p1License, routeP0Apis, seedSession } from './qa05-api-fixtures.js';
 
 const deviceId = p0Device.id;
 const peerId = 'dev-t07-peer';
@@ -20,6 +21,175 @@ const account = {
   updatedAt: at,
 };
 const fault = { error: { code: 'NOT_FOUND', message: 'fixture: unavailable' } };
+
+const t06Contracts = ['A', 'B'].map((suffix) => ({
+  contractId: `ct-t06-${suffix}`,
+  contractNumber: `CT-T06-${suffix}`,
+  name: '同名服务合约',
+  customerId,
+  contact: null,
+  startAt: '2026-01-31T16:00:00Z',
+  endAt: '2026-12-31T16:00:00Z',
+  status: 'EFFECTIVE',
+  derivedStatus: 'EFFECTIVE',
+  createdBy: 'fixture',
+  version: 1,
+  createdAt: at,
+  updatedAt: at,
+}));
+const t06Devices = t06Contracts.map((contract, index) => ({
+  ...p0Device,
+  id: `t06-device-${index}`,
+  serialNumber: `SN-T06-${index}`,
+  contract,
+}));
+
+async function mockGroupContracts(page: Page) {
+  await routeP0Apis(page);
+  await page.route('**/api/v1/admin/onboarding/requests**', (route) => json(route, { data: [], meta: {} }));
+  const queries: URLSearchParams[] = [];
+  const reads: string[] = [];
+  let cursorInvalid = false;
+  await page.route('**/api/v1/admin/devices?*', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    queries.push(params);
+    if (params.has('cursor') && cursorInvalid)
+      return json(route, { error: { code: 'CURSOR_INVALID', message: 'Old cursor' } }, 400);
+    return params.get('cursor') === 't06-page-2'
+      ? json(route, { data: t06Devices, meta: { nextCursor: null } })
+      : json(route, { data: [p0Device, t06Devices[0]], meta: { nextCursor: 't06-page-2' } });
+  });
+  await page.route('**/api/v1/admin/contracts**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    expect(route.request().method()).toBe('GET');
+    if (path.endsWith('/contracts')) return json(route, { data: t06Contracts, meta: {} });
+    const contract = t06Contracts.find((entry) => path.split('/').includes(entry.contractId));
+    if (!contract) return json(route, fault, 404);
+    reads.push(path);
+    const device = t06Devices.find((entry) => entry.contract.contractId === contract.contractId)!;
+    const association = {
+      associationId: `assoc-${device.id}`,
+      deviceId: device.id,
+      customerId,
+      validFrom: '2026-05-01T16:00:00Z',
+      validTo: '2026-10-31T16:00:00Z',
+      status: 'ACTIVE',
+      createdAt: at,
+      endedAt: null,
+    };
+    if (path.endsWith('/associations')) return json(route, { data: [association] });
+    if (path.endsWith('/devices')) {
+      return json(route, {
+        data: [{ association, device: { ...device, deviceId: device.id, licenseStatus: 'Active' } }],
+      });
+    }
+    return json(route, { data: contract });
+  });
+  await page.route('**/api/v1/admin/licenses**', (route) => {
+    const contractId = new URL(route.request().url()).searchParams.get('contractId');
+    const device = t06Devices.find((entry) => entry.contract.contractId === contractId);
+    return json(route, {
+      data: device ? [{ ...p1License, status: 'Active', deviceId: device.id }] : [],
+      meta: { nextCursor: null },
+    });
+  });
+  return { queries, reads, invalidateCursor: () => (cursorInvalid = true) };
+}
+
+test('任务 06 按合约 ID 区分同名详情，页面返回和后退恢复设备筛选及分页', async ({ page }) => {
+  await seedSession(page, 'PlatformSuperAdmin');
+  const { queries, invalidateCursor } = await mockGroupContracts(page);
+  await page.goto('/devices/groups');
+  const table = page.getByRole('table', { name: '设备群列表' });
+  const pager = page.getByTestId('cursor-table').filter({ has: table });
+  const hardware = page.getByTestId('device-keyword');
+  await hardware.fill('  SN  ');
+  await page.getByLabel('设备区域', { exact: true }).selectOption('CN');
+  await page.getByTestId('device-search').click();
+  await expect(page).toHaveURL(/keyword=.*&region=CN$/);
+  const groupUrl = new URL(page.url());
+  await expect(pager.getByRole('button', { name: '下一页' })).toBeEnabled();
+  await pager.getByRole('button', { name: '下一页' }).click();
+  const rowFor = (serialNumber: string) => table.getByRole('row').filter({ hasText: serialNumber });
+  const contractA = rowFor('SN-T06-0').getByRole('link', { name: '同名服务合约' });
+  const contractB = rowFor('SN-T06-1').getByRole('link', { name: '同名服务合约' });
+  await expect(contractA).toHaveAttribute('href', /contractId=ct-t06-A&from=device-groups/);
+  await expect(contractB).toHaveAttribute('href', /contractId=ct-t06-B&from=device-groups/);
+  await expect(rowFor('SN-T06-1')).toContainText('2026-02-01 ~ 2026-12-31');
+  await contractB.click();
+  await expect(page.getByTestId('contract-summary')).toContainText('CT-T06-B');
+  const section = page.getByTestId('contract-devices-table');
+  await page.getByRole('button', { name: '查看已关联设备', exact: true }).click();
+  await expect(section).toBeFocused();
+  await expect(section).toContainText('SN-T06-1');
+  await expect(section).not.toContainText('SN-T06-0');
+  await expect(section).toContainText('2026-05-02 ~ 2026-10-31');
+  await expect(section.getByTestId('license-summary')).toContainText('授权有效');
+  await page.reload();
+  await page.getByRole('button', { name: '返回设备群', exact: true }).click();
+  await expect(page).toHaveURL(groupUrl.href);
+  await expect(contractB).toBeVisible();
+  await expect(hardware).toHaveValue('  SN  ');
+  await expect(page.getByLabel('设备区域', { exact: true })).toHaveValue('CN');
+  expect(Object.fromEntries(queries.at(-1)!)).toMatchObject({ serialNumber: 'SN', cursor: 't06-page-2', region: 'CN' });
+
+  await contractA.click();
+  await expect(page.getByTestId('contract-summary')).toContainText('CT-T06-A');
+  await page.getByRole('button', { name: '查看已关联设备', exact: true }).click();
+  await expect(section).toContainText('SN-T06-0');
+  await page.goBack();
+  await expect(page).toHaveURL(groupUrl.href);
+  await expect(contractB).toBeVisible();
+  await pager.getByRole('button', { name: '上一页' }).click();
+  await expect(rowFor('SN-P0')).toContainText('未关联合约');
+
+  await pager.getByRole('button', { name: '下一页' }).click();
+  await contractB.click();
+  await expect(page.getByTestId('contract-summary')).toContainText('CT-T06-B');
+  invalidateCursor();
+  await page.goBack();
+  await expect(rowFor('SN-P0')).toBeVisible();
+  expect(queries.at(-1)?.get('cursor')).toBeNull();
+  await expect(hardware).toHaveValue('  SN  ');
+  await rowFor('SN-P0').getByRole('button', { name: '管理', exact: true }).click();
+  await expect(page).toHaveURL(/\/devices\/manage\?deviceId=dev-p0&groupFilters=/);
+  await expect(page.getByTestId('device-manage-page')).toBeVisible();
+});
+
+test('任务 06 只读审计角色可从设备群或直达链接查看合约和已关联设备', async ({ page }) => {
+  await seedSession(page, 'Auditor');
+  await mockGroupContracts(page);
+  await page.goto('/devices/groups?keyword=T06');
+  const link = page.getByRole('link', { name: '同名服务合约' });
+  const copiedLink = (await link.getAttribute('href'))!;
+  await link.click();
+  await expect(page.getByTestId('contract-devices-table')).toContainText('SN-T06-0');
+  await expect(page.getByTestId('contract-bind-open')).toBeDisabled();
+  await expect(page.getByTestId('contract-unbind-open')).toBeDisabled();
+  await page.goto(copiedLink);
+  await page.getByRole('button', { name: '返回设备群' }).click();
+  await expect(page.getByTestId('device-keyword')).toHaveValue('T06');
+
+  await page.goto('/contracts/detail?contractId=ct-t06-B');
+  await expect(page.getByTestId('contract-devices-table')).toContainText('SN-T06-1');
+  await page.getByTestId('contract-detail-back').click();
+  await expect(page).toHaveURL(/\/contracts$/);
+  await page.getByTestId('contract-open-ct-t06-A').click();
+  await expect(page.getByTestId('contract-devices-table')).toContainText('SN-T06-0');
+});
+
+test('任务 06 客户只读账号仅见静态合约摘要，直接打开详情仍被拒绝', async ({ page }) => {
+  await seedSession(page, 'CustomerViewer', { customerId });
+  const { reads } = await mockGroupContracts(page);
+  await page.goto('/devices/groups');
+  const table = page.getByRole('table', { name: '设备群列表' });
+  await expect(table.getByText('同名服务合约', { exact: true })).toHaveAttribute('title', '无合约详情读取权限');
+  await expect(table.getByText('未关联合约', { exact: true })).toBeVisible();
+  await expect(table.getByRole('link', { name: '同名服务合约' })).toHaveCount(0);
+  await page.goto('/contracts/detail?contractId=ct-t06-A');
+  await expect(page.getByRole('heading', { name: '403' })).toBeVisible();
+  expect(reads).toEqual([]);
+});
 
 test('B/T07 R10 R17 创建并分配可重试，解除当前设备不等于停用账号', async ({ page }) => {
   await seedSession(page, 'CustomerAdmin', { customerId });

@@ -22,6 +22,7 @@ export interface DeviceContractSummaryView {
   readonly contractNumber: string;
   readonly name: string;
   readonly status: 'DRAFT' | 'EFFECTIVE' | 'EXPIRING_SOON' | 'EXPIRED' | 'TERMINATED';
+  readonly startAt?: string;
   readonly endAt: string;
 }
 

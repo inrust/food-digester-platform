@@ -387,12 +387,19 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
       await page.getByTestId('contract-start-input').fill('2026-10-01');
       await page.getByTestId('contract-end-input').fill('2027-10-01');
       await page.getByTestId('contract-create-submit').click();
-      await expect(page.getByTestId(`contract-new-device-${f.deviceId}`)).toBeVisible();
       await expect(page.getByTestId('contract-new-done')).toBeEnabled();
+      await expect(page.getByTestId('contract-new-devices')).toHaveCount(0);
+      await page.getByTestId('contract-site-select').selectOption(f.siteId);
+      await expect(page.getByTestId(`contract-new-device-${f.deviceId}`)).toBeVisible();
       await page.getByTestId(`contract-new-device-${f.deviceId}`).check();
       await page.getByTestId('contract-bind-reason').fill(f.prefix);
       await page.getByTestId('contract-bind-submit').click();
       await expect(page.getByTestId('action-notice')).toContainText('已关联');
+      expect(q.calls.find((call) => call.path.endsWith('/devices/bind'))?.body).toEqual({
+        siteId: f.siteId,
+        deviceIds: [f.deviceId],
+        reason: f.prefix,
+      });
       break;
     case 'contract-new.cancel':
       await page.getByTestId('contract-create-cancel').click();

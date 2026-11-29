@@ -8,8 +8,9 @@ interface PageResult<T> {
 export function useCursorController<T>(
   loader: (cursor: string | null) => Promise<PageResult<T>>,
   keepPreviousRows = true,
+  initialCursors: readonly (string | null)[] = [null],
 ) {
-  const [cursors, setCursors] = useState<readonly (string | null)[]>([null]);
+  const [cursors, setCursors] = useState(initialCursors);
   const currentCursor = cursors.at(-1) ?? null;
   const [rows, setRows] = useState<readonly T[] | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -76,6 +77,7 @@ export function useCursorController<T>(
   }, [cursors, loading, startNavigation]);
   const refresh = useCallback(() => load(currentCursor, true), [currentCursor, load]);
   return {
+    cursors,
     rows,
     nextCursor: loading ? null : nextCursor,
     loading,

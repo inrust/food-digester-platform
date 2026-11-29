@@ -3,6 +3,7 @@ import { translate } from '../i18n/i18n.js';
 import { actorTypeOf, hasPermission } from '@fdp/auth/browser';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ApiClient } from '../api/http-client.js';
+import { ApiClientError } from '../api/errors.js';
 import type { ToastQueue } from '../components/Toast.js';
 import { canAccessRoute } from '../menu/menu.js';
 import { findRoute } from '../router/routes.js';
@@ -19,6 +20,7 @@ import { DashboardPage } from '../pages/dashboard/DashboardPage.js';
 import { createDashboardCommandSubmitter, fetchDashboardOverview } from '../pages/dashboard/dashboard-api.js';
 import type { DashboardPageState, DevicePreviewPage, DevicePreviewRequest } from '../pages/dashboard/DashboardPage.js';
 import {
+  deviceGroupContractPath,
   deviceGroupsPath,
   deviceGroupsReturnPath,
   groupFiltersFromContext,
@@ -325,12 +327,18 @@ export function DeviceGroupsController({
   toasts,
   search = '',
   onNavigate,
+  initialCursors,
+  onSavePage,
+  onOpenContract,
 }: {
   api: ApiClient;
   session: SessionSnapshot;
   toasts: ToastQueue;
   search?: string;
   onNavigate: (path: string, options?: { replace?: boolean }) => void;
+  initialCursors?: readonly (string | null)[] | undefined;
+  onSavePage?: (cursors: readonly (string | null)[]) => void;
+  onOpenContract?: (path: string) => void;
 }) {
   const filters = useMemo(() => readDeviceGroupFilters(search), [search]);
   const deviceLoader = useCallback(
@@ -344,7 +352,20 @@ export function DeviceGroupsController({
     },
     [api, filters, session.customerId],
   );
-  const devices = useCursorController<DeviceView>(deviceLoader);
+  const devices = useCursorController<DeviceView>(deviceLoader, true, initialCursors);
+  const { cursors, loading, error, rows, reset } = devices;
+  useEffect(() => {
+    if (loading) return;
+    const isRestoredPage = cursors === initialCursors && cursors.length > 1;
+    if (
+      isRestoredPage &&
+      (rows?.length === 0 || (error instanceof ApiClientError && error.code === 'CURSOR_INVALID'))
+    ) {
+      reset();
+    } else if (!error) {
+      onSavePage?.(cursors);
+    }
+  }, [cursors, error, initialCursors, loading, onSavePage, reset, rows]);
   const [directory, setDirectory] = useState<readonly SiteView[]>([]);
   const loadDirectory = useCallback(
     () => collectAll((cursor) => fetchSites(api, { customerId: session.customerId }, { cursor, limit: 100 })),
@@ -457,6 +478,14 @@ export function DeviceGroupsController({
         setDirectoryRevision((value) => value + 1);
       }}
       filterOptions={options}
+      {...(onOpenContract && can(session, 'contract:read')
+        ? {
+            contractLink: {
+              href: (contractId) => deviceGroupContractPath(contractId, search),
+              open: onOpenContract,
+            },
+          }
+        : {})}
       {...(can(session, 'site:read')
         ? { onOpenSites: () => onNavigate(withGroupFilters(sitesWorkbenchPath(), search)) }
         : {})}

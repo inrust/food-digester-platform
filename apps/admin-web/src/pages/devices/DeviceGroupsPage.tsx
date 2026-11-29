@@ -3,6 +3,8 @@ import { deviceLicenseBadge } from './device-readout.js';
 import { FilterBar } from '../../components/FilterBar.js';
 import { Button, Input } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
+import { displayContractDate } from '@fdp/contracts/domain/contract-business-date.js';
+import { formatServicePeriod } from '../contracts/contract-state.js';
 /**
  * FE-06 设备群管理页（/devices/groups）：设备台账列表 + 新增设备请求（FE-04 面板嵌入）。
  *
@@ -74,6 +76,10 @@ export interface DeviceGroupsPageProps {
     })[];
   };
   readonly onNavigate: (path: string) => void;
+  readonly contractLink?: {
+    readonly href: (contractId: string) => string;
+    readonly open: (href: string) => void;
+  };
   readonly onOpenConfigurations?: () => void;
   readonly onOpenSites?: () => void;
   /** FE-04 审批面板（嵌入本页“新增设备请求”区域）。 */
@@ -115,6 +121,7 @@ export function DeviceGroupsPage({
   onRefresh,
   filterOptions,
   onNavigate,
+  contractLink,
   onOpenConfigurations,
   onOpenSites,
   onboarding,
@@ -239,12 +246,38 @@ export function DeviceGroupsPage({
           { key: 'subregion', header: translate('page.ff0beacd69e2'), render: (d) => d.site?.subregion ?? '—' },
           { key: 'deviceId', header: translate('device.hardwareId'), render: (d) => d.serialNumber },
           { key: 'alias', header: translate('page.270ec5a97320'), render: (d) => d.alias ?? '—' },
-          { key: 'contractName', header: translate('page.0bb94d970554'), render: (d) => d.contract?.name ?? '—' },
+          {
+            key: 'contractName',
+            header: translate('page.0bb94d970554'),
+            render: ({ contract }) => {
+              if (contract === null) return translate('deviceGroups.noAssociatedContract');
+              if (contractLink === undefined)
+                return <span title={translate('deviceGroups.contractReadDenied')}>{contract.name}</span>;
+              if (list.loading) return contract.name;
+              const href = contractLink.href(contract.contractId);
+              return (
+                <a
+                  href={href}
+                  onClick={(event) => {
+                    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                    event.preventDefault();
+                    contractLink.open(href);
+                  }}
+                >
+                  {contract.name}
+                </a>
+              );
+            },
+          },
           {
             key: 'leaseTerm',
             header: translate('page.b40bd0ccd7cd'),
-            render: (d) =>
-              d.contract !== null ? translate('page.43401e739ef4') + ' ' + d.contract.endAt.slice(0, 10) : '—',
+            render: ({ contract }) => {
+              if (contract === null) return '—';
+              if (contract.startAt !== undefined) return formatServicePeriod(contract.startAt, contract.endAt);
+              const endDate = displayContractDate(contract.endAt, 'end');
+              return endDate === '—' ? endDate : `${translate('page.43401e739ef4')} ${endDate}`;
+            },
           },
           {
             key: 'firmware',
