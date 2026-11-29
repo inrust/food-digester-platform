@@ -24,6 +24,7 @@ import type { ScopeFilterValue } from '../../components/filter-state.js';
 import { TimeText } from '../../components/TimeText.js';
 import { UnitValueText } from '../../components/LocaleValue.js';
 import { ALARM_SEVERITY_LABELS, consumablesOf } from '../dashboard/dashboard-state.js';
+import { EsgTrendChart } from '../esg/EsgTrendChart.js';
 import { COMPONENT_HEALTH_LABELS, COMPONENT_LABELS, SENSOR_METRICS } from './device-state.js';
 import type {
   DeviceActivityView,
@@ -259,6 +260,15 @@ function ConsoleContent({
 
       <section data-testid="console-esg7d">
         <h5>{translate('page.c30e41414b6d')}</h5>
+        <EsgTrendChart
+          label={translate('esg.trend.carbonReduction')}
+          period="day"
+          buckets={view.esgLast7Days.map(({ summaryDate, carbonReductionKg }) => ({
+            bucket: summaryDate,
+            value: carbonReductionKg,
+          }))}
+          testId="console-esg-trend"
+        />
         <table aria-label={translate('page.4489236d2197')}>
           <thead>
             <tr>

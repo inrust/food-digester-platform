@@ -148,35 +148,37 @@ export function EsgOverviewController({
   const role = roleOf(session);
   const [period, setPeriod] = useState<EsgPeriod>('day');
   const [applied, setApplied] = useState<EsgAppliedQuery>({ customerId: session.customerId, from: null, to: null });
-  const [rows, setRows] = useState<readonly EsgDailySummaryView[] | null>(null);
-  const [versions, setVersions] = useState<readonly EsgCalculationVersionView[] | null>(null);
+  const [revision, setRevision] = useState(0);
+  const request = useMemo(() => ({ api, applied, revision }), [api, applied, revision]);
+  const [summary, setSummary] = useState<{
+    request: typeof request;
+    rows: readonly EsgDailySummaryView[];
+    versions: readonly EsgCalculationVersionView[] | null;
+    error?: unknown;
+  } | null>(null);
   const [customers, setCustomers] = useState<readonly FilterOption[]>([]);
   const [exportJob, setExportJob] = useState<EsgExportJobView | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<unknown>();
-  const load = useCallback(
-    async (query: EsgAppliedQuery) => {
-      setLoading(true);
-      setError(undefined);
-      try {
-        const [nextRows, nextVersions] = await Promise.all([
-          collectAllPages((cursor) => fetchEsgDailySummary(api, query, cursor)),
-          fetchEsgCalculationVersions(api),
-        ]);
-        setRows(nextRows);
-        setVersions(nextVersions);
-      } catch (nextError) {
-        setRows([]);
-        setError(nextError);
-      } finally {
-        setLoading(false);
-      }
-    },
-    [api],
-  );
   useEffect(() => {
-    void load(applied);
-  }, [applied, load]);
+    let active = true;
+    void Promise.all([
+      collectAllPages((cursor) =>
+        active
+          ? fetchEsgDailySummary(request.api, request.applied, cursor)
+          : Promise.resolve({ rows: [], nextCursor: null }),
+      ),
+      fetchEsgCalculationVersions(request.api),
+    ]).then(
+      ([rows, versions]) => {
+        if (active) setSummary({ request, rows, versions });
+      },
+      (error: unknown) => {
+        if (active) setSummary({ request, rows: [], versions: null, error });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [request]);
   useEffect(() => {
     if (session.customerId === null)
       void fetchCustomers(api, { limit: 100 }).then(
@@ -184,6 +186,7 @@ export function EsgOverviewController({
         () => setCustomers([]),
       );
   }, [api, session.customerId]);
+  const currentSummary = summary?.request === request ? summary : null;
   return (
     <EsgOverviewPage
       role={role}
@@ -194,10 +197,10 @@ export function EsgOverviewController({
       onPeriodChange={setPeriod}
       appliedQuery={applied}
       onApply={setApplied}
-      rows={rows}
-      loading={loading}
-      listError={error}
-      versions={versions}
+      rows={currentSummary?.rows ?? null}
+      loading={currentSummary === null}
+      listError={currentSummary?.error}
+      versions={currentSummary?.versions ?? null}
       exportJob={exportJob}
       onExport={async (input) => {
         const job = await createEsgExport(api, input);
@@ -205,7 +208,7 @@ export function EsgOverviewController({
         return job;
       }}
       onCheckExport={(id) => void fetchEsgExport(api, id).then(setExportJob)}
-      onRefresh={() => void load(applied)}
+      onRefresh={() => setRevision((old) => old + 1)}
     />
   );
 }

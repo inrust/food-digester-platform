@@ -254,9 +254,12 @@ test('媒体区：手动刷新语义；无播放按钮；不出现“实时”�
 test('不同设备切换无数据残留：内容容器按 deviceId 重建', () => {
   const { calls, rerender } = renderPage();
   assert.ok(screen.getByTestId('device-console').textContent?.includes('食堂1号机'));
+  const chart = screen.getByTestId('console-esg-trend');
+  assert.equal(chart.querySelector('[data-bucket="2026-09-05"]')?.getAttribute('data-value'), '23.8');
+  assert.equal(chart.querySelector('[data-bucket="2026-09-06"]'), null);
   const props: DeviceViewPageProps = {
     device: { ...DEVICE, id: 'dev-002', alias: '食堂2号机', serialNumber: 'XJ-2026-002' },
-    consoleState: { status: 'ready', console: makeConsole('dev-002') },
+    consoleState: { status: 'ready', console: makeConsole('dev-002', { esgLast7Days: [] }) },
     filterOptions: FILTER_OPTIONS,
     onApply: (id) => calls.applied.push(id),
     onRefreshConsole: () => {},
@@ -265,6 +268,9 @@ test('不同设备切换无数据残留：内容容器按 deviceId 重建', () =
   const consoleEl = screen.getByTestId('device-console');
   assert.ok(consoleEl.textContent?.includes('食堂2号机'));
   assert.ok(!consoleEl.textContent?.includes('食堂1号机'));
+  const emptyChart = screen.getByTestId('console-esg-trend');
+  assert.ok(emptyChart.textContent?.includes('暂无趋势数据'));
+  assert.equal(emptyChart.querySelector('svg'), null);
 });
 
 test('403 无权设备返回明确状态；加载与空选择可读', () => {

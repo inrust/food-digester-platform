@@ -1,6 +1,227 @@
 import { expect } from '@playwright/test';
 import { test } from './qa05-fixture.js';
-import { json, p0Device, routeFe11To15Apis, seedSession } from './qa05-api-fixtures.js';
+import {
+  json,
+  layoutViolations,
+  p0Console,
+  p0Device,
+  routeFe11To15Apis,
+  routeP0Apis,
+  seedSession,
+} from './qa05-api-fixtures.js';
+
+const otherTrendDevice = { ...p0Device, id: 'dev-trend-b', serialNumber: 'SN-TREND-B', alias: null };
+
+test('任务 07 概览趋势与明细使用相同 UTC 桶，旧筛选回包不会覆盖新结果', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 850 });
+  await seedSession(page, 'PlatformSuperAdmin');
+  await routeFe11To15Apis(page);
+  const summary = (day: string, carbonReductionKg: number | null) => ({
+    customerId: p0Device.customer.id,
+    deviceId: p0Device.id,
+    summaryDate: `${day}T00:00:00Z`,
+    carbonReductionKg,
+    feedingWeightKg: 2,
+    dischargeWeightKg: 1,
+    reductionWeightKg: 1,
+    powerConsumptionKwh: null,
+    dataCompletenessPct: 90,
+    missingRecordCount: 1,
+    calculationVersionId: null,
+  });
+  const rows = [
+    summary('2026-09-07', 14),
+    summary('2026-09-08', 2),
+    summary('2026-09-09', null),
+    summary('2026-09-11', 0),
+    summary('2026-09-21', 20),
+    summary('2026-11-01', 10),
+  ];
+  let releaseOld!: () => void;
+  const oldQuery = new Promise<void>((resolve) => {
+    releaseOld = resolve;
+  });
+  let summaryRequests = 0;
+  await page.route('**/api/v1/admin/esg/daily-summary**', async (route) => {
+    summaryRequests++;
+    const from = new URL(route.request().url()).searchParams.get('from');
+    if (from?.startsWith('2026-09-30')) {
+      await oldQuery;
+      return json(route, { data: [summary('2026-10-01', 999)], meta: { nextCursor: 'old-page' } });
+    }
+    return json(route, {
+      data: from === null ? rows : from.startsWith('2026-10-01') ? [summary('2026-10-02', 53)] : [],
+      meta: { nextCursor: null },
+    });
+  });
+  await page.goto('/esg/overview');
+  const chart = page.getByTestId('esg-overview-trend');
+  await expect(chart.locator('[data-bucket="2026-09-11"]')).toHaveAttribute('data-value', '0');
+  await expect(chart.locator('[data-bucket="2026-09-09"]')).toHaveCount(0);
+  await expect(page.getByTestId('esg-row-2026-09-09')).toContainText('—');
+  await expect.poll(() => layoutViolations(page)).toEqual([]);
+  const detailTable = page.getByTestId('esg-summary-table');
+  expect(
+    await detailTable.evaluate((table) => table.parentElement!.scrollWidth > table.parentElement!.clientWidth),
+  ).toBe(true);
+  await page.getByTestId('period-week').click();
+  await expect(chart.locator('[data-bucket="2026-W37"]')).toHaveAttribute('data-value', '16');
+  await expect(page.getByTestId('esg-row-2026-W37')).toContainText('16.0');
+  await page.getByTestId('period-month').click();
+  await expect(chart.locator('[data-bucket="2026-09"]')).toHaveAttribute('data-value', '36');
+  await expect(chart.locator('[data-bucket="2026-10"]')).toHaveCount(0);
+  expect((await chart.getByTestId('trend-line').getAttribute('d'))?.match(/M /g)).toHaveLength(2);
+  expect(summaryRequests).toBe(1);
+
+  const setRange = async (day: string) => {
+    await page.getByTestId('esg-from-date').fill(day);
+    await page.getByTestId('esg-to-date').fill(day);
+    await page.getByTestId('esg-apply').click();
+  };
+  const delayed = (url: string) => new URL(url).searchParams.get('from')?.startsWith('2026-09-30') === true;
+  try {
+    const oldRequest = page.waitForRequest((request) => delayed(request.url()));
+    await setRange('2026-10-01');
+    await oldRequest;
+    await expect(chart).toHaveCount(0);
+    await setRange('2026-10-02');
+    await expect(chart.locator('[data-bucket="2026-10"]')).toHaveAttribute('data-value', '53');
+    await expect(chart.locator('[data-bucket]')).toHaveCount(1);
+    const oldResponse = page.waitForResponse((response) => delayed(response.url()));
+    releaseOld();
+    await (await oldResponse).finished();
+    await expect(chart.locator('[data-value="53"]')).toBeVisible();
+    await expect(chart.locator('[data-value="999"]')).toHaveCount(0);
+  } finally {
+    releaseOld();
+  }
+  await setRange('2026-10-03');
+  await expect(chart).toContainText('暂无趋势数据');
+  await expect(chart.locator('svg')).toHaveCount(0);
+  await expect(page.getByTestId('esg-empty')).toBeVisible();
+});
+
+test('任务 07 设备 ESG 五图随已应用设备和日周月切换，窄屏仍可读完整表格', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 850 });
+  await seedSession(page, 'PlatformSuperAdmin');
+  await routeFe11To15Apis(page);
+  await page.route('**/api/v1/admin/devices?*', (route) =>
+    json(route, { data: [p0Device, otherTrendDevice], meta: { nextCursor: null } }),
+  );
+  const report = (deviceId: string, day: string, values: readonly (number | null)[]) => ({
+    reportId: `${deviceId}-${day}`,
+    deviceId,
+    periodStartTime: `${day}T00:00:00Z`,
+    feedingWeightKg: 10,
+    dischargeWeightKg: null,
+    reductionWeightKg: null,
+    powerConsumptionKwh: 2,
+    avgO2Pct: values[0],
+    avgCo2Ppm: values[1],
+    avgCh4Ppm: values[2],
+    avgN2oPpm: values[3],
+    carbonReductionKg: values[4],
+    calculationVersionId: 'fixture-version',
+    dataCompletenessPct: 91,
+  });
+  const reports = [
+    report(p0Device.id, '2026-09-07', [20, 800, 0, 2, 12]),
+    report(p0Device.id, '2026-09-08', [22, 1000, 4, null, 16]),
+    report(otherTrendDevice.id, '2026-10-01', [null, 410, null, null, null]),
+  ];
+  await page.route('**/api/v1/admin/esg/reports**', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    expect(params.get('reportType')).toBe('DAILY');
+    const id = params.get('deviceId');
+    return json(route, {
+      data: reports.filter((row) => id === null || row.deviceId === id),
+      meta: { nextCursor: null },
+    });
+  });
+
+  await page.goto('/esg/devices');
+  const trend = page.getByTestId('esg-device-trends');
+  await expect(trend).toContainText('选择一台设备并应用筛选');
+  await expect(trend.locator('svg')).toHaveCount(0);
+  const chooseDevice = page.locator('#scope-device');
+  const apply = page.getByTestId('esg-device-apply');
+  await page.locator('#scope-region').selectOption(p0Device.site.region);
+  await page.locator('#scope-subregion').selectOption(p0Device.site.subregion);
+  await page.locator('#scope-site').selectOption(p0Device.site.id);
+  await chooseDevice.selectOption(p0Device.id);
+  await expect(trend.locator('svg')).toHaveCount(0);
+  await apply.click();
+  await expect(trend).toContainText(p0Device.serialNumber);
+  await expect(trend.locator('svg')).toHaveCount(5);
+  await expect(trend.getByTestId('esg-device-trend-avgCh4Ppm').locator('[data-value="0"]')).toBeVisible();
+  const n2o = trend.getByTestId('esg-device-trend-avgN2oPpm');
+  await expect(n2o.locator('[data-value="2"]')).toBeVisible();
+  await expect(n2o.locator('[data-bucket="2026-09-08"]')).toHaveCount(0);
+  await expect.poll(() => layoutViolations(page)).toEqual([]);
+  const detailTable = page.getByTestId('esg-device-metrics');
+  expect(
+    await detailTable.evaluate((table) => table.parentElement!.scrollWidth > table.parentElement!.clientWidth),
+  ).toBe(true);
+
+  await page.getByTestId('esg-device-period-week').click();
+  const co2 = trend.getByTestId('esg-device-trend-avgCo2Ppm');
+  await expect(co2.locator('[data-bucket="2026-W37"]')).toHaveAttribute('data-value', '900');
+  await expect(page.getByTestId('esg-device-row-dev-p0-2026-W37')).toContainText('900 ppm');
+  await page.getByTestId('esg-device-period-month').click();
+  await expect(
+    trend.getByTestId('esg-device-trend-carbonReductionKg').locator('[data-bucket="2026-09"]'),
+  ).toHaveAttribute('data-value', '28');
+  await chooseDevice.selectOption(otherTrendDevice.id);
+  await expect(co2.locator('[data-value="900"]')).toBeVisible();
+  await apply.click();
+  await expect(trend).toContainText(otherTrendDevice.serialNumber);
+  await expect(co2.locator('[data-bucket="2026-10"]')).toHaveAttribute('data-value', '410');
+  await expect(trend.getByText('暂无趋势数据', { exact: true })).toHaveCount(4);
+  await expect(trend.locator('[data-bucket="2026-09"]')).toHaveCount(0);
+  await expect(page.getByTestId('esg-device-row-dev-p0-2026-09')).toHaveCount(0);
+});
+
+test('任务 07 查看设备保留 UTC 七日表格，切换设备后不会沿用旧曲线', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 850 });
+  await seedSession(page, 'PlatformSuperAdmin');
+  await routeP0Apis(page);
+  const devices = [p0Device, otherTrendDevice];
+  const days = [null, 12, 15, null, 0, null, 21].map((carbonReductionKg, index) => ({
+    summaryDate: `2026-09-0${index + 1}`,
+    carbonReductionKg,
+    powerConsumptionKwh: null,
+    feedingWeightKg: null,
+  }));
+  await page.route('**/api/v1/admin/devices**', (route) => {
+    const [, , , , , id, action] = new URL(route.request().url()).pathname.split('/');
+    const device = devices.find((candidate) => candidate.id === id);
+    if (!id) return json(route, { data: devices, meta: { nextCursor: null } });
+    if (!action) return json(route, { data: device });
+    if (action !== 'console') return route.fallback();
+    return json(route, {
+      data: {
+        ...p0Console,
+        device: { ...p0Console.device, deviceId: id, serialNumber: device?.serialNumber },
+        latestMedia: null,
+        esgLast7Days: id === p0Device.id ? days : days.map((day) => ({ ...day, carbonReductionKg: null })),
+      },
+    });
+  });
+  await page.goto('/devices/view?deviceId=dev-p0');
+  const chart = page.getByTestId('console-esg-trend');
+  const table = page.getByTestId('console-esg7d').getByRole('table');
+  await expect(table.locator('tbody tr')).toHaveCount(7);
+  await expect(chart.locator('[data-bucket="2026-09-05"]')).toHaveAttribute('data-value', '0');
+  await expect(chart.locator('[data-bucket="2026-09-04"]')).toHaveCount(0);
+  await expect(chart.getByTestId('trend-line')).toHaveAttribute('d', /M.*L.*M.*M/);
+  await expect.poll(() => layoutViolations(page)).toEqual([]);
+  await page.locator('#scope-device').selectOption(otherTrendDevice.id);
+  await page.getByTestId('view-apply').click();
+  await expect(page.getByTestId('device-console')).toContainText(otherTrendDevice.serialNumber);
+  await expect(chart).toContainText('暂无趋势数据');
+  await expect(chart.locator('svg')).toHaveCount(0);
+  await expect(table.locator('tbody tr')).toHaveCount(7);
+});
 
 test('CMP-19 selects eligible devices and recovers when the server invalidates a selection', async ({ page }) => {
   await seedSession(page, 'PlatformOperator');

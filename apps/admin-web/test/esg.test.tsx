@@ -173,6 +173,46 @@ test('概览：指标单位（kg/kWh/%）、计算版本、完整率、估算 CO
   assert.notMatch(screen.getByTestId('esg-overview-page').textContent ?? '', /碳认证|已核证|碳信用/);
 });
 
+test('概览趋势保留真实零值，遇到空字段或整日缺失时断开折线', () => {
+  const summaries = [
+    ['2026-09-01', 0],
+    ['2026-09-02', null],
+    ['2026-09-03', 30],
+    ['2026-09-05', 50],
+    ['2026-09-06', 60],
+  ] as const;
+  renderOverview({
+    rows: summaries.map(([day, carbonReductionKg]) =>
+      makeSummary({ summaryDate: `${day}T00:00:00Z`, carbonReductionKg }),
+    ),
+  });
+  const chart = screen.getByTestId('esg-overview-trend');
+  assert.deepEqual(
+    Array.from(chart.querySelectorAll('[data-value]'), (point) => point.getAttribute('data-value')),
+    ['0', '30', '50', '60'],
+  );
+  const path = screen.getByTestId('trend-line').getAttribute('d')!;
+  assert.lengthOf(path.match(/M /g) ?? [], 3);
+  assert.lengthOf(path.match(/L /g) ?? [], 1);
+  assert.ok(screen.getByTestId('esg-row-2026-09-02').textContent?.includes('—'));
+  assert.equal(screen.queryByTestId('esg-row-2026-09-04'), null);
+});
+
+test('概览周趋势按 UTC ISO 周跨年相连，缺周时断开', () => {
+  renderOverview({
+    period: 'week',
+    rows: ['2026-12-28', '2027-01-04', '2027-01-18'].map((day) => makeSummary({ summaryDate: `${day}T00:00:00Z` })),
+  });
+  const chart = screen.getByTestId('esg-overview-trend');
+  assert.deepEqual(
+    Array.from(chart.querySelectorAll('[data-bucket]'), (point) => point.getAttribute('data-bucket')),
+    ['2026-W53', '2027-W01', '2027-W03'],
+  );
+  const path = screen.getByTestId('trend-line').getAttribute('d')!;
+  assert.lengthOf(path.match(/M /g) ?? [], 2);
+  assert.lengthOf(path.match(/L /g) ?? [], 1);
+});
+
 test('概览：日/周/月切换聚合（加法指标求和、完整率平均、多版本标注）', () => {
   const rows = [
     makeSummary({
@@ -426,4 +466,11 @@ test('设备页周聚合：气体均值算术平均并标注；可加指标求�
   const row = screen.getByTestId(`esg-device-row-dev-001-${weekKey}`);
   assert.ok(row.textContent?.includes('900 ppm'));
   assert.ok(row.textContent?.includes('160.0千克'));
+  assert.equal(
+    screen
+      .getByTestId('esg-device-trend-avgCo2Ppm')
+      .querySelector(`[data-bucket="${weekKey}"]`)
+      ?.getAttribute('data-value'),
+    '900',
+  );
 });
