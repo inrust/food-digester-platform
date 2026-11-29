@@ -1,3 +1,5 @@
+import { DeviceFirmwareValue } from './DeviceFirmwareValue.js';
+import { deviceLicenseBadge } from './device-readout.js';
 import { FilterBar } from '../../components/FilterBar.js';
 import { Button, Input } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
@@ -244,7 +246,18 @@ export function DeviceGroupsPage({
             render: (d) =>
               d.contract !== null ? translate('page.43401e739ef4') + ' ' + d.contract.endAt.slice(0, 10) : '—',
           },
-          { key: 'firmware', header: translate('page.d6ee5acd60f7'), render: (d) => d.firmwareVersion ?? '—' },
+          {
+            key: 'firmware',
+            header: translate('page.d6ee5acd60f7'),
+            render: (d) => (
+              <DeviceFirmwareValue
+                firmware={d.firmware}
+                legacyVersion={d.firmwareVersion}
+                legacySource="INVENTORY"
+                connectivity={d.connectivity}
+              />
+            ),
+          },
           {
             key: 'fourAxis',
             header: translate('page.62e951a692ff'),
@@ -254,7 +267,7 @@ export function DeviceGroupsPage({
                   connectivity: d.connectivity,
                   lifecycle: d.lifecycleStatus,
                   operational: d.operationalStatus,
-                  license: d.license?.status ?? null,
+                  license: deviceLicenseBadge(d.license),
                 }}
               />
             ),

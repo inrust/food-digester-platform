@@ -18,7 +18,12 @@ import { assert } from 'vitest';
 import type { PrismaClient } from '@fdp/database';
 import type { ActorContext } from '@fdp/auth';
 import { COMMAND_CATALOG } from '@fdp/domain';
-import { createAdminDashboardHandlers } from '../src/index.js';
+import {
+  createAdminDashboardHandlers,
+  createAdminDeviceConsoleHandlers,
+  createAdminDeviceHandlers,
+} from '../src/index.js';
+import { assertOpenApiResponse } from './openapi-response.js';
 import type { AdminHttpRequest, DashboardDeps } from '../src/index.js';
 import { createTestDb } from './helpers.js';
 
@@ -80,7 +85,7 @@ async function plantDevice(
   id: string,
   customerId: string | null,
   lifecycleStatus = 'Active',
-  firmware = 'FW-1.0',
+  firmware: string | null = 'FW-1.0',
   serialNumber = `SN-${id}`,
 ): Promise<void> {
   await prisma.device.create({
@@ -592,4 +597,111 @@ describe('BE-DASH-01 总览聚合（固定 10 设备 Fixture）', () => {
       assert.equal((response.body as { error: { code: string } }).error.code, 'VALIDATION_FAILED');
     }
   });
+});
+
+test('设备卡片、台账和控制台按同一设备验证固件来源与云端授权', async () => {
+  const owner = await prisma.customer.create({ data: { name: 'Cross-page device owner' } });
+  const cases = [
+    {
+      suffix: 'live',
+      ledger: 'inventory-1',
+      report: 'firmware-live',
+      minutesAgo: 5,
+      firmware: { version: 'firmware-live', source: 'HEARTBEAT' },
+    },
+    {
+      suffix: 'history',
+      ledger: 'inventory-2',
+      report: 'firmware-history',
+      minutesAgo: 20,
+      firmware: { version: 'firmware-history', source: 'HEARTBEAT' },
+    },
+    {
+      suffix: 'ledger',
+      ledger: 'inventory-3',
+      report: null,
+      minutesAgo: 20,
+      firmware: { version: 'inventory-3', source: 'INVENTORY' },
+    },
+    { suffix: 'missing', ledger: null, report: null, minutesAgo: 20, firmware: null },
+    {
+      suffix: 'transferred',
+      ledger: 'inventory-4',
+      report: 'old-customer-report',
+      minutesAgo: 20,
+      firmware: { version: 'inventory-4', source: 'INVENTORY' },
+    },
+  ];
+  for (const item of cases) {
+    const id = 'readout-' + item.suffix;
+    const initialOwnerId = item.suffix === 'transferred' ? customerBId : owner.id;
+    const lifecycle = item.suffix === 'transferred' ? 'Assigned' : 'Active';
+    await plantDevice(id, initialOwnerId, lifecycle, item.ledger);
+    if (item.suffix !== 'missing') {
+      await plantState(id, initialOwnerId, {
+        firmwareVersion: item.report,
+        licenseStatus: 'Expired',
+        lastHeartbeatAt: new Date(NOW.getTime() - item.minutesAgo * 60_000),
+      });
+    }
+    if (initialOwnerId !== owner.id) {
+      await plantRemoteControlLicense(id, initialOwnerId, 'Revoked');
+      await prisma.device.update({ where: { id }, data: { customerId: owner.id } });
+    }
+  }
+  await plantRemoteControlLicense('readout-live', owner.id, 'Active');
+  await plantRemoteControlLicense('readout-history', owner.id, 'Active');
+  await plantRemoteControlLicense('readout-history', owner.id, 'Revoked');
+  await prisma.deviceLatestState.update({ where: { deviceId: 'readout-history' }, data: { licenseStatus: null } });
+
+  const device = createAdminDeviceHandlers(deps());
+  const console = createAdminDeviceConsoleHandlers({
+    ...deps(),
+    storage: { put: async () => undefined },
+    urlSigner: { sign: () => 'https://signed.example.test' },
+  });
+  const dashboard = createAdminDashboardHandlers(deps());
+  const actor = viewer(owner.id);
+  const list = await device.list(req(actor));
+  const overview = await dashboard.getOverview(req(actor));
+  assert.equal(list.status, 200);
+  assert.equal(overview.status, 200);
+  assertOpenApiResponse('listDevices', 200, list.body);
+  assertOpenApiResponse('getDashboardOverview', 200, overview.body);
+  const rows = (list.body as DataBody).data;
+  const cards = (overview.body as DataBody).data.deviceCards;
+  assert.lengthOf(rows, cases.length);
+  assert.lengthOf(cards, cases.length);
+  for (const item of cases) {
+    const id = 'readout-' + item.suffix;
+    const request = { ...req(actor), params: { deviceId: id } };
+    const detail = await device.detail(request);
+    const telemetry = await console.getDeviceConsole(request);
+    assert.equal(detail.status, 200);
+    assert.equal(telemetry.status, 200);
+    assertOpenApiResponse('getDeviceConsole', 200, telemetry.body);
+    const row = (detail.body as DataBody).data;
+    const card = cards.find((entry: { deviceId: string }) => entry.deviceId === id);
+    assert.deepEqual(rows.find((entry: { id: string }) => entry.id === id).firmware, item.firmware);
+    assert.deepEqual(row.firmware, item.firmware);
+    assert.deepEqual(card.firmware, item.firmware);
+    assert.deepEqual((telemetry.body as DataBody).data.device.firmware, item.firmware);
+    assert.equal(row.firmwareVersion, item.ledger);
+    const expectedCloud = ['live', 'history'].includes(item.suffix) ? 'Active' : null;
+    assert.equal(row.license?.status ?? null, expectedCloud);
+    assert.equal(card.cloudLicenseStatus, expectedCloud);
+    assert.equal(card.connectivity, item.minutesAgo === 5 ? 'ONLINE' : 'OFFLINE');
+  }
+  assert.equal(cards.find((card: { deviceId: string }) => card.deviceId === 'readout-live').licenseStatus, 'Expired');
+  assert.equal(cards.find((card: { deviceId: string }) => card.deviceId === 'readout-history').licenseStatus, null);
+  const transferred = await device.detail({ ...req(superAdmin), params: { deviceId: 'readout-transferred' } });
+  assert.equal((transferred.body as DataBody).data.license, null);
+  const foreign = { ...req(viewer(customerBId)), params: { deviceId: 'readout-history' } };
+  assert.equal((await device.detail(foreign)).status, 403);
+  assert.equal((await console.getDeviceConsole(foreign)).status, 404);
+  const foreignCards = ((await dashboard.getOverview(foreign)).body as DataBody).data.deviceCards;
+  assert.notInclude(
+    foreignCards.map((card: { deviceId: string }) => card.deviceId),
+    'readout-history',
+  );
 });

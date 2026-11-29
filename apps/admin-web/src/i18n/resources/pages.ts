@@ -330,7 +330,7 @@ export const PAGE_ZH_CN: Readonly<Record<string, string>> = {
   'page.60beedc8f22b': '联系方式',
   'page.60d39b4be3b1': '日历日转 UTC 查询：',
   'page.611bc78bd302': '台（停用不影响设备归属）；原因将写入审计记录。',
-  'page.6137da351e51': '授权分布：',
+  'page.6137da351e51': '设备上报授权分布：',
   'page.619bc67325a4': '站点',
   'page.61f337d9709e': '请选择设备',
   'page.621219ff9885': '关键字',
@@ -1493,7 +1493,7 @@ export const PAGE_EN: Readonly<Record<string, string>> = {
   'page.60d39b4be3b1': 'Calendar day to UTC query:',
   'page.611bc78bd302':
     'units (deactivation does not affect device ownership); the reason will be written into the audit record.',
-  'page.6137da351e51': 'Authorized distribution:',
+  'page.6137da351e51': 'Reported license distribution:',
   'page.619bc67325a4': 'Site',
   'page.61f337d9709e': 'Please select a device',
   'page.621219ff9885': 'Keyword',

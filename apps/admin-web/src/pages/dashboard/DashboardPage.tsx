@@ -1,4 +1,6 @@
 import { useDeviceIdentities } from '../devices/device-identity.js';
+import { DeviceFirmwareValue } from '../devices/DeviceFirmwareValue.js';
+import { cloudLicenseBadge } from '../devices/device-readout.js';
 import { Button } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
 /**
@@ -96,7 +98,11 @@ function DeviceCard({
         </span>
         <span>
           {translate('page.882b33c96f60')}
-          {card.firmwareVersion ?? '—'}
+          <DeviceFirmwareValue
+            firmware={card.firmware}
+            legacyVersion={card.firmwareVersion}
+            connectivity={card.connectivity}
+          />
         </span>
         <span data-testid={`signal-${card.deviceId}`}>
           {signalText(card.networkType, card.signalStrength, language)}
@@ -107,7 +113,7 @@ function DeviceCard({
           connectivity: card.connectivity,
           lifecycle: card.lifecycleStatus,
           operational: card.operationalStatus,
-          license: card.licenseStatus,
+          license: cloudLicenseBadge(card.cloudLicenseStatus),
         }}
       />
       {consumablesOf(card.consumables).map((model) => (

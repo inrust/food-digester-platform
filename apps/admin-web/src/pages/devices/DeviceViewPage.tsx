@@ -1,4 +1,6 @@
 import { deviceLabel } from './device-identity.js';
+import { DeviceFirmwareValue } from './DeviceFirmwareValue.js';
+import { deviceLicenseBadge } from './device-readout.js';
 import { Button } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
 /**
@@ -141,7 +143,7 @@ function ConsoleContent({
             connectivity: view.device.connectivity,
             lifecycle: view.device.lifecycleStatus,
             operational: view.device.operationalStatus,
-            license: view.device.licenseStatus,
+            license: deviceLicenseBadge(device?.license),
           }}
         />
         <span className="data-baseline" data-testid="console-last-heartbeat">
@@ -299,6 +301,14 @@ function ConsoleContent({
             <dd>{device.model}</dd>
             <dt>{translate('page.ebc803567778')}</dt>
             <dd>{device.hardwareVersion}</dd>
+            <dt>{translate('detail.device.firmware')}</dt>
+            <dd>
+              <DeviceFirmwareValue
+                firmware={view.device.firmware}
+                legacyVersion={view.device.firmwareVersion}
+                connectivity={view.device.connectivity}
+              />
+            </dd>
             <dt>{translate('page.0c131e3964eb')}</dt>
             <dd>{device.manufacturer}</dd>
             <dt>{translate('page.8579e19406d9')}</dt>

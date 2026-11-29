@@ -1,4 +1,6 @@
 import { deviceLabel } from '../devices/device-identity.js';
+import { DeviceFirmwareValue } from '../devices/DeviceFirmwareValue.js';
+import { deviceLicenseBadge } from '../devices/device-readout.js';
 import { deviceWorkbenchPath } from '../../router/device-navigation.js';
 import { Button, Input, TextArea } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
@@ -265,7 +267,7 @@ export function DeviceManagePage({
               connectivity: device.connectivity,
               lifecycle: device.lifecycleStatus,
               operational: device.operationalStatus,
-              license: device.license?.status ?? null,
+              license: deviceLicenseBadge(device.license),
             }}
           />
         </section>
@@ -421,7 +423,14 @@ export function DeviceManagePage({
           <h4>{translate('page.bdb9a2faeb72')}</h4>
           <dl>
             <dt>{translate('detail.device.firmware')}</dt>
-            <dd>{device.firmwareVersion ?? '—'}</dd>
+            <dd>
+              <DeviceFirmwareValue
+                firmware={device.firmware}
+                legacyVersion={device.firmwareVersion}
+                legacySource="INVENTORY"
+                connectivity={device.connectivity}
+              />
+            </dd>
           </dl>
           <p className="field-hint">{translate('page.cee3cff2e854')}</p>
           {hasPermission(role, 'ota:read') ? (

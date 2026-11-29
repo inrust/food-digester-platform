@@ -67,6 +67,7 @@ export const test = base.extend<{ qa08: Qa08 }>({
         serialNumber: f.serial,
         alias: f.alias,
         firmwareVersion: f.firmware,
+        firmware: { version: f.firmware, source: 'HEARTBEAT' },
         customer: { id: f.customerId, name: f.customer },
         site: { id: f.siteId, name: f.siteId, region: f.region, subregion: f.subregion },
         license: { licenseId: `${prefix}-LICENSE`, status: 'Active', entitlements: ['REMOTE_CONTROL', 'OTA_UPDATE'] },
@@ -81,7 +82,14 @@ export const test = base.extend<{ qa08: Qa08 }>({
       f.console = {
         ...p0Console,
         generatedAt: at,
-        device: { ...p0Console.device, deviceId: f.deviceId, serialNumber: f.serial, alias: f.alias },
+        device: {
+          ...p0Console.device,
+          deviceId: f.deviceId,
+          serialNumber: f.serial,
+          alias: f.alias,
+          firmwareVersion: f.firmware,
+          firmware: f.device.firmware,
+        },
         components: {
           observedAt: at,
           stale: false,
@@ -278,6 +286,9 @@ export const test = base.extend<{ qa08: Qa08 }>({
               serialNumber: f.serial,
               alias: f.alias,
               connectivity: 'ONLINE',
+              firmwareVersion: f.firmware,
+              firmware: f.device.firmware,
+              cloudLicenseStatus: f.device.license.status,
               capabilities: {
                 commands: ['START', 'STOP', 'REBOOT'].map((command) => ({ command, allowed: true, denyReason: null })),
                 ota: { allowed: true, denyReason: null },

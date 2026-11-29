@@ -1,4 +1,6 @@
 import { deviceLabel } from '../devices/device-identity.js';
+import { DeviceFirmwareValue } from '../devices/DeviceFirmwareValue.js';
+import { deviceLicenseBadge } from '../devices/device-readout.js';
 import type { ReactNode } from 'react';
 import { Button, Input, TextArea } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
@@ -317,12 +319,21 @@ export function DeviceOperatePage({
           <p className="field-hint" data-testid="operate-target">
             {translate('device.hardwareId')} · {appliedDevice.serialNumber}
           </p>
+          <p className="field-hint">
+            {translate('detail.device.firmware')} ·{' '}
+            <DeviceFirmwareValue
+              firmware={appliedDevice.firmware}
+              legacyVersion={appliedDevice.firmwareVersion}
+              legacySource="INVENTORY"
+              connectivity={appliedDevice.connectivity}
+            />
+          </p>
           <FourAxisBadges
             status={{
               connectivity: appliedDevice.connectivity,
               lifecycle: appliedDevice.lifecycleStatus,
               operational: appliedDevice.operationalStatus,
-              license: appliedDevice.license?.status ?? null,
+              license: deviceLicenseBadge(appliedDevice.license),
             }}
           />
         </section>

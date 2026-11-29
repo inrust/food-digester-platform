@@ -29,7 +29,8 @@ import { observeDataPathPhase, setDataPathMessage } from '@fdp/observability';
  */
 import type { DbClient } from '@fdp/database';
 import type { ActorContext } from '@fdp/auth';
-import { DEFAULT_CONNECTIVITY_THRESHOLD_MS, deriveConnectivity } from '../device/repository.js';
+import { DEFAULT_CONNECTIVITY_THRESHOLD_MS, deriveConnectivity, firmwareReadout } from '../device/repository.js';
+import type { FirmwareReadout } from '../device/repository.js';
 import { consoleNotFound } from './errors.js';
 
 export interface DeviceConsoleDeps {
@@ -56,6 +57,7 @@ interface DeviceRow {
 
 interface LatestStateRow {
   readonly deviceId: string;
+  readonly customerId: string | null;
   readonly lastHeartbeatAt: Date | null;
   readonly operationalStatus: string | null;
   readonly licenseStatus: string | null;
@@ -139,6 +141,7 @@ export interface DeviceConsoleView {
     readonly connectivity: 'ONLINE' | 'OFFLINE';
     readonly licenseStatus: string | null;
     readonly firmwareVersion: string | null;
+    readonly firmware: FirmwareReadout | null;
   };
   readonly components: {
     readonly observedAt: string | null;
@@ -338,6 +341,7 @@ export async function getDeviceConsole(
   ]);
 
   // 心跳类块：observedAt = lastHeartbeatAt；stale = 超 DEC-024 冻结的连接阈值
+  const firmware = firmwareReadout(state, device);
   const lastHeartbeatAt = state?.lastHeartbeatAt ?? null;
   const connectivity = deriveConnectivity(lastHeartbeatAt, now, DEFAULT_CONNECTIVITY_THRESHOLD_MS);
   const heartbeatStale = connectivity === 'OFFLINE';
@@ -389,7 +393,8 @@ export async function getDeviceConsole(
       operationalStatus: state?.operationalStatus ?? null,
       connectivity,
       licenseStatus: state?.licenseStatus ?? null,
-      firmwareVersion: state?.firmwareVersion ?? device.firmwareVersion,
+      firmwareVersion: firmware?.version ?? null,
+      firmware,
     },
     components: { observedAt: heartbeatObservedAt, stale: heartbeatStale, status: sensorStatus },
     metrics: {

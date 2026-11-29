@@ -24,7 +24,13 @@ import { COMMAND_CATALOG } from '@fdp/domain';
 import { hasPermission } from '@fdp/auth';
 import type { ActorContext } from '@fdp/auth';
 import type { DbClient } from '@fdp/database';
-import { DEFAULT_CONNECTIVITY_THRESHOLD_MS, deriveConnectivity } from '../device/repository.js';
+import {
+  DEFAULT_CONNECTIVITY_THRESHOLD_MS,
+  deriveConnectivity,
+  firmwareReadout,
+  pickCurrentLicense,
+} from '../device/repository.js';
+import type { FirmwareReadout } from '../device/repository.js';
 import { commandAuthorizationDenyReason } from '../command/authorization.js';
 
 export interface DashboardDeps {
@@ -51,6 +57,7 @@ interface DeviceRow {
 
 interface LatestStateRow {
   readonly deviceId: string;
+  readonly customerId: string | null;
   readonly lastHeartbeatAt: Date | null;
   readonly operationalStatus: string | null;
   readonly licenseStatus: string | null;
@@ -78,6 +85,11 @@ interface ConsumableRow {
 
 interface LicenseRow {
   readonly deviceId: string;
+}
+
+interface CloudLicenseRow extends LicenseRow {
+  readonly customerId: string;
+  readonly status: string;
 }
 
 interface TableDelegate {
@@ -147,6 +159,8 @@ export interface DeviceCardView {
   readonly connectivity: 'ONLINE' | 'OFFLINE';
   readonly licenseStatus: string | null;
   readonly firmwareVersion: string | null;
+  readonly firmware: FirmwareReadout | null;
+  readonly cloudLicenseStatus?: string | null;
   readonly signalStrength: number | null;
   readonly networkType: string | null;
   readonly consumables: readonly {
@@ -247,7 +261,8 @@ export async function getDashboardOverview(
   const firstCardIndex = (pageNumber - 1) * DASHBOARD_DEVICE_CARD_LIMIT;
   const cardDevices = devices.slice(firstCardIndex, firstCardIndex + DASHBOARD_DEVICE_CARD_LIMIT);
   const cardDeviceIds = cardDevices.map((d) => d.id);
-  const [consumablesResult, effectiveRemoteControlLicensesResult, effectiveOtaLicensesResult] =
+  const mayReadDeviceSummary = actor.roles.some((role) => hasPermission(role, 'device:read'));
+  const [consumablesResult, effectiveRemoteControlLicensesResult, effectiveOtaLicensesResult, cloudLicensesResult] =
     await Promise.allSettled([
       table(client, 'consumableProjection').findMany({
         where: { deviceId: { in: cardDeviceIds } },
@@ -272,7 +287,22 @@ export async function getDashboardOverview(
         },
         select: { deviceId: true },
       }) as unknown as Promise<LicenseRow[]>,
+      mayReadDeviceSummary && cardDeviceIds.length > 0
+        ? (table(client, 'license').findMany({
+            where: { deviceId: { in: cardDeviceIds }, ...(scopedCustomerId ? { customerId: scopedCustomerId } : {}) },
+            select: { deviceId: true, customerId: true, status: true },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          }) as unknown as Promise<CloudLicenseRow[]>)
+        : Promise.resolve([]),
     ]);
+  const cloudLicensesByDevice = new Map<string, CloudLicenseRow[]>();
+  if (cloudLicensesResult.status === 'fulfilled') {
+    for (const license of cloudLicensesResult.value) {
+      const rows = cloudLicensesByDevice.get(license.deviceId) ?? [];
+      rows.push(license);
+      cloudLicensesByDevice.set(license.deviceId, rows);
+    }
+  }
   const consumables = consumablesResult.status === 'fulfilled' ? consumablesResult.value : [];
   const effectiveRemoteControlLicenses =
     effectiveRemoteControlLicensesResult.status === 'fulfilled' ? effectiveRemoteControlLicensesResult.value : [];
@@ -313,6 +343,7 @@ export async function getDashboardOverview(
             : !otaUpgradableDeviceIds.has(device.id)
               ? 'OTA_ENTITLEMENT_REQUIRED'
               : null;
+    const firmware = firmwareReadout(state, device);
     return {
       deviceId: device.id,
       serialNumber: device.serialNumber,
@@ -322,7 +353,14 @@ export async function getDashboardOverview(
       operationalStatus: state?.operationalStatus ?? null,
       connectivity,
       licenseStatus: state?.licenseStatus ?? null,
-      firmwareVersion: state?.firmwareVersion ?? device.firmwareVersion,
+      firmwareVersion: firmware?.version ?? null,
+      firmware,
+      ...(mayReadDeviceSummary && cloudLicensesResult.status === 'fulfilled'
+        ? {
+            cloudLicenseStatus:
+              pickCurrentLicense(cloudLicensesByDevice.get(device.id) ?? [], device.customerId)?.status ?? null,
+          }
+        : {}),
       signalStrength: state?.signalStrength ?? null,
       networkType: state?.networkType ?? null,
       consumables: (consumablesByDevice.get(device.id) ?? []).map((c) => ({

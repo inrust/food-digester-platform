@@ -1,3 +1,5 @@
+import type { FirmwareReadout } from '../devices/types.js';
+
 /**
  * FE-03 总览页数据类型：镜像 contracts/rest/admin-dashboard-api.json（BE-DASH-01）。
  * 字段与契约一一对应，禁止引入原型硬编码演示值。
@@ -44,7 +46,9 @@ export interface DeviceCardView {
   readonly operationalStatus: 'Active' | 'Maintenance' | 'Suspended' | 'Retired' | null;
   readonly connectivity: 'ONLINE' | 'OFFLINE';
   readonly licenseStatus: string | null;
+  readonly cloudLicenseStatus?: string | null;
   readonly firmwareVersion: string | null;
+  readonly firmware?: FirmwareReadout | null;
   readonly signalStrength: number | null;
   readonly networkType: string | null;
   readonly consumables: readonly ConsumableSummaryView[];
