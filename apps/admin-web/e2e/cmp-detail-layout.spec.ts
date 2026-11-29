@@ -1,108 +1,82 @@
 import { expect } from '@playwright/test';
 import { test } from './qa05-fixture.js';
-import { json, layoutViolations, p0Alarm, p0Device, routeP0Apis, seedSession } from './qa05-api-fixtures.js';
+import {
+  defaultConfiguration,
+  json,
+  layoutViolations,
+  p0Alarm,
+  p0ConfigurationEditor,
+  p0Device,
+  routeP0Apis,
+  seedSession,
+} from './qa05-api-fixtures.js';
 
 const time = '2026-09-10T00:00:00Z';
 const longValue = 'synthetic-detailed-record-'.repeat(24);
 
-test('CMP-14 and CMP-15 keep configuration history bounded and let the keyboard reach earlier versions', async ({
-  page,
-}) => {
+test('CMP-14 and CMP-15 keep device history bounded and accessible by keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 720 });
   await seedSession(page, 'PlatformSuperAdmin');
   await routeP0Apis(page);
-  const summary = {
-    configurationId: 'cmp-configuration',
-    name: 'CMP configuration',
-    targetModel: null,
-    targetDeviceId: 'cmp-device',
-    versionCount: 24,
-    latestPublishedVersion: 23,
-    createdBy: 'fixture-admin',
-    createdAt: time,
-  };
-  const versions = Array.from({ length: 24 }, (_, index) => ({
-    configurationId: summary.configurationId,
-    versionId: 'fixture-version-' + (index + 1),
-    version: index + 1,
-    status: index === 23 ? 'DRAFT' : 'PUBLISHED',
-    createdAt: time,
-    effectiveAt: index === 23 ? null : time,
-    changeNote: index === 0 ? longValue : null,
-    payload: { heartbeatInterval: 60, telemetryInterval: 30, cameraRefreshInterval: 5, temperatureThreshold: 85 },
-  }));
-  const empty = { ...summary, configurationId: 'cmp-empty', name: 'Empty configuration', versionCount: 0 };
-  let reads = 0;
-  let statusReads = 0;
-  await page.route('**/api/v1/admin/configurations**', async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith('/status')) {
-      statusReads += 1;
-      return json(route, {
-        data: {
-          configurationId: summary.configurationId,
-          version: 1,
-          effectiveAt: time,
-          status: 'PUBLISHED',
-          targets: [],
-        },
-      });
-    }
-    if (path.endsWith('/cmp-empty')) return json(route, { data: { ...empty, derivedContext: null, versions: [] } });
-    if (path.endsWith('/cmp-configuration')) {
-      if (++reads === 1) return json(route, { error: { code: 'UNAVAILABLE', message: 'fixture retry' } }, 503);
-      return json(route, {
-        data: {
-          ...summary,
-          versions,
-          derivedContext: { alias: longValue, site: 'Fixture site', region: null, subregion: null, contract: null },
-        },
-      });
-    }
-    return json(route, { data: [summary, empty] });
+  const configurationId = 'cmp-history';
+  const versions = Array.from({ length: 24 }, (_, index) => {
+    const version = 24 - index;
+    return {
+      configurationId,
+      versionId: 'fixture-version-' + version,
+      version,
+      status: index === 0 ? 'DRAFT' : 'PUBLISHED',
+      createdAt: time,
+      effectiveAt: index === 0 ? null : time,
+      payload: { ...defaultConfiguration, heartbeatInterval: 60 + version },
+      changeNote: null,
+    };
   });
-
-  await page.goto('/configurations');
-  const opener = page.getByTestId('config-detail-open-cmp-configuration');
-  await opener.focus();
-  await page.keyboard.press('Enter');
-  const dialog = page.getByTestId('config-detail');
-  await expect(dialog.getByRole('alert')).toContainText('fixture retry');
-  await dialog.getByRole('button', { name: '重试' }).click();
-  await expect(dialog.getByTestId('config-derived-context')).toContainText(longValue);
-  const history = dialog.getByTestId('config-history-scroll');
-  await expect(history.locator('summary').first()).toContainText('v24');
-  await expect(history.locator('details[open]')).toHaveCount(0);
+  let reads = 0;
+  await page.route('**/api/v1/admin/devices/dev-p0/configuration', (route) => {
+    if (++reads === 1) return json(route, { error: { code: 'UNAVAILABLE', message: 'fixture retry' } }, 503);
+    return json(route, {
+      data: {
+        ...p0ConfigurationEditor,
+        versions,
+        derivedContext: { ...p0ConfigurationEditor.derivedContext, site: longValue },
+      },
+    });
+  });
+  await page.route('**/api/v1/admin/configurations/*/versions/*/status', (route) =>
+    json(route, {
+      data: {
+        configurationId,
+        version: 1,
+        effectiveAt: time,
+        status: 'PUBLISHED',
+        targets: [],
+      },
+    }),
+  );
+  await page.goto('/configurations?deviceId=dev-p0');
+  await expect(page.getByRole('alert')).toContainText('fixture retry');
+  await page.getByRole('button', { name: '重试' }).click();
+  await expect(page.getByTestId('config-derived-context')).toContainText(longValue);
+  const history = page.getByTestId('config-history').getByRole('region');
+  await expect(history.locator('tbody tr').first()).toContainText('版本 24');
   expect(await history.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
-  expect(statusReads).toBe(0);
-  const oldest = history.getByTestId('config-expand-1');
-  await dialog.getByRole('button', { name: '关闭' }).focus();
-  await page.keyboard.press('Shift+Tab');
-  await expect(oldest).toBeFocused();
-
   await history.focus();
   await page.keyboard.press('End');
   await expect.poll(() => history.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
-  await oldest.focus();
+  const oldest = history.getByTestId('config-version-fixture-version-1');
+  await oldest.getByRole('button', { name: '载入 JSON' }).focus();
   await page.keyboard.press('Enter');
-  await expect(history.getByTestId('config-version-1-payload')).toBeVisible();
-  await expect(history.getByTestId('config-version-1')).toContainText(longValue);
-  await expect(history.getByTestId('config-publish-1')).toBeDisabled();
-  await history.getByTestId('config-sync-1').click();
-  await expect(history.getByTestId('config-sync-empty-1')).toBeVisible();
-  expect(statusReads).toBe(1);
-  await history.getByTestId('config-expand-24').click();
-  await expect(history.getByTestId('config-version-1-payload')).toBeHidden();
-  await history.getByTestId('config-publish-24').click();
+  await expect(page.getByTestId('config-json')).toBeFocused();
+  await expect(page.getByTestId('config-json')).toHaveValue(/"heartbeatInterval": 61/);
+  await oldest.getByRole('button', { name: '查看下发状态' }).click();
+  await expect(page.getByTestId('config-status-applied')).toHaveText('未知');
+  const publish = history.getByTestId('config-publish');
+  await publish.click();
   await expect(page.getByTestId('config-publish-dialog')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(history.getByTestId('config-publish-24')).toBeFocused();
+  await expect(publish).toBeFocused();
   expect(await layoutViolations(page)).toEqual([]);
-  await page.keyboard.press('Escape');
-  await expect(opener).toBeFocused();
-
-  await page.getByTestId('config-detail-open-cmp-empty').click();
-  await expect(dialog.getByTestId('config-versions-empty')).toBeVisible();
 });
 
 const site = {

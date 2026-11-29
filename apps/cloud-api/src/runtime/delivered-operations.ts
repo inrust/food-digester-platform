@@ -341,6 +341,24 @@ export const DELIVERED_OPERATIONS = [
     path: '/api/v1/admin/contracts/{contractId}/devices/unbind',
     runtime: 'admin-api',
   },
+  {
+    operationId: 'getDeviceConfigurationEditor',
+    method: 'GET',
+    path: '/api/v1/admin/devices/{deviceId}/configuration',
+    runtime: 'admin-api',
+  },
+  {
+    operationId: 'createDeviceConfigurationVersion',
+    method: 'POST',
+    path: '/api/v1/admin/devices/{deviceId}/configuration/versions',
+    runtime: 'admin-api',
+  },
+  {
+    operationId: 'publishDeviceConfigurationVersion',
+    method: 'POST',
+    path: '/api/v1/admin/devices/{deviceId}/configuration/versions/{versionId}/publish',
+    runtime: 'admin-api',
+  },
   { operationId: 'createConfiguration', method: 'POST', path: '/api/v1/admin/configurations', runtime: 'admin-api' },
   { operationId: 'listConfigurations', method: 'GET', path: '/api/v1/admin/configurations', runtime: 'admin-api' },
   {

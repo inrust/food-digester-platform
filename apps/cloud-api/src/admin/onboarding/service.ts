@@ -16,7 +16,7 @@
 import type { DbClient } from '@fdp/database';
 import { randomUUID } from 'node:crypto';
 import { audited } from '@fdp/database';
-import { transitionLifecycle } from '@fdp/domain';
+import { defaultConfigurationPayload, transitionLifecycle } from '@fdp/domain';
 import { claimDevicePublicKey, type ActorContext } from '@fdp/auth';
 import { deviceConflict, requestNotFound, validationFailed } from './errors.js';
 import { findOnboardingRequestById, reviewOnboardingRequestWithVersion } from './repository.js';
@@ -42,6 +42,7 @@ interface DeviceRow {
   readonly manufacturer: string;
   readonly manufactureDate: Date;
   readonly lifecycleStatus: string;
+  readonly onboardingConfiguration?: unknown;
 }
 
 interface DeviceDelegate {
@@ -164,7 +165,12 @@ export async function reviewOnboardingRequest(
 
       await devices(tx).updateMany({
         where: { id: device.id },
-        data: { lifecycleStatus: input.decision === 'approve' ? 'OnboardingApproved' : 'Rejected' },
+        data: {
+          lifecycleStatus: input.decision === 'approve' ? 'OnboardingApproved' : 'Rejected',
+          ...(input.decision === 'approve' && device.onboardingConfiguration == null
+            ? { onboardingConfiguration: defaultConfigurationPayload() }
+            : {}),
+        },
       });
       for (const entry of effects.stateHistory) {
         await stateHistory(tx).create({

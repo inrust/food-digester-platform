@@ -26,7 +26,7 @@ const REQUIRED_P0_ROUTES = new Map([
   ['/licenses', { pageState: 'licenses', controller: 'LicensesController', testId: 'licenses-page' }],
   [
     '/configurations',
-    { pageState: 'configurations', controller: 'ConfigurationsController', testId: 'configurations-page' },
+    { pageState: 'configurations', controller: 'ConfigurationsPage', testId: 'configurations-page' },
   ],
   ['/device-users', { pageState: 'device-users', controller: 'DeviceUsersController', testId: 'device-users-page' }],
   ['/alarms', { pageState: 'alarms', controller: 'AlarmsController', testId: 'alarms-page' }],
@@ -75,6 +75,9 @@ const REQUIRED_P0_OPERATIONS = [
   'activateLicense',
   'renewLicense',
   'revokeLicense',
+  'getDeviceConfigurationEditor',
+  'createDeviceConfigurationVersion',
+  'publishDeviceConfigurationVersion',
   'listConfigurations',
   'createConfiguration',
   'getConfiguration',
@@ -197,6 +200,7 @@ export function auditAdminWebDelivery(root, options = {}) {
         'src/app/feature-controllers.tsx',
         'src/app/operations-controllers.tsx',
         'src/app/business-controllers.tsx',
+        'src/pages/configuration/ConfigurationsPage.tsx',
       ]
         .map((file) => (existsSync(join(appRoot, file)) ? readFileSync(join(appRoot, file), 'utf8') : ''))
         .join('\n');

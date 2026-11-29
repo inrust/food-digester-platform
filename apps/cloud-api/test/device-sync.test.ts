@@ -761,12 +761,25 @@ test('D/T11 R19 authenticated devices pull versioned JSON and only matching rece
   assert.equal(revised.configurationDelivery.deliveryId, changed.deliveryId);
   assert.isNull(revised.deviceAppliedConfiguration, 'old JSON receipt cannot prove new derived context');
 
-  const newer = await admin.createVersion({
-    ...adminReq(ownConfigId),
-    body: { payload: { ...ownSettings, heartbeatInterval: 120 } },
+  const scoped = (deviceId: string, body?: unknown, versionId?: string) => ({
+    actor,
+    headers: {},
+    requestId: 't11-editor',
+    params: { deviceId, ...(versionId ? { versionId } : {}) },
+    body,
   });
+  const newer = await admin.createDeviceVersion(
+    scoped(a.deviceId, { payload: { ...ownSettings, heartbeatInterval: 120 } }),
+  );
   assert.equal(newer.status, 201);
-  assert.equal((await admin.publishVersion({ ...adminReq(ownConfigId, 2), body: {} })).status, 200);
+  const v2 = dataOf(newer).data;
+  assert.equal((await admin.publishDeviceVersion(scoped(b.deviceId, {}, v2.versionId))).status, 404);
+  const publish = await admin.publishDeviceVersion(scoped(a.deviceId, { reason: '本地更新' }, v2.versionId));
+  assert.equal(publish.status, 200);
+  assert.deepEqual(dataOf(publish).data.notifiedDeviceIds, [a.deviceId]);
+  const notice = await prisma.outboxEvent.findFirstOrThrow({ where: { aggregateId: v2.versionId } });
+  assert.equal(notice.status, 'PENDING');
+  assert.notProperty(dataOf(await admin.versionStatus(adminReq(ownConfigId, 2))).data.targets[0], 'delivery');
   const changedReceipt = {
     ...protocol,
     configurationReceipt: { ...receipt, deliveryId: changed.deliveryId, status: 'APPLIED' },
@@ -790,12 +803,30 @@ test('D/T11 R19 authenticated devices pull versioned JSON and only matching rece
   assert.equal(updated.settings.heartbeatInterval, 120);
   assert.isNull(dataOf(await admin.effectiveDevices(adminReq(ownConfigId))).data[0].deviceAppliedConfiguration);
 
-  const rollback = await admin.createVersion({ ...adminReq(ownConfigId), body: { payload: ownSettings } });
+  const editorResponse = await admin.deviceEditor(scoped(a.deviceId));
+  assertOpenApiResponse('getDeviceConfigurationEditor', 200, editorResponse.body);
+  const editor = dataOf(editorResponse).data;
+  assert.equal(editor.effective.version, 2);
+  assert.deepEqual(
+    editor.versions.find((entry: { source: string }) => entry.source === 'MODEL').payload,
+    VALID_PAYLOAD,
+  );
+  const original = editor.versions.find((version: { version: number }) => version.version === 1);
+  assert.deepEqual(original.payload, ownSettings);
+  const rollback = await admin.createDeviceVersion(scoped(a.deviceId, { payload: original.payload }));
   assert.equal(rollback.status, 201);
-  assert.equal((await admin.publishVersion({ ...adminReq(ownConfigId, 3), body: {} })).status, 200);
+  assert.equal(
+    (await admin.publishDeviceVersion(scoped(a.deviceId, { reason: '恢复历史版本' }, dataOf(rollback).data.versionId)))
+      .status,
+    200,
+  );
   const restored = dataOf(await sync(a, protocol, new Date(after.getTime() + 3_000)));
   assert.equal(restored.configurationDelivery.version, 3);
   assert.deepEqual(restored.configurationDelivery.settings, ownSettings);
+  assert.equal(
+    dataOf(await sync(b, protocol, new Date(after.getTime() + 3_000))).configurationDelivery.configurationId,
+    modelConfigId,
+  );
   const disabled = dataOf(await sync(a, receiptBody('APPLIED'), new Date(after.getTime() + 4_000), new Map()));
   assert.notProperty(disabled, 'configurationDelivery');
   assert.deepEqual(disabled.configuration, ownSettings);

@@ -207,6 +207,12 @@ describe('POST approve / reject', () => {
     assert.equal(res.status, 200);
     const device = await prisma.device.findUniqueOrThrow({ where: { serialNumber: planted.serialNumber } });
     assert.equal(device.lifecycleStatus, 'OnboardingApproved');
+    assert.deepEqual(device.onboardingConfiguration, {
+      heartbeatInterval: 60,
+      telemetryInterval: 30,
+      cameraRefreshInterval: 1,
+      temperatureThreshold: 80,
+    });
     assert.equal(device.model, 'BNX-100');
     assert.equal(device.customerId, null);
     assert.equal(await prisma.devicePublicKey.count({ where: { deviceId: device.id } }), 1);

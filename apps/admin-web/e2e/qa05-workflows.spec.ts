@@ -104,13 +104,17 @@ for (const role of ROLES)
       ['/settings', 'user-invite-open', ['PlatformSuperAdmin'], false],
       ['/consumables', 'consumable-request-create-open', platform.slice(0, 2), false],
       ['/licenses', 'license-create', platform.slice(0, 2), true],
-      ['/configurations', 'config-create', platform.slice(0, 2), true],
+      ['/configurations', 'config-version-create', platform.slice(0, 2), true],
       ['/contracts', 'contract-new-open', ['PlatformSuperAdmin'], false],
       ['/ota/packages', 'upload-session-open', platform.slice(0, 2), false],
       ['/ota/campaigns', 'campaign-create-open', platform.slice(0, 2), false],
     ] as [string, string, string[], boolean][]) {
       if (!routes.find(([p]) => p === path)![1].includes(role)) continue;
-      await page.goto(path === '/licenses' || path === '/device-users' ? `${path}?deviceId=dev-p0` : path);
+      await page.goto(
+        path === '/licenses' || path === '/device-users' || path === '/configurations'
+          ? `${path}?deviceId=dev-p0`
+          : path,
+      );
       const button = page.getByTestId(id);
       if (allowed.includes(role)) await expect(button).toBeEnabled();
       else if (hidden) await expect(button).toHaveCount(0);

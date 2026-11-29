@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import type { DbClient } from '@fdp/database';
 import { withTransaction } from '@fdp/database';
+import { CONFIGURATION_LIMITS } from '@fdp/domain';
 import { AuthError, createRateLimiter, PostgresRateLimitStore, SecurePackageError } from '@fdp/auth';
 import type { RateLimiter, SecurePackageService } from '@fdp/auth';
 import { ONBOARDING_TIMEOUT_POLICY } from '@fdp/contracts/lifecycle/onboarding-timeout-policy.js';
@@ -166,7 +167,9 @@ async function resolveStatus(
     };
   }
   const db = deps.client as unknown as {
-    device: { findFirst(args: { where: { serialNumber: string } }): Promise<{ id: string } | null> };
+    device: {
+      findFirst(args: { where: { serialNumber: string } }): Promise<{ id: string } | null>;
+    };
     deviceCertificate: { findFirst(args: { where: Record<string, unknown> }): Promise<CertificateRow | null> };
     onboardingRequest: { findFirst(args: { where: { id: string; status: string } }): Promise<{ id: string } | null> };
   };
@@ -201,7 +204,7 @@ async function resolveStatus(
       certificate: { certificatePem: pkg.certificatePem, certificateChain: pkg.certificateChain },
       rest: { endpoint: deps.restEndpoint },
       mqtt: { endpoint: deps.mqttEndpoint },
-      configuration: { heartbeatInterval: 60 },
+      configuration: { heartbeatInterval: CONFIGURATION_LIMITS.heartbeatInterval.default },
     },
     onCommitted: async () => {
       await withTransaction(deps.client, async (tx) => {

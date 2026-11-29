@@ -19,8 +19,20 @@
  */
 import { hardwareIdContains } from '../device/repository.js';
 import type { DbClient, Page, PageArgs } from '@fdp/database';
-import { audited, decodeKeysetCursor, encodeKeysetCursor, normalizeLimit } from '@fdp/database';
-import { assertPublishableVersion, selectEffectiveVersion, validateConfigurationPayload } from '@fdp/domain';
+import {
+  acquireTransactionLock,
+  audited,
+  decodeKeysetCursor,
+  encodeKeysetCursor,
+  normalizeLimit,
+  recordAudit,
+} from '@fdp/database';
+import {
+  assertPublishableVersion,
+  defaultConfigurationPayload,
+  selectEffectiveVersion,
+  validateConfigurationPayload,
+} from '@fdp/domain';
 import type { ConfigurationPayload } from '@fdp/domain';
 import type { ActorContext } from '@fdp/auth';
 import { configurationConflict, configurationNotFound, configurationValidationFailed } from './errors.js';
@@ -69,6 +81,22 @@ export interface ConfigurationDetailView extends ConfigurationSummaryView {
   readonly versions: readonly ConfigurationVersionView[];
   /** 仅按设备发布时存在（型号配置无单一设备上下文）。 */
   readonly derivedContext: ConfigurationDerivedContext | null;
+}
+
+interface ScopedConfigurationVersionView extends ConfigurationVersionView {
+  readonly source: 'DEVICE' | 'MODEL';
+}
+
+export interface DeviceConfigurationEditorView {
+  readonly deviceId: string;
+  readonly canEdit: boolean;
+  readonly initial: {
+    readonly source: 'ONBOARDING' | 'POLICY_DEFAULT';
+    readonly payload: ConfigurationPayload;
+  };
+  readonly effective: ScopedConfigurationVersionView | null;
+  readonly versions: readonly ScopedConfigurationVersionView[];
+  readonly derivedContext: ConfigurationDerivedContext;
 }
 
 export interface PublishConfigurationResult {
@@ -206,6 +234,7 @@ interface DeviceRow {
   readonly customerId: string | null;
   readonly siteId: string | null;
   readonly lifecycleStatus: string;
+  readonly onboardingConfiguration?: unknown;
 }
 
 function devices(client: DbClient) {
@@ -333,6 +362,95 @@ export interface CreateVersionInput {
   readonly reason?: string | undefined;
 }
 
+async function insertDraft(
+  tx: DbClient,
+  configurationId: string,
+  payload: ConfigurationPayload,
+  changeNote: string | undefined,
+): Promise<ConfigurationVersionView> {
+  const max = await versions(tx).aggregate({ where: { configurationId }, _max: { version: true } });
+  return toVersionView(
+    await versions(tx).create({
+      data: {
+        configurationId,
+        version: (max._max.version ?? 0) + 1,
+        payload: payload as unknown as Record<string, unknown>,
+        status: 'DRAFT',
+        changeNote: changeNote ?? null,
+      },
+    }),
+  );
+}
+
+const editableLifecycles = new Set(['Onboarded', 'Assigned', 'Licensed', 'Active', 'Suspended']);
+
+async function requireConfigurationDevice(client: DbClient, deviceId: string): Promise<DeviceRow> {
+  const device = await devices(client).findFirst({ where: { id: deviceId } });
+  if (!device) throw configurationNotFound();
+  return device;
+}
+
+export async function createDeviceConfigurationVersion(
+  deps: ConfigurationDeps,
+  actor: ActorContext,
+  deviceId: string,
+  input: CreateVersionInput,
+): Promise<ConfigurationVersionView> {
+  const payload = validateConfigurationPayload(input.payload);
+  const auditActor = { actorId: actor.actorId, actorRole: actor.roles[0] };
+  try {
+    return await audited<ConfigurationVersionView>(
+      deps.client,
+      {
+        ...auditActor,
+        objectType: 'device',
+        objectId: deviceId,
+        action: 'configuration.create_version',
+        reason: input.reason ?? input.changeNote ?? null,
+        afterValue: (result: unknown) => {
+          const { configurationId, versionId, version, status } = result as ConfigurationVersionView;
+          return { configurationId, versionId, version, status };
+        },
+      },
+      async (tx) => {
+        await acquireTransactionLock(tx, `configuration:device:${deviceId}`);
+        await tx.$queryRaw`SELECT id FROM devices WHERE id = ${deviceId} FOR SHARE`;
+        const device = await requireConfigurationDevice(tx, deviceId);
+        if (!editableLifecycles.has(device.lifecycleStatus)) {
+          throw configurationConflict('The device must be onboarded and available for configuration');
+        }
+        const at = deps.now?.() ?? new Date();
+        const active = (await loadEffectiveSelections(tx, [device], at))(device);
+        let target =
+          active?.row.targetDeviceId === deviceId
+            ? active.row
+            : await configurations(tx).findFirst({
+                where: { targetDeviceId: deviceId },
+                orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+              });
+        if (!target) {
+          target = await configurations(tx).create({
+            data: { name: device.serialNumber, targetDeviceId: deviceId, createdBy: actor.actorId },
+          });
+          await recordAudit(tx, {
+            ...auditActor,
+            objectType: 'configuration',
+            objectId: deviceId,
+            action: 'configuration.create',
+            reason: input.reason ?? null,
+            result: 'SUCCESS',
+            afterValue: { configurationId: target.id, name: target.name },
+          });
+        }
+        return insertDraft(tx, target.id, payload, input.changeNote);
+      },
+    );
+  } catch (err) {
+    if (isUniqueViolation(err)) throw configurationConflict('The version was created concurrently; refresh and retry');
+    throw err;
+  }
+}
+
 /** 创建不可变版本（config:publish）：领域校验载荷；版本号 = 当前最大 + 1（并发 P2002 → 409）。 */
 export async function createConfigurationVersion(
   deps: ConfigurationDeps,
@@ -357,19 +475,7 @@ export async function createConfigurationVersion(
           return { versionId: r.versionId, version: r.version, status: 'DRAFT' };
         },
       },
-      async (tx) => {
-        const max = await versions(tx).aggregate({ where: { configurationId }, _max: { version: true } });
-        const row = await versions(tx).create({
-          data: {
-            configurationId,
-            version: (max._max.version ?? 0) + 1,
-            payload: payload as unknown as Record<string, unknown>,
-            status: 'DRAFT',
-            changeNote: input.changeNote ?? null,
-          },
-        });
-        return toVersionView(row);
-      },
+      (tx) => insertDraft(tx, configurationId, payload, input.changeNote),
     );
   } catch (err) {
     if (isUniqueViolation(err)) {
@@ -381,6 +487,7 @@ export async function createConfigurationVersion(
 
 export interface PublishVersionInput {
   readonly effectiveAt?: Date | undefined;
+  readonly expectedDeviceId?: string | undefined;
   readonly reason?: string | undefined;
 }
 
@@ -403,6 +510,9 @@ export async function publishConfigurationVersion(
 ): Promise<PublishConfigurationResult> {
   const now = deps.now?.() ?? new Date();
   const config = await loadConfiguration(deps.client, configurationId);
+  if (input.expectedDeviceId !== undefined && config.targetDeviceId !== input.expectedDeviceId) {
+    throw configurationNotFound();
+  }
   const versionRow = await loadVersion(deps.client, configurationId, version);
   assertPublishableVersion(versionRow.status);
   const effectiveAt = input.effectiveAt ?? now;
@@ -427,7 +537,11 @@ export async function publishConfigurationVersion(
         await devices(tx).findMany({
           where: config.targetDeviceId !== null ? { id: config.targetDeviceId } : { model: config.targetModel },
         })
-      ).filter((device) => device.lifecycleStatus !== 'Retired');
+      ).filter((device) =>
+        input.expectedDeviceId === undefined
+          ? device.lifecycleStatus !== 'Retired'
+          : editableLifecycles.has(device.lifecycleStatus),
+      );
       if (config.targetDeviceId !== null && targetDevices.length !== 1) {
         throw configurationConflict('The configuration target is no longer eligible');
       }
@@ -458,6 +572,24 @@ export async function publishConfigurationVersion(
       return { version: toVersionView(fresh), notifiedDeviceIds: targetDevices.map((device) => device.id) };
     },
   );
+}
+
+export async function publishDeviceConfigurationVersion(
+  deps: ConfigurationDeps,
+  actor: ActorContext,
+  deviceId: string,
+  versionId: string,
+  input: PublishVersionInput,
+): Promise<PublishConfigurationResult> {
+  const version = await deps.client.configurationVersion.findFirst({
+    where: { id: versionId, configuration: { targetDeviceId: deviceId } },
+    select: { configurationId: true, version: true },
+  });
+  if (!version) throw configurationNotFound();
+  return publishConfigurationVersion(deps, actor, version.configurationId, version.version, {
+    ...input,
+    expectedDeviceId: deviceId,
+  });
 }
 
 // ---------- 读路径 ----------
@@ -655,6 +787,51 @@ export async function resolveEffectiveConfiguration(
     version: selected.version.version,
     payload: selected.version.payload as ConfigurationPayload,
     effectiveAt: selected.effectiveAt.toISOString(),
+  };
+}
+
+export async function getDeviceConfigurationEditor(
+  deps: ConfigurationDeps,
+  deviceId: string,
+): Promise<DeviceConfigurationEditorView> {
+  const at = deps.now?.() ?? new Date();
+  const client = deps.client;
+  const device = await requireConfigurationDevice(client, deviceId);
+  const [selection, history, derivedContext] = await Promise.all([
+    loadEffectiveSelections(client, [device], at),
+    client.configurationVersion.findMany({
+      where: {
+        OR: [
+          { configuration: { targetDeviceId: deviceId } },
+          { configuration: { targetModel: device.model }, status: 'PUBLISHED', effectiveAt: { lte: at } },
+        ],
+      },
+      include: { configuration: { select: { targetDeviceId: true } } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    }),
+    readConfigurationContext(client, device, at),
+  ]);
+  const active = selection(device);
+  const recorded = device.onboardingConfiguration;
+  return {
+    deviceId,
+    canEdit: editableLifecycles.has(device.lifecycleStatus),
+    initial:
+      recorded == null
+        ? { source: 'POLICY_DEFAULT', payload: defaultConfigurationPayload() }
+        : { source: 'ONBOARDING', payload: validateConfigurationPayload(recorded) },
+    effective:
+      active === null
+        ? null
+        : {
+            ...toVersionView(active.version),
+            source: active.row.targetDeviceId === null ? 'MODEL' : 'DEVICE',
+          },
+    versions: history.map((row) => ({
+      ...toVersionView(row),
+      source: row.configuration.targetDeviceId === null ? 'MODEL' : 'DEVICE',
+    })),
+    derivedContext,
   };
 }
 

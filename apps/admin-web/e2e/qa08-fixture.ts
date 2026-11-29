@@ -333,6 +333,21 @@ export const test = base.extend<{ qa08: Qa08 }>({
               ).toString('base64'),
             } satisfies LiveReady);
           }
+          if (path.endsWith('/configuration'))
+            return send({
+              deviceId: f.deviceId,
+              canEdit: true,
+              initial: { source: 'ONBOARDING', payload: f.config.versions[0].payload },
+              effective: null,
+              versions: f.config.versions,
+              derivedContext: {
+                alias: f.alias,
+                site: f.siteId,
+                region: f.region,
+                subregion: f.subregion,
+                contract: null,
+              },
+            });
           if (path.endsWith('/console')) return send(f.console);
           if (path.endsWith('/metadata')) {
             f.device.alias = body.alias;

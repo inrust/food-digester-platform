@@ -27,7 +27,7 @@ import {
 } from '../src/pages/devices/device-state.js';
 import { DEVICE_MANAGE_COVERAGE } from '../src/pages/device-manage/device-manage-state.js';
 import { ENTITLEMENT_CODES, LICENSE_COVERAGE } from '../src/pages/licenses/license-state.js';
-import { CONFIG_COVERAGE, CONFIG_V1_FIELDS } from '../src/pages/configuration/configuration-state.js';
+import { CONFIG_COVERAGE, parseConfigurationJson } from '../src/pages/configuration/configuration-state.js';
 import { DEVICE_USER_COVERAGE } from '../src/pages/device-users/device-user-state.js';
 import { ALARM_ACTION_MATRIX, ALARM_SEVERITY_OPTIONS, ALARM_STATUS_OPTIONS } from '../src/pages/alarms/alarm-state.js';
 import { ESG_DEVICE_COVERAGE, ESG_OVERVIEW_COVERAGE } from '../src/pages/esg/esg-state.js';
@@ -248,24 +248,24 @@ test('FE-08：CT-06 contract-detail 页 FE-08 自有元素有锚点；Entitlemen
   );
 });
 
-test('FE-09：DEC-018@1.0.0 冻结策略与前端四字段常量一致（单位/范围/默认值）', () => {
+test('FE-09：编辑器 JSON 校验遵循 DEC-018 的字段、默认值、范围和整数规则', () => {
   const policy = readJson('contracts/configuration/configuration-v1-policy.json') as {
-    status: string;
-    fields: Record<string, { type: string; unit: string; minimum: number; maximum: number; default: number }>;
+    fields: Record<string, { type: string; minimum: number; maximum: number; default: number }>;
     excludedCandidateFields: string[];
   };
-  assert.equal(policy.status, 'frozen');
-  // 四字段集合精确一致（不允许多/缺字段）
-  assert.deepEqual(CONFIG_V1_FIELDS.map((f) => f.key).sort(), Object.keys(policy.fields).sort());
-  for (const field of CONFIG_V1_FIELDS) {
-    const spec = policy.fields[field.key];
-    assert.ok(spec !== undefined, `策略缺少字段 ${field.key}`);
-    assert.equal(field.unit, spec.unit, `${field.key} 单位漂移`);
-    assert.equal(field.min, spec.minimum, `${field.key} 下限漂移`);
-    assert.equal(field.max, spec.maximum, `${field.key} 上限漂移`);
-    assert.equal(field.defaultValue, spec.default, `${field.key} 默认值漂移`);
-    assert.equal(field.integer, spec.type === 'integer', `${field.key} 整数约束漂移`);
+  const validate = (raw: object) => parseConfigurationJson(JSON.stringify(raw));
+  const defaults = Object.fromEntries(Object.entries(policy.fields).map(([field, rule]) => [field, rule.default]));
+  assert.deepEqual(Object.entries(validate(defaults).payload ?? {}), Object.entries(defaults));
+  for (const [field, rule] of Object.entries(policy.fields)) {
+    for (const value of [rule.minimum, rule.maximum]) {
+      assert.ok(validate({ ...defaults, [field]: value }).payload, `${field} must accept ${value}`);
+    }
+    for (const value of [rule.minimum - 1, rule.maximum + 1, String(rule.default), null]) {
+      assert.ok(validate({ ...defaults, [field]: value }).error, `${field} must reject ${value}`);
+    }
+    assert.equal(Boolean(validate({ ...defaults, [field]: rule.minimum + 0.5 }).error), rule.type === 'integer');
   }
+  for (const field of policy.excludedCandidateFields) assert.ok(validate({ ...defaults, [field]: 42 }).error);
 });
 
 test('FE-09：CT-06 配置/设备用户锚点覆盖（device-manage 配置元素 + settings 设备用户元素）', () => {

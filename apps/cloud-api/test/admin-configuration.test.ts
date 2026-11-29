@@ -650,3 +650,44 @@ test('D/T11 R19 publish rechecks a single target that retired after the draft wa
   assert.equal(row.status, 'DRAFT');
   assert.equal(await prisma.outboxEvent.count({ where: { aggregateType: 'configuration', aggregateId: row.id } }), 0);
 });
+
+test('单设备编辑使用入网快照，保留旧数据回退并拒绝无权、未入网和非法载荷', async () => {
+  const h = handlers();
+  const first = await plantDevice({ model: 'BNX-EDITOR' });
+  const second = await plantDevice({ model: 'BNX-EDITOR', lifecycle: 'OnboardingApproved' });
+  const initial = { ...validPayload(), heartbeatInterval: 75 };
+  await prisma.device.update({ where: { id: first.deviceId }, data: { onboardingConfiguration: initial } });
+  const read = await h.deviceEditor(req(auditor, { params: { deviceId: first.deviceId } }));
+  assert.equal(read.status, 200, JSON.stringify(read.body));
+  assertOpenApiResponse('getDeviceConfigurationEditor', 200, read.body);
+  assert.deepEqual((read.body as DataBody).data.initial, { source: 'ONBOARDING', payload: initial });
+  assert.isNull((read.body as DataBody).data.effective);
+  const legacy = await h.deviceEditor(req(operator, { params: { deviceId: second.deviceId } }));
+  assert.deepEqual((legacy.body as DataBody).data.initial, { source: 'POLICY_DEFAULT', payload: validPayload() });
+  assert.isFalse((legacy.body as DataBody).data.canEdit);
+  assert.equal((await h.deviceEditor(req(customerAdmin, { params: { deviceId: first.deviceId } }))).status, 403);
+  const createDraft = (deviceId: string, payload: unknown, actor = operator) =>
+    h.createDeviceVersion(req(actor, { params: { deviceId }, body: { payload } }));
+  assert.equal((await createDraft(first.deviceId, initial, auditor)).status, 403);
+  assert.equal((await createDraft(first.deviceId, '{"invalid":')).status, 400);
+  assert.equal((await createDraft(first.deviceId, { ...initial, site: 'unsupported' })).status, 400);
+  assert.equal((await createDraft(second.deviceId, initial)).status, 409);
+  assert.equal(await prisma.deviceConfiguration.count({ where: { targetDeviceId: first.deviceId } }), 0);
+  const drafts = await Promise.all([createDraft(first.deviceId, initial), createDraft(first.deviceId, initial)]);
+  for (const draft of drafts) assertOpenApiResponse('createDeviceConfigurationVersion', 201, draft.body);
+  assert.deepEqual(
+    drafts.map((entry) => entry.status),
+    [201, 201],
+  );
+  assert.deepEqual(drafts.map((entry) => Number((entry.body as DataBody).data.version)).sort(), [1, 2]);
+  assert.equal(await prisma.deviceConfiguration.count({ where: { targetDeviceId: first.deviceId } }), 1);
+  const publish = await h.publishDeviceVersion(
+    req(operator, {
+      params: { deviceId: first.deviceId, versionId: (drafts[0]!.body as DataBody).data.versionId as string },
+      body: {},
+    }),
+  );
+  assert.equal(publish.status, 200);
+  assertOpenApiResponse('publishDeviceConfigurationVersion', 200, publish.body);
+  assert.deepEqual((publish.body as DataBody).data.notifiedDeviceIds, [first.deviceId]);
+});

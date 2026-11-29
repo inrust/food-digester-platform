@@ -26,6 +26,9 @@ import {
   getConfigurationDetail,
   getConfigurationVersion,
   getConfigurationVersionStatus,
+  createDeviceConfigurationVersion,
+  getDeviceConfigurationEditor,
+  publishDeviceConfigurationVersion,
   listConfigurations,
   listEffectiveConfigurationDevices,
   publishConfigurationVersion,
@@ -43,6 +46,9 @@ export interface AdminConfigurationHandlers {
   createVersion(req: AdminHttpRequest): Promise<AdminHttpResponse>;
   publishVersion(req: AdminHttpRequest): Promise<AdminHttpResponse>;
   getVersion(req: AdminHttpRequest): Promise<AdminHttpResponse>;
+  deviceEditor(req: AdminHttpRequest): Promise<AdminHttpResponse>;
+  createDeviceVersion(req: AdminHttpRequest): Promise<AdminHttpResponse>;
+  publishDeviceVersion(req: AdminHttpRequest): Promise<AdminHttpResponse>;
   versionStatus(req: AdminHttpRequest): Promise<AdminHttpResponse>;
 }
 
@@ -166,38 +172,79 @@ export function createAdminConfigurationHandlers(deps: AdminConfigurationHandler
     },
   );
 
+  const versionInput = (req: AdminHttpRequest) => {
+    const body = parseStrictObject(req.body, ['payload', 'changeNote', 'reason'], configurationValidationFailed);
+    assertOptionalStringFields(body, ['changeNote', 'reason'], configurationValidationFailed);
+    if (body.payload === undefined) throw configurationValidationFailed('payload is required');
+    return {
+      payload: body.payload,
+      ...(typeof body.changeNote === 'string' ? { changeNote: body.changeNote } : {}),
+      ...(typeof body.reason === 'string' ? { reason: body.reason } : {}),
+    };
+  };
+  const publishInput = (req: AdminHttpRequest) => {
+    const body = parseStrictObject(req.body ?? {}, ['effectiveAt', 'reason'], configurationValidationFailed);
+    assertOptionalStringFields(body, ['reason'], configurationValidationFailed);
+    return {
+      effectiveAt: optionalTimestamp(body.effectiveAt, 'effectiveAt'),
+      ...(typeof body.reason === 'string' ? { reason: body.reason } : {}),
+    };
+  };
+
   const createVersion = withAuthorization<AdminHttpRequest, AdminHttpResponse>(
     { permission: 'config:publish' },
     async (req) => {
-      const body = parseStrictObject(req.body, ['payload', 'changeNote', 'reason'], configurationValidationFailed);
-      assertOptionalStringFields(body, ['changeNote', 'reason'], configurationValidationFailed);
-      if (body.payload === undefined) throw configurationValidationFailed('payload is required');
-      if (body.changeNote !== undefined && typeof body.changeNote !== 'string') {
-        throw configurationValidationFailed('changeNote must be a string');
-      }
-      const view = await createConfigurationVersion(deps, actorOf(req), requireParam(req, 'configurationId'), {
-        payload: body.payload,
-        ...(typeof body.changeNote === 'string' ? { changeNote: body.changeNote } : {}),
-        ...(typeof body.reason === 'string' ? { reason: body.reason } : {}),
-      });
+      const view = await createConfigurationVersion(
+        deps,
+        actorOf(req),
+        requireParam(req, 'configurationId'),
+        versionInput(req),
+      );
       return { status: 201, body: { data: view, meta: meta(req) } };
     },
   );
-
   const publishVersion = withAuthorization<AdminHttpRequest, AdminHttpResponse>(
     { permission: 'config:publish' },
     async (req) => {
-      const body = parseStrictObject(req.body ?? {}, ['effectiveAt', 'reason'], configurationValidationFailed);
-      assertOptionalStringFields(body, ['effectiveAt', 'reason'], configurationValidationFailed);
       const result = await publishConfigurationVersion(
         deps,
         actorOf(req),
         requireParam(req, 'configurationId'),
         requireVersionParam(req),
-        {
-          effectiveAt: optionalTimestamp(body.effectiveAt, 'effectiveAt'),
-          ...(typeof body.reason === 'string' ? { reason: body.reason } : {}),
-        },
+        publishInput(req),
+      );
+      return { status: 200, body: { data: result, meta: meta(req) } };
+    },
+  );
+
+  const deviceEditor = withAuthorization<AdminHttpRequest, AdminHttpResponse>(
+    { permission: 'config:read' },
+    async (req) => {
+      const view = await getDeviceConfigurationEditor(deps, requireParam(req, 'deviceId'));
+      return { status: 200, body: { data: view, meta: meta(req) } };
+    },
+  );
+  const createDeviceVersion = withAuthorization<AdminHttpRequest, AdminHttpResponse>(
+    { permission: 'config:publish' },
+    async (req) => {
+      const view = await createDeviceConfigurationVersion(
+        deps,
+        actorOf(req),
+        requireParam(req, 'deviceId'),
+        versionInput(req),
+      );
+      return { status: 201, body: { data: view, meta: meta(req) } };
+    },
+  );
+  const publishDeviceVersion = withAuthorization<AdminHttpRequest, AdminHttpResponse>(
+    { permission: 'config:publish' },
+    async (req) => {
+      const result = await publishDeviceConfigurationVersion(
+        deps,
+        actorOf(req),
+        requireParam(req, 'deviceId'),
+        requireParam(req, 'versionId'),
+        publishInput(req),
       );
       return { status: 200, body: { data: result, meta: meta(req) } };
     },
@@ -238,6 +285,9 @@ export function createAdminConfigurationHandlers(deps: AdminConfigurationHandler
     list: wrap(list),
     detail: wrap(detail),
     effectiveDevices: wrap(effectiveDevices),
+    deviceEditor: wrap(deviceEditor),
+    createDeviceVersion: wrap(createDeviceVersion),
+    publishDeviceVersion: wrap(publishDeviceVersion),
     createVersion: wrap(createVersion),
     publishVersion: wrap(publishVersion),
     getVersion: wrap(getVersion),

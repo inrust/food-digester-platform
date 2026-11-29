@@ -146,20 +146,12 @@ for (const language of ['zh-CN', 'en']) {
     await audit;
 
     await page.goto('/configurations');
-    const toolbar = page.getByTestId('config-toolbar');
-    const config = page.getByTestId('config-filter-bar');
-    const create = await toolbar.getByTestId('config-create').boundingBox();
-    const filters = await config.boundingBox();
-    expect(create!.y + create!.height).toBeLessThan(filters!.y);
-    expect(create!.x).toBe(filters!.x);
-    await page.getByTestId('config-filter-model').fill(longId);
-    await page.getByTestId('config-filter-device').fill('SN-P0');
-    await verifyControls(page, config);
-    const configurations = filteredRequest(page, 'configurations', { targetModel: longId, serialNumber: 'SN-P0' });
-    await page.getByTestId('config-search').click();
-    await configurations;
-    await page.getByTestId('config-reset').click();
-    await expect(page.getByTestId('config-filter-model')).toHaveValue('');
+    await expect(page.getByTestId('config-choose-device')).toBeVisible();
+    await expect(page.getByTestId('config-filter-bar')).toHaveCount(0);
+    await page.goto('/configurations?deviceId=dev-p0');
+    await expect(page.getByTestId('config-scope-device')).toContainText('SN-P0');
+    await expect(page.getByTestId('config-json')).toHaveValue(/"heartbeatInterval": 60/);
+    expect(await layoutViolations(page)).toEqual([]);
 
     await page.goto('/devices/operate');
     const quick = page.getByTestId('quick-actions');

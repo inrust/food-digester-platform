@@ -1,3 +1,5 @@
+import { hasPermission } from '@fdp/auth/browser';
+import { ConfigurationDevicePicker, ConfigurationsPage } from '../pages/configuration/ConfigurationsPage.js';
 import { Button } from '../components/ui.js';
 import { DesignProvider } from '../components/DesignProvider.js';
 import { translate } from '../i18n/i18n.js';
@@ -13,7 +15,6 @@ import type { AdminWebServices } from './composition-root.js';
 import { CustomersController, DashboardController, DeviceGroupsController, SitesController } from './controllers.js';
 import {
   AlarmsController,
-  ConfigurationsController,
   DeviceManageController,
   DeviceUsersController,
   DeviceViewController,
@@ -29,7 +30,14 @@ import {
   OtaPackagesController,
 } from './operations-controllers.js';
 import { LoginPage } from './LoginPage.js';
-import { deviceGroupsReturnPath, deviceWorkbenchId, uniqueQueryId } from '../router/device-navigation.js';
+import {
+  deviceGroupsReturnPath,
+  deviceWorkbenchId,
+  deviceWorkbenchPath,
+  groupFiltersFromContext,
+  uniqueQueryId,
+  withGroupFilters,
+} from '../router/device-navigation.js';
 import { ValidatedDeviceWorkbench } from './DeviceWorkbench.js';
 import { DeviceIdentityProvider } from '../pages/devices/device-identity.js';
 import { safeReturnPath, useBrowserRouter } from './browser-router.js';
@@ -260,14 +268,29 @@ function AdminWebAppInner({ services }: { readonly services: AdminWebServices })
         );
       break;
     }
-    case 'configurations':
+    case 'configurations': {
+      const groupFilters = groupFiltersFromContext(location.search);
       page =
         scopeId === null ? (
-          <ConfigurationsController key={sessionScope} api={services.api} session={session} />
+          <ConfigurationDevicePicker
+            key={sessionScope}
+            api={services.api}
+            customerId={session.customerId}
+            onSelect={(id) => navigate(withGroupFilters(deviceWorkbenchPath('/configurations', id), groupFilters))}
+            onBack={chooseDevice}
+          />
         ) : (
-          inDeviceContext((device) => <ConfigurationsController api={services.api} session={session} device={device} />)
+          inDeviceContext((device) => (
+            <ConfigurationsPage
+              api={services.api}
+              device={device}
+              canPublish={session.roles.some((role) => hasPermission(role, 'config:publish'))}
+              onChoose={() => navigate(withGroupFilters('/configurations', groupFilters))}
+            />
+          ))
         );
       break;
+    }
     case 'device-users':
       page =
         scopeId === null ? (

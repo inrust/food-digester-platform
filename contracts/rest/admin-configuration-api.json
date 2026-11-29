@@ -18,6 +18,197 @@
     }
   ],
   "paths": {
+    "/api/v1/admin/devices/{deviceId}/configuration": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "getDeviceConfigurationEditor",
+        "summary": "读取单设备 JSON 配置、入网默认值与设备定向版本历史",
+        "security": [
+          {
+            "CognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "description": "初始编辑值使用与设备 Sync 同一规则选出的当前生效版本，缺少生效版本时使用入网快照或 DEC-018 默认。历史包含此设备的定向版本和已生效的同型号设置。",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceConfigurationEditorSuccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/devices/{deviceId}/configuration/versions": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "createDeviceConfigurationVersion",
+        "summary": "为单台已入网设备保存不可变 JSON 草稿",
+        "security": [
+          {
+            "CognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "description": "目标仅取自设备路径，写入 DEC-018 完整快照与版本审计。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigurationVersionCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationVersionSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/devices/{deviceId}/configuration/versions/{versionId}/publish": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "publishDeviceConfigurationVersion",
+        "summary": "下发属于该设备的特定草稿版本",
+        "security": [
+          {
+            "CognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "versionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "description": "仅发布路径设备专属草稿，发送 CONFIG_CHANGED 并由设备 Sync 获取；通知与设备接收、应用回执分别记录。",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigurationPublishRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationPublishSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/api/v1/admin/configurations": {
       "post": {
         "tags": ["admin"],
@@ -283,6 +474,205 @@
       }
     },
     "schemas": {
+      "DeviceConfigurationEditor": {
+        "type": "object",
+        "required": [
+          "deviceId",
+          "canEdit",
+          "initial",
+          "effective",
+          "versions",
+          "derivedContext"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "deviceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "canEdit": {
+            "type": "boolean"
+          },
+          "initial": {
+            "type": "object",
+            "required": [
+              "source",
+              "payload"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "ONBOARDING",
+                  "POLICY_DEFAULT"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/ConfigurationPayload"
+              }
+            }
+          },
+          "effective": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeviceConfigurationEditorEffective"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceConfigurationEditorVersion"
+            }
+          },
+          "derivedContext": {
+            "$ref": "#/components/schemas/ConfigurationDerivedContext"
+          }
+        }
+      },
+      "DeviceConfigurationEditorEffective": {
+        "type": "object",
+        "required": [
+          "versionId",
+          "configurationId",
+          "version",
+          "payload",
+          "status",
+          "effectiveAt",
+          "changeNote",
+          "createdAt",
+          "source"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "versionId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "configurationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "payload": {
+            "$ref": "#/components/schemas/ConfigurationPayload"
+          },
+          "status": {
+            "type": "string",
+            "const": "PUBLISHED"
+          },
+          "effectiveAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 UTC 时间戳"
+          },
+          "changeNote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "$ref": "openapi-base.json#/components/schemas/UtcTimestamp"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "DEVICE",
+              "MODEL"
+            ]
+          }
+        }
+      },
+      "DeviceConfigurationEditorVersion": {
+        "type": "object",
+        "required": [
+          "versionId",
+          "configurationId",
+          "version",
+          "payload",
+          "status",
+          "effectiveAt",
+          "changeNote",
+          "createdAt",
+          "source"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "versionId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "configurationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "payload": {
+            "$ref": "#/components/schemas/ConfigurationPayload"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "PUBLISHED"
+            ]
+          },
+          "effectiveAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 UTC 时间戳"
+          },
+          "changeNote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "$ref": "openapi-base.json#/components/schemas/UtcTimestamp"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "DEVICE",
+              "MODEL"
+            ]
+          }
+        }
+      },
+      "DeviceConfigurationEditorSuccess": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DeviceConfigurationEditor"
+          },
+          "meta": {
+            "$ref": "openapi-base.json#/components/schemas/ResponseMeta"
+          }
+        }
+      },
       "ConfigurationCreateRequest": {
         "type": "object",
         "required": ["name"],

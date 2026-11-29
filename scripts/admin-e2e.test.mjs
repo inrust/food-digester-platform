@@ -49,7 +49,7 @@ function fixture(repeatEach = 1) {
           ['/settings', 'user-invite-open', ['PlatformSuperAdmin']],
           ['/consumables', 'consumable-request-create-open', ['PlatformSuperAdmin', 'PlatformOperator']],
           ['/licenses', 'license-create', ['PlatformSuperAdmin', 'PlatformOperator']],
-          ['/configurations', 'config-create', ['PlatformSuperAdmin', 'PlatformOperator']],
+          ['/configurations', 'config-version-create', ['PlatformSuperAdmin', 'PlatformOperator']],
           ['/contracts', 'contract-new-open', ['PlatformSuperAdmin']],
           ['/ota/packages', 'upload-session-open', ['PlatformSuperAdmin', 'PlatformOperator']],
           ['/ota/campaigns', 'campaign-create-open', ['PlatformSuperAdmin', 'PlatformOperator']],
@@ -88,7 +88,7 @@ test('serial and parallel repeated browser receipts are validated', () => {
   for (const repeat of [1, 2]) {
     const f = fixture(repeat);
     const summary = summarizePhase(f.report, f.rows, repeat);
-    assert.equal(summary.testCount, 94 * repeat);
+    assert.equal(summary.testCount, 95 * repeat);
     assert.equal(summary.buttonAssertions, 33 * repeat);
   }
 });
@@ -217,7 +217,7 @@ test('manifest exactly matches independent Playwright discovery', () => {
       env: { ...process.env, QA05_PHASE: 'serial' },
     }),
   );
-  assert.equal(validateDiscovery(report).distinctCases, 94);
+  assert.equal(validateDiscovery(report).distinctCases, 95);
 });
 for (const [name, mutate] of [
   ['missing case', (specs) => specs.pop()],
@@ -254,13 +254,13 @@ test('serial and repeated phases require independent prefixes for every executio
     row.prefix = `QA05-${(i + 1000).toString(16).padStart(12, '0').toUpperCase()}`;
   });
   const phases = [summarizePhase(a.report, a.rows, 1), summarizePhase(b.report, b.rows, 2)];
-  assert.equal(validateCrossPhaseIsolation(phases), 282);
+  assert.equal(validateCrossPhaseIsolation(phases), 285);
   phases[1].tests[0].prefix = phases[0].tests[0].prefix;
   assert.throws(() => validateCrossPhaseIsolation(phases), /CROSS_PHASE_DATA_COLLISION/);
 });
 test('phase budget accounts for startup, executions and worker slots, with a finite ceiling', () => {
-  assert.equal(browserPhaseTimeoutMs(1, 2), 825000);
-  assert.equal(browserPhaseTimeoutMs(2, 4), 825000);
+  assert.equal(browserPhaseTimeoutMs(1, 2), 840000);
+  assert.equal(browserPhaseTimeoutMs(2, 4), 840000);
   assert.equal(browserPhaseTimeoutMs(1, 1), 900000);
   assert.equal(browserPhaseTimeoutMs(2, 2), 900000);
   assert.equal(browserPhaseTimeoutMs(2, 1), 900000);

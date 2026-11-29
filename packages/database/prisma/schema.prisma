@@ -134,6 +134,7 @@ model Device {
   alias           String?
   customerId      String?  @map("customer_id")
   siteId          String?  @map("site_id")
+  onboardingConfiguration Json? @map("onboarding_configuration")
   // 生命周期以通信设计为准；Maintenance 为试运营独立状态（DEC-001）
   lifecycleStatus String   @default("PendingOnboarding") @map("lifecycle_status")
   firmwareVersion String?  @map("firmware_version")

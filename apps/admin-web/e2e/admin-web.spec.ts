@@ -648,7 +648,7 @@ test('FE-06 至 FE-10 六个生产路由可运行，并覆盖成功、空态、�
 
   await page.goto('/configurations');
   await expect(page.getByTestId('configurations-page')).toBeVisible();
-  await expect(page.getByTestId('config-empty')).toBeVisible();
+  await expect(page.getByTestId('config-choose-device')).toBeVisible();
 
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/device-users?deviceId=dev-p0');

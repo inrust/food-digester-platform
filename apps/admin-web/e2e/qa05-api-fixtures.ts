@@ -144,6 +144,28 @@ export const p0Device = {
   updatedAt: '2026-09-10T00:00:00Z',
 };
 
+export const defaultConfiguration = {
+  heartbeatInterval: 60,
+  telemetryInterval: 30,
+  cameraRefreshInterval: 1,
+  temperatureThreshold: 80,
+};
+
+export const p0ConfigurationEditor = {
+  deviceId: p0Device.id,
+  canEdit: true,
+  initial: { source: 'ONBOARDING', payload: defaultConfiguration },
+  effective: null,
+  versions: [],
+  derivedContext: {
+    alias: p0Device.alias,
+    site: p0Device.site.name,
+    region: p0Device.site.region,
+    subregion: p0Device.site.subregion,
+    contract: null,
+  },
+};
+
 export const p0Console = {
   generatedAt: '2026-09-10T00:00:00Z',
   device: {
@@ -310,6 +332,9 @@ export async function routeP0Apis(page: Page, options: { alarmRows?: boolean } =
     };
     return json(route, { data: nextCursor && !contractId ? [p1License] : [], meta: { nextCursor, scope } });
   });
+  await page.route('**/api/v1/admin/devices/dev-p0/configuration', (route) =>
+    json(route, { data: p0ConfigurationEditor }),
+  );
   await page.route('**/api/v1/admin/configurations**', (route) => json(route, { data: [], meta: {} }));
   await page.route('**/api/v1/admin/device-users**', (route) => json(route, { data: [], meta: {} }));
   await page.route('**/api/v1/admin/events**', (route) => json(route, { data: [], meta: { nextCursor: null } }));
@@ -350,6 +375,7 @@ export async function routeFe11To15Apis(page: Page) {
   await page.route('**/api/v1/admin/devices**', (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/console')) return json(route, { data: p0Console });
+    if (path.endsWith('/dev-p0/configuration')) return json(route, { data: p0ConfigurationEditor });
     if (path.endsWith('/dev-p0')) return json(route, { data: operableDevice });
     return json(route, { data: [operableDevice], meta: { nextCursor: null } });
   });

@@ -9,17 +9,6 @@ export interface ConfigurationPayloadView {
   readonly temperatureThreshold: number;
 }
 
-export interface ConfigurationSummaryView {
-  readonly configurationId: string;
-  readonly name: string;
-  readonly targetModel: string | null;
-  readonly targetDeviceId: string | null;
-  readonly versionCount: number;
-  readonly latestPublishedVersion: number | null;
-  readonly createdBy: string;
-  readonly createdAt: string;
-}
-
 export interface ConfigurationVersionView {
   readonly versionId: string;
   readonly configurationId: string;
@@ -40,9 +29,20 @@ export interface ConfigurationDerivedContextView {
   readonly contract: { readonly contractNumber: string; readonly name: string } | null;
 }
 
-export interface ConfigurationDetailView extends ConfigurationSummaryView {
-  readonly versions: readonly ConfigurationVersionView[];
-  readonly derivedContext: ConfigurationDerivedContextView | null;
+interface ScopedConfigurationVersionView extends ConfigurationVersionView {
+  readonly source: 'DEVICE' | 'MODEL';
+}
+
+export interface DeviceConfigurationEditorView {
+  readonly deviceId: string;
+  readonly canEdit: boolean;
+  readonly initial: {
+    readonly source: 'ONBOARDING' | 'POLICY_DEFAULT';
+    readonly payload: ConfigurationPayloadView;
+  };
+  readonly effective: ScopedConfigurationVersionView | null;
+  readonly versions: readonly ScopedConfigurationVersionView[];
+  readonly derivedContext: ConfigurationDerivedContextView;
 }
 
 export interface ConfigurationPublishResultView {
@@ -69,30 +69,4 @@ export interface ConfigurationSyncStatusView {
   readonly status: 'DRAFT' | 'PUBLISHED';
   readonly effectiveAt: string | null;
   readonly targets: readonly ConfigurationSyncStatusTargetView[];
-}
-
-export interface ConfigurationEffectiveDeviceView {
-  readonly deviceId: string;
-  readonly serialNumber: string;
-  readonly alias: string | null;
-  readonly model: string;
-  readonly cloudEffectiveConfiguration: {
-    readonly configurationId: string;
-    readonly name: string;
-    readonly version: number;
-    readonly effectiveAt: string;
-    readonly source: 'DEVICE' | 'MODEL';
-  } | null;
-  readonly configurationDelivery?: ConfigurationDeliveryEvidenceView;
-  readonly deviceAppliedConfiguration: {
-    readonly configurationId: string;
-    readonly version: number;
-    readonly appliedAt: string;
-  } | null;
-}
-
-export interface ConfigurationEffectiveDevicePage {
-  readonly rows: readonly ConfigurationEffectiveDeviceView[];
-  readonly nextCursor: string | null;
-  readonly timestamp: string;
 }

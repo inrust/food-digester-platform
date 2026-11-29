@@ -70,6 +70,16 @@ export interface ConfigurationPayload {
   readonly temperatureThreshold: number;
 }
 
+/** DEC-018 V1 defaults recorded at device approval. */
+export function defaultConfigurationPayload(): ConfigurationPayload {
+  return {
+    heartbeatInterval: CONFIGURATION_LIMITS.heartbeatInterval.default,
+    telemetryInterval: CONFIGURATION_LIMITS.telemetryInterval.default,
+    cameraRefreshInterval: CONFIGURATION_LIMITS.cameraRefreshInterval.default,
+    temperatureThreshold: CONFIGURATION_LIMITS.temperatureThreshold.default,
+  };
+}
+
 const TOP_LEVEL_KEYS = [
   'heartbeatInterval',
   'telemetryInterval',

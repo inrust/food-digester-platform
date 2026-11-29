@@ -69,6 +69,9 @@ const routeSet = (): AdminOnboardingRouteSet => ({
     unbind: handler(),
   },
   configurations: {
+    deviceEditor: handler(),
+    createDeviceVersion: handler(),
+    publishDeviceVersion: handler(),
     effectiveDevices: handler(),
     create: handler(),
     list: handler(),
@@ -164,7 +167,7 @@ describe('AUTH-01 管理 API Lambda 组合根', () => {
     const operations = DELIVERED_OPERATIONS.slice(firstTargetIndex).filter(
       (operation) => operation.runtime === 'admin-api',
     );
-    assert.equal(operations.length, 90);
+    assert.equal(operations.length, 93);
     for (const operation of operations) {
       const path = operation.path.replaceAll(/\{[^}]+\}/gu, 'encoded%2Fid');
       const response = await createAdminRoute(

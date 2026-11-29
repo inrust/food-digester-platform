@@ -18,7 +18,7 @@ test('B/T06 R04–R06 原型入口、设备范围、面包屑及返回筛选', a
     const endpoint = url.pathname.replace(/^\/api\/v1\/admin\//, '');
     if (endpoint === 'devices' && url.searchParams.has('serialNumber'))
       groups.push(url.searchParams.get('serialNumber'));
-    if (endpoint === 'configurations') configs.push(url.searchParams.get('targetDeviceId'));
+    if (/^devices\/[^/]+\/configuration$/.test(endpoint)) configs.push(endpoint.split('/')[1] ?? null);
     if (endpoint === 'alarms' || endpoint === 'events' || endpoint === 'tamper-events') {
       alarms.push([endpoint, url.searchParams.get('deviceId')]);
     }
@@ -39,20 +39,18 @@ test('B/T06 R04–R06 原型入口、设备范围、面包屑及返回筛选', a
   await page.getByTestId('device-search').click();
   await expect(page).toHaveURL(/\/devices\/groups\?keyword=SN-P0$/);
   await page.getByTestId('device-groups-configurations').click();
-  await expect(page.getByTestId('config-empty')).toBeVisible();
-  expect(configs.at(-1)).toBeNull();
-  await breadcrumb.getByRole('link', { name: '设备群管理' }).click();
+  await expect(page.getByTestId('config-choose-device')).toBeVisible();
+  await expect(page.getByTestId('config-json')).toHaveCount(0);
+  expect(configs).toEqual([]);
+  await page.getByTestId('config-choose-device').click();
   await expect(page.getByTestId('device-keyword')).toHaveValue('SN-P0');
 
   await page.getByTestId('manage-dev-p0').click();
   await page.getByTestId('goto-current-config').click();
-  await expect(page.getByTestId('configuration-device-scope')).toContainText('SN-P0');
-  await expect(page.getByTestId('config-empty')).toBeVisible();
+  await expect(page.getByTestId('config-scope-device')).toContainText('SN-P0');
+  await expect(page.getByTestId('config-json')).toHaveValue(/"heartbeatInterval": 60/);
   expect(configs.at(-1)).toBe('dev-p0');
-  await page.getByTestId('config-create').click();
-  await expect(page.getByTestId('config-fixed-target')).toHaveText('P0 设备（SN-P0）');
-  await expect(page.getByTestId('config-target-value')).toHaveCount(0);
-  await page.getByRole('dialog', { name: '新建配置' }).getByRole('button', { name: '关闭' }).click();
+  await expect(page.getByTestId('config-create')).toHaveCount(0);
   await breadcrumb.getByRole('link', { name: '设备管理详情' }).click();
   await page.getByTestId('manage-media').click();
   await expect(page.getByTestId('media-device-scope')).toContainText('SN-P0');
@@ -74,8 +72,8 @@ test('B/T06 R04–R06 原型入口、设备范围、面包屑及返回筛选', a
   expect(groups.at(-1)).toBe('SN-P0');
 
   await page.goto('/configurations?targetDeviceId=dev-p0');
-  await expect(page.getByTestId('configuration-device-scope')).toContainText('SN-P0');
-  await expect(page.getByTestId('config-empty')).toBeVisible();
+  await expect(page.getByTestId('config-scope-device')).toContainText('SN-P0');
+  await expect(page.getByTestId('config-json')).toBeVisible();
   expect(configs.at(-1)).toBe('dev-p0');
 });
 
