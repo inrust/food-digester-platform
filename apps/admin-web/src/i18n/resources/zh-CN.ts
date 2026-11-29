@@ -349,7 +349,7 @@ export const ZH_CN: Readonly<Record<string, string>> = {
   'devicePicker.hint': '选择设备后即可应用。清空位置筛选可直接从全部可访问设备中选择。',
   'devicePicker.retry': '重新加载设备选项',
   'deviceOperate.query': '查询设备',
-  'deviceOperate.applyDraft': '请先点击「查询设备」应用当前选择，再下发命令。',
+  'deviceOperate.applyDraft': '请先点击「查询设备」应用当前选择。',
   'deviceOperate.loadingTarget': '正在加载所选设备…',
   'deviceOperate.retryTarget': '重试设备查询',
   'deviceOperate.target': '命令目标',

@@ -116,7 +116,7 @@ export interface DeviceOperatePageProps {
     readonly captureTime: string;
   } | null;
   readonly onRefreshMedia: () => void;
-  readonly onNavigate: (path: string) => void;
+  readonly onOpenConfiguration?: (deviceId: string) => void;
   readonly onRefresh: () => void;
 }
 export function DeviceOperatePage({
@@ -145,7 +145,7 @@ export function DeviceOperatePage({
   onLoadMoreActivities,
   latestMedia,
   onRefreshMedia,
-  onNavigate,
+  onOpenConfiguration,
   onRefresh,
 }: DeviceOperatePageProps) {
   const [commandForm, setForm] = useState<{
@@ -169,11 +169,11 @@ export function DeviceOperatePage({
   const [busy, setBusy] = useState(false);
   const appliedDevice = selectedDevice?.id === selectedDeviceId ? selectedDevice : null;
   const draftChanged = unapplied || (draftScope.deviceId ?? null) !== selectedDeviceId;
-  const commandDevice =
+  const readyDevice =
     !draftChanged && !targetLoading && targetError === undefined && (pickerState?.status ?? 'ready') === 'ready'
       ? appliedDevice
       : null;
-  const commandTarget = commandDevice?.id ?? null;
+  const commandTarget = readyDevice?.id ?? null;
   const form = commandTarget !== null && commandForm?.deviceId === commandTarget ? commandForm : null;
   const currentTarget = useRef(commandTarget);
   currentTarget.current = commandTarget;
@@ -239,7 +239,7 @@ export function DeviceOperatePage({
       setBusy(false);
     }
   };
-  const gateFor = (command: CommandName) => gateCommand(command, commandDevice, role);
+  const gateFor = (command: CommandName) => gateCommand(command, readyDevice, role);
   const groupGate = (group: readonly CommandName[]) => {
     const gates = group.map((c) => gateFor(c));
     return gates.some((g) => g.allowed)
@@ -288,7 +288,11 @@ export function DeviceOperatePage({
           actionLabel={translate('deviceOperate.query')}
           actionId="operate-apply"
         />
-        {draftChanged ? <p role="status">{translate('deviceOperate.applyDraft')}</p> : null}
+        {draftChanged ? (
+          <p id="operate-apply-draft" role="status">
+            {translate('deviceOperate.applyDraft')}
+          </p>
+        ) : null}
         {targetLoading ? (
           <p role="status" data-testid="operate-target-loading">
             {translate('deviceOperate.loadingTarget')}
@@ -349,22 +353,28 @@ export function DeviceOperatePage({
               </div>
             </section>
           ))}
-          <section className="quick-action-group" aria-labelledby="quick-category-config">
-            <h5 id="quick-category-config">{translate('deviceOperate.quick.configuration')}</h5>
-            <div className="quick-action-buttons">
-              {CONFIG_REDIRECTS.map((redirect) => (
-                <Button
-                  key={redirect.key}
-                  type="button"
-                  data-testid="goto-config-threshold"
-                  title={redirect.hint}
-                  onClick={() => onNavigate('/configurations')}
-                >
-                  {redirect.label}
-                </Button>
-              ))}
-            </div>
-          </section>
+          {onOpenConfiguration !== undefined ? (
+            <section className="quick-action-group" aria-labelledby="quick-category-config">
+              <h5 id="quick-category-config">{translate('deviceOperate.quick.configuration')}</h5>
+              <div className="quick-action-buttons">
+                {CONFIG_REDIRECTS.map((redirect) => (
+                  <Button
+                    key={redirect.key}
+                    type="button"
+                    data-testid="goto-config-threshold"
+                    title={redirect.hint}
+                    aria-describedby={draftChanged ? 'operate-apply-draft' : 'operate-apply-hint'}
+                    disabled={readyDevice === null}
+                    onClick={() => {
+                      if (readyDevice !== null) onOpenConfiguration(readyDevice.id);
+                    }}
+                  >
+                    {redirect.label}
+                  </Button>
+                ))}
+              </div>
+            </section>
+          ) : null}
         </div>
         {unavailable.size > 0 ? (
           <div className="quick-action-reasons" data-testid="quick-action-reasons">
@@ -395,10 +405,10 @@ export function DeviceOperatePage({
         testid="command-form"
         onClose={() => setForm(null)}
       >
-        {form !== null && commandDevice !== null ? (
+        {form !== null && readyDevice !== null ? (
           <div>
             <p className="device-identity-text" data-testid="command-target">
-              {translate('deviceOperate.target')} · {deviceLabel(commandDevice)}
+              {translate('deviceOperate.target')} · {deviceLabel(readyDevice)}
             </p>
             <div className="dialog-field">
               <label htmlFor="command-select">{translate('page.a9870f07ca2d')}</label>

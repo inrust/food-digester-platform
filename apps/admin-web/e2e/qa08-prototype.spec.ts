@@ -168,7 +168,7 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
       break;
     case 'device-operate.configuration':
       await page.getByTestId('goto-config-threshold').click();
-      await expect(page).toHaveURL(/\/configurations$/);
+      await expect(page).toHaveURL(`/configurations?deviceId=${encodeURIComponent(f.deviceId)}`);
       break;
     case 'device-operate.alias':
       await expect(page.getByTestId('goto-alias')).toHaveCount(0);

@@ -83,7 +83,7 @@ function makeListItem(overrides: Partial<CommandListItemView> = {}): CommandList
 function renderPage(overrides: Partial<DeviceOperatePageProps> = {}) {
   const calls = {
     submitted: [] as { deviceId: string; input: CommandCreateInput }[],
-    navigated: [] as string[],
+    openedConfiguration: [] as string[],
     refreshed: 0,
     selectedCommand: [] as string[],
     activityFilterApplied: [] as unknown[],
@@ -132,7 +132,7 @@ function renderPage(overrides: Partial<DeviceOperatePageProps> = {}) {
     onRefreshMedia: () => {
       calls.mediaRefreshed += 1;
     },
-    onNavigate: (path) => calls.navigated.push(path),
+    onOpenConfiguration: (id) => calls.openedConfiguration.push(id),
     onRefresh: () => {
       calls.refreshed += 1;
     },
@@ -262,7 +262,7 @@ test('DEC-018 排除 M/N 入口；温度阈值跳转 Configuration 且不产生�
   assert.equal(screen.queryByTestId('goto-config-strategy'), null);
   assert.notMatch(screen.getByTestId('device-operate-page').textContent ?? '', /更新策略|M\/N/);
   await user.click(screen.getByTestId('goto-config-threshold'));
-  assert.deepEqual(calls.navigated, ['/configurations']);
+  assert.deepEqual(calls.openedConfiguration, ['dev-001']);
   assert.equal(calls.submitted.length, 0, '配置更新不得走命令 API');
 });
 

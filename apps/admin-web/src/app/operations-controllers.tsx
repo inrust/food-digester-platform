@@ -1,4 +1,5 @@
 import { deviceLabel } from '../pages/devices/device-identity.js';
+import { deviceWorkbenchPath } from '../router/device-navigation.js';
 import { deviceScopeMismatch } from './DeviceWorkbench.js';
 import { translate } from '../i18n/i18n.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -506,7 +507,9 @@ export function DeviceOperateController({
       }}
       latestMedia={currentTarget?.media ?? null}
       onRefreshMedia={refreshTarget}
-      onNavigate={onNavigate}
+      {...(session.roles.some((role) => hasPermission(role, 'config:read'))
+        ? { onOpenConfiguration: (id: string) => onNavigate(deviceWorkbenchPath('/configurations', id)) }
+        : {})}
       onRefresh={refresh}
     />
   );

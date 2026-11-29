@@ -365,7 +365,7 @@ export const EN: Readonly<Record<string, string>> = {
     'Select a device to apply. Clear the location filters to select directly from all available devices.',
   'devicePicker.retry': 'Reload device options',
   'deviceOperate.query': 'Query device',
-  'deviceOperate.applyDraft': 'Run the device query to apply this selection before sending commands.',
+  'deviceOperate.applyDraft': 'Select Query device to apply the current selection.',
   'deviceOperate.loadingTarget': 'Loading the selected device…',
   'deviceOperate.retryTarget': 'Retry device query',
   'deviceOperate.target': 'Command target',

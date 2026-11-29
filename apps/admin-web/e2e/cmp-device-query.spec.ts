@@ -1,7 +1,15 @@
 import { expect } from '@playwright/test';
 import type { Locator } from '@playwright/test';
 import { test } from './qa05-fixture.js';
-import { json, p0Console, p0Device, routeP0Apis, seedSession } from './qa05-api-fixtures.js';
+import {
+  defaultConfiguration,
+  json,
+  p0ConfigurationEditor,
+  p0Console,
+  p0Device,
+  routeP0Apis,
+  seedSession,
+} from './qa05-api-fixtures.js';
 
 test('R03 refreshing the device console replaces offline history with newly reported component status', async ({
   page,
@@ -187,6 +195,108 @@ test('CMP-06 query separates draft from applied device and ignores late target r
   await page.getByTestId('command-submit').click();
   await expect(page.getByTestId('action-notice')).toContainText('cmp-06-command');
   expect(writes).toEqual([confirmed.id]);
+});
+
+test('更新阈值沿用已查询的设备，刷新和返回仍保留该设备', async ({ page }) => {
+  await seedSession(page, 'PlatformSuperAdmin');
+  await routeP0Apis(page);
+  const second = { ...p0Device, id: 'dev-threshold-b', serialNumber: 'SN-THRESHOLD-B' };
+  const configReads: string[] = [];
+  const writes: string[] = [];
+  let failSecondConfig = true;
+  let denySecondDevice = false;
+  await page.route('**/api/v1/admin/devices?*', (route) =>
+    json(route, { data: [p0Device, second], meta: { nextCursor: null } }),
+  );
+  await page.route('**/api/v1/admin/devices/dev-threshold-b', (route) =>
+    denySecondDevice
+      ? json(route, { error: { code: 'FORBIDDEN', message: 'Device unavailable', requestId: 't04-denied' } }, 403)
+      : json(route, { data: second }),
+  );
+  await page.route('**/api/v1/admin/devices/dev-threshold-b/console', (route) =>
+    json(route, { data: { ...p0Console, device: { ...p0Console.device, deviceId: second.id }, latestMedia: null } }),
+  );
+  await page.route('**/api/v1/admin/devices/dev-threshold-b/activities**', (route) =>
+    json(route, { data: [], meta: { nextCursor: null } }),
+  );
+  await page.route('**/api/v1/admin/commands**', (route) => json(route, { data: [], meta: { nextCursor: null } }));
+  await page.route('**/api/v1/admin/devices/*/configuration', (route) => {
+    expect(route.request().method()).toBe('GET');
+    const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
+    configReads.push(id);
+    if (id === second.id && failSecondConfig)
+      return json(
+        route,
+        { error: { code: 'NOT_FOUND', message: 'Configuration route unavailable', requestId: 't04-config' } },
+        404,
+      );
+    return json(route, {
+      data: {
+        ...p0ConfigurationEditor,
+        deviceId: id,
+        initial: {
+          source: 'ONBOARDING',
+          payload: { ...defaultConfiguration, temperatureThreshold: id === second.id ? 82 : 71 },
+        },
+      },
+    });
+  });
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/api/v1/') && request.method() !== 'GET') writes.push(path);
+  });
+
+  await page.goto('/devices/operate');
+  const picker = page.getByLabel('设备', { exact: true });
+  const query = page.getByTestId('operate-apply');
+  const threshold = page.getByTestId('goto-config-threshold');
+  const editor = page.getByTestId('config-json');
+  await expect(threshold).toBeDisabled();
+  await picker.selectOption(p0Device.id);
+  await expect(threshold).toBeDisabled();
+  await query.click();
+  await threshold.click();
+  await expect(page).toHaveURL('/configurations?deviceId=dev-p0');
+  await expect(page.getByTestId('config-scope-device')).toContainText(p0Device.serialNumber);
+  await expect(editor).toHaveValue(/"temperatureThreshold": 71/);
+  await page.goBack();
+  await expect(page).toHaveURL('/devices/operate?deviceId=dev-p0');
+  await expect(threshold).toBeEnabled();
+
+  await picker.selectOption(second.id);
+  await expect(page.getByText('请先点击「查询设备」应用当前选择。')).toBeVisible();
+  await expect(threshold).toBeDisabled();
+  await expect(page).toHaveURL('/devices/operate?deviceId=dev-p0');
+  expect(configReads).toEqual([p0Device.id]);
+  await query.click();
+  await threshold.click();
+  await expect(page).toHaveURL('/configurations?deviceId=dev-threshold-b');
+  await expect(page.getByTestId('config-scope-device')).toContainText(second.serialNumber);
+  await expect(page.getByTestId('error-generic')).toContainText('NOT_FOUND');
+  await expect(editor).toHaveCount(0);
+  expect(configReads).toEqual([p0Device.id, second.id]);
+
+  failSecondConfig = false;
+  await page.reload();
+  await expect(page).toHaveURL('/configurations?deviceId=dev-threshold-b');
+  await expect(page.getByTestId('config-scope-device')).toContainText(second.serialNumber);
+  await expect(editor).toHaveValue(/"temperatureThreshold": 82/);
+  expect(configReads).toEqual([p0Device.id, second.id, second.id]);
+  await page.goBack();
+  await expect(page).toHaveURL('/devices/operate?deviceId=dev-threshold-b');
+  await expect(page.getByTestId('operate-target')).toContainText(second.serialNumber);
+  await expect(threshold).toBeEnabled();
+  await page.reload();
+  await expect(picker).toHaveValue(second.id);
+  await expect(threshold).toBeEnabled();
+
+  denySecondDevice = true;
+  await page.reload();
+  await expect(page.getByTestId('operate-target-error')).toBeVisible();
+  await expect(threshold).toBeDisabled();
+  await expect(page.getByTestId('operate-target')).toHaveCount(0);
+  expect(configReads).toEqual([p0Device.id, second.id, second.id]);
+  expect(writes).toEqual([]);
 });
 
 async function expectUnobstructed(select: Locator, button: Locator) {
