@@ -342,7 +342,11 @@
           },
           "startAt": { "$ref": "openapi-base.json#/components/schemas/UtcTimestamp" },
           "endAt": { "$ref": "openapi-base.json#/components/schemas/UtcTimestamp", "description": "必须晚于 startAt" },
-          "reason": { "type": "string", "maxLength": 500 }
+          "reason": { "type": "string", "maxLength": 500 },
+          "siteScoped": {
+            "type": "boolean",
+            "description": "新建 Part1 合约主档，客户只能有一个主档。"
+          }
         }
       },
       "ContractUpdateRequest": {
@@ -387,13 +391,39 @@
         "properties": {
           "newEndDate": {
             "$ref": "#/components/schemas/ContractBusinessDate",
-            "description": "含当天。上海次日 00:00 必须晚于当前 endAt。"
+            "description": "含当天，上海次日 00:00 为排他边界。"
           },
           "newEndAt": {
             "$ref": "openapi-base.json#/components/schemas/UtcTimestamp",
-            "description": "必须晚于当前 endAt"
+            "description": "排他终点，必须晚于新签约期起点。"
           },
-          "reason": { "type": "string", "minLength": 1, "maxLength": 500 }
+          "reason": { "type": "string", "minLength": 1, "maxLength": 500 },
+          "newStartAt": {
+            "$ref": "openapi-base.json#/components/schemas/UtcTimestamp",
+            "description": "新签约期起点。到期或终止后重新签约时须明确确认起点。"
+          },
+          "newStartDate": {
+            "$ref": "#/components/schemas/ContractBusinessDate"
+          },
+          "resign": {
+            "type": "boolean",
+            "description": "终止后在同一主档新增签约期。"
+          },
+          "deviceIds": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "选定延续原站点商业关联的设备。"
+          }
+        },
+        "not": {
+          "required": [
+            "newStartAt",
+            "newStartDate"
+          ]
         }
       },
       "ContractEvaluateRequest": {
@@ -449,7 +479,19 @@
           "version": { "type": "integer", "minimum": 1 },
           "createdBy": { "type": "string", "minLength": 1 },
           "createdAt": { "$ref": "openapi-base.json#/components/schemas/UtcTimestamp" },
-          "updatedAt": { "$ref": "openapi-base.json#/components/schemas/UtcTimestamp" }
+          "updatedAt": { "$ref": "openapi-base.json#/components/schemas/UtcTimestamp" },
+          "siteScoped": {
+            "type": "boolean",
+            "const": true,
+            "description": "启用站点和签约期。"
+          },
+          "terms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContractTerm"
+            },
+            "description": "合约详情返回的签约期及签约快照。"
+          }
         }
       },
       "ContractSuccess": {
@@ -486,6 +528,111 @@
             ]
           },
           "meta": { "$ref": "openapi-base.json#/components/schemas/ResponseMeta" }
+        }
+      },
+      "ContractTerm": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "termId",
+          "startAt",
+          "endAt",
+          "status",
+          "customerName",
+          "contact",
+          "sites",
+          "terminatedAt",
+          "terminationReason"
+        ],
+        "properties": {
+          "termId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "startAt": {
+            "$ref": "openapi-base.json#/components/schemas/UtcTimestamp"
+          },
+          "endAt": {
+            "$ref": "openapi-base.json#/components/schemas/UtcTimestamp"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "SIGNED",
+              "TERMINATED"
+            ]
+          },
+          "customerName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contact": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "审计员不显示联系方式。"
+          },
+          "sites": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "name",
+                "region",
+                "subregion",
+                "address"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "region": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "subregion": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "address": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "terminatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "terminationReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
         }
       }
     }

@@ -129,7 +129,7 @@ export function createAdminDeviceHandlers(deps: AdminDeviceHandlerDeps): AdminDe
   });
 
   const detail = withAuthorization<AdminHttpRequest, AdminHttpResponse>({ permission: 'device:read' }, async (req) => {
-    const found = await findDeviceById(deps.client, requireDeviceId(req));
+    const found = await findDeviceById(deps.client, requireDeviceId(req), now());
     if (!found) throw deviceNotFound();
     const actor = req.actor as ActorContext;
     // Customer 角色仅可见本 Customer 设备；未分配设备（customerId=null）对 Customer 角色不可见

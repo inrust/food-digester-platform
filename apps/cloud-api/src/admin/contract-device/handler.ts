@@ -12,6 +12,7 @@
  * 响应契约对齐 CT-05：data + meta{requestId,timestamp}；错误 {error{code,message,requestId}}。
  */
 import { AuthError, withAuthorization } from '@fdp/auth';
+import { AdminAssignmentError } from '../device-assignment/errors.js';
 import type { ActorContext } from '@fdp/auth';
 import { ContractStateError } from '@fdp/domain';
 import { mapDbErrorToHttp } from '@fdp/database';
@@ -50,15 +51,12 @@ function requireContractId(req: AdminHttpRequest): string {
   return contractId;
 }
 
-function requireDeviceIds(body: Record<string, unknown>): string[] {
-  if (
-    !Array.isArray(body.deviceIds) ||
-    body.deviceIds.length === 0 ||
-    body.deviceIds.some((id) => typeof id !== 'string' || id.trim().length === 0)
-  ) {
-    throw contractValidationFailed('deviceIds must be a non-empty string array');
+function requireIds(body: Record<string, unknown>, field: 'deviceIds' | 'associationIds'): string[] {
+  const ids = body[field];
+  if (!Array.isArray(ids) || ids.length === 0 || ids.some((id) => typeof id !== 'string' || !id.trim())) {
+    throw contractValidationFailed(`${field} must be a non-empty string array`);
   }
-  return (body.deviceIds as string[]).map((id) => id.trim());
+  return ids.map((id: string) => id.trim());
 }
 
 function requireReason(body: Record<string, unknown>): string {
@@ -76,7 +74,7 @@ function optionalTimestamp(value: unknown, field: string): Date | undefined {
 }
 
 function toErrorResponse(err: unknown, req: AdminHttpRequest): AdminHttpResponse {
-  if (err instanceof AuthError || err instanceof AdminContractError) {
+  if (err instanceof AuthError || err instanceof AdminContractError || err instanceof AdminAssignmentError) {
     const message = SENSITIVE_LEAK_PATTERN.test(err.message) ? 'The request failed' : err.message;
     return { status: err.httpStatus, body: { error: { code: err.code, message, requestId: req.requestId } } };
   }
@@ -116,7 +114,16 @@ export function createAdminContractDeviceHandlers(deps: AdminContractDeviceHandl
   const listAvailable = withAuthorization<AdminHttpRequest, AdminHttpResponse>(
     { permission: 'contract:read' },
     async (req) => {
-      const items = await listAvailableDevices(deps, requireContractId(req));
+      const continuation = req.query?.continuation;
+      if (continuation !== undefined && continuation !== 'true') {
+        throw contractValidationFailed('continuation must be true when specified');
+      }
+      const items = await listAvailableDevices(
+        deps,
+        requireContractId(req),
+        { siteId: req.query?.siteId, termId: req.query?.termId, continuation: continuation === 'true' },
+        actorOf(req),
+      );
       return { status: 200, body: { data: items, meta: meta(req) } };
     },
   );
@@ -130,9 +137,20 @@ export function createAdminContractDeviceHandlers(deps: AdminContractDeviceHandl
   );
 
   const bind = withAuthorization<AdminHttpRequest, AdminHttpResponse>({ permission: 'contract:write' }, async (req) => {
-    const body = parseStrictObject(req.body, ['deviceIds', 'validFrom', 'validTo', 'reason'], contractValidationFailed);
+    const body = parseStrictObject(
+      req.body,
+      ['deviceIds', 'siteId', 'termId', 'validFrom', 'validTo', 'reason'],
+      contractValidationFailed,
+    );
+    for (const key of ['siteId', 'termId']) {
+      if (body[key] !== undefined && (typeof body[key] !== 'string' || !body[key].trim())) {
+        throw contractValidationFailed(`${key} must be a non-empty string`);
+      }
+    }
     const result = await bindContractDevices(deps, actorOf(req), requireContractId(req), {
-      deviceIds: requireDeviceIds(body),
+      deviceIds: requireIds(body, 'deviceIds'),
+      siteId: typeof body.siteId === 'string' ? body.siteId.trim() : undefined,
+      termId: typeof body.termId === 'string' ? body.termId.trim() : undefined,
       validFrom: optionalTimestamp(body.validFrom, 'validFrom'),
       validTo: optionalTimestamp(body.validTo, 'validTo'),
       reason: requireReason(body),
@@ -143,9 +161,16 @@ export function createAdminContractDeviceHandlers(deps: AdminContractDeviceHandl
   const unbind = withAuthorization<AdminHttpRequest, AdminHttpResponse>(
     { permission: 'contract:write' },
     async (req) => {
-      const body = parseStrictObject(req.body, ['deviceIds', 'reason'], contractValidationFailed);
+      const body = parseStrictObject(req.body, ['deviceIds', 'associationIds', 'reason'], contractValidationFailed);
+      if ((body.deviceIds === undefined) === (body.associationIds === undefined)) {
+        throw contractValidationFailed('Provide exactly one of deviceIds and associationIds');
+      }
+      const selection =
+        body.associationIds === undefined
+          ? { deviceIds: requireIds(body, 'deviceIds') }
+          : { associationIds: requireIds(body, 'associationIds') };
       const result = await unbindContractDevices(deps, actorOf(req), requireContractId(req), {
-        deviceIds: requireDeviceIds(body),
+        ...selection,
         reason: requireReason(body),
       });
       return { status: 200, body: { data: result, meta: meta(req) } };

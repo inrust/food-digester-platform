@@ -17,7 +17,9 @@ import { customerNameKey, customerOptionLabels } from '../customers/customer-opt
 import { ErrorNotice } from '../../components/ErrorNotice.js';
 import { validateContractForm } from './contract-state.js';
 import type { ContractFormDraft } from './contract-state.js';
-import type { ContractCreateInput } from './contracts-api.js';
+import { ContractSites, type ContractSiteInput } from './ContractSites.js';
+import type { SiteView } from '../sites/types.js';
+import type { ContractBindingScope, ContractCreateInput } from './contracts-api.js';
 import type { AvailableDeviceView, ContractView } from './types.js';
 import type { CustomerOption } from './ContractsPage.js';
 export interface ContractNewPageProps {
@@ -26,13 +28,24 @@ export interface ContractNewPageProps {
   readonly customersError?: unknown;
   readonly canCreateCustomer: boolean;
   readonly onRefreshCustomers: () => Promise<void>;
+  readonly onFindCustomerMaster: (customerId: string) => Promise<ContractView | null>;
+  readonly onListSites: (contractId: string) => Promise<readonly SiteView[]>;
+  readonly onCreateSite?: ((contract: ContractView, input: ContractSiteInput) => Promise<SiteView>) | undefined;
   readonly onFindContract: (contractNumber: string) => Promise<ContractView | null>;
   readonly onOpenContract: (contractId: string) => void;
   readonly onCreate: (input: ContractCreateInput) => Promise<ContractView>;
   /** 创建后加载 eligible 设备列表。 */
-  readonly onListAvailable: (contractId: string) => Promise<readonly AvailableDeviceView[]>;
+  readonly onListAvailable: (
+    contractId: string,
+    scope?: ContractBindingScope,
+  ) => Promise<readonly AvailableDeviceView[]>;
   /** 批量关联（deviceIds ≥1 + 强制原因；窗口缺省为合同窗口）。 */
-  readonly onBind: (contractId: string, deviceIds: readonly string[], reason: string) => Promise<readonly string[]>;
+  readonly onBind: (
+    contractId: string,
+    deviceIds: readonly string[],
+    reason: string,
+    scope?: ContractBindingScope,
+  ) => Promise<readonly string[]>;
   readonly onCancel: () => void;
   /** 完成（创建并可选关联后）返回列表。 */
   readonly onDone: () => void;
@@ -52,6 +65,9 @@ export function ContractNewPage({
   canCreateCustomer,
   onRefreshCustomers,
   onFindContract,
+  onFindCustomerMaster,
+  onListSites,
+  onCreateSite,
   onOpenContract,
   onCreate,
   onListAvailable,
@@ -67,6 +83,9 @@ export function ContractNewPage({
   const [lookupError, setLookupError] = useState<unknown>(null);
   const [lookupStatus, setLookupStatus] = useState<'idle' | 'loading' | 'missing'>('idle');
   const lookupGeneration = useRef(0);
+  const [siteId, setSiteId] = useState('');
+  const availableGeneration = useRef(0);
+  const [customerConflict, setCustomerConflict] = useState(false);
   const [created, setCreated] = useState<ContractView | null>(null);
   const [available, setAvailable] = useState<
     | { kind: 'loading' }
@@ -90,13 +109,15 @@ export function ContractNewPage({
   const sameName =
     isNewCustomer && nameKey ? customerOptions.filter((option) => customerNameKey(option.name) === nameKey) : [];
   const missingExisting = !isNewCustomer && !customerOptions.some((item) => item.customerId === draft.customerId);
-  const checkSavedContract = async (contractNumber: string) => {
+  const checkSavedContract = async (contractNumber: string, customerId?: string) => {
     const generation = ++lookupGeneration.current;
     setLookupError(null);
     setLookupStatus('loading');
     try {
-      const match = await onFindContract(contractNumber);
+      const numbered = await onFindContract(contractNumber);
+      const match = numbered ?? (customerId ? await onFindCustomerMaster(customerId) : null);
       if (generation !== lookupGeneration.current) return;
+      setCustomerConflict(numbered === null && match !== null);
       setFoundContract(match);
       setLookupStatus(match ? 'idle' : 'missing');
     } catch (error) {
@@ -105,13 +126,15 @@ export function ContractNewPage({
       setLookupStatus('idle');
     }
   };
-  const loadAvailable = async (contractId: string) => {
+  const loadAvailable = async (contractId: string, selectedSite?: string) => {
+    const request = ++availableGeneration.current;
     setAvailable({ kind: 'loading' });
     setSelected([]);
     try {
-      setAvailable({ kind: 'ready', devices: await onListAvailable(contractId) });
+      const devices = await onListAvailable(contractId, selectedSite ? { siteId: selectedSite } : undefined);
+      if (request === availableGeneration.current) setAvailable({ kind: 'ready', devices });
     } catch (error) {
-      setAvailable({ kind: 'failed', error });
+      if (request === availableGeneration.current) setAvailable({ kind: 'failed', error });
     }
   };
   const runAction = async (execute: () => Promise<string>) => {
@@ -137,6 +160,7 @@ export function ContractNewPage({
       setLookupStatus('idle');
       const input: ContractCreateInput = {
         contractNumber: draft.contractNumber.trim(),
+        siteScoped: true,
         name: draft.name.trim(),
         ...(isNewCustomer
           ? {
@@ -155,20 +179,20 @@ export function ContractNewPage({
         contract = await onCreate(input);
       } catch (error) {
         if (error instanceof ApiClientError && error.status === 409) {
-          await Promise.all([checkSavedContract(input.contractNumber), onRefreshCustomers()]);
+          await Promise.all([checkSavedContract(input.contractNumber, input.customerId), onRefreshCustomers()]);
         }
         throw error;
       }
       setCreated(contract);
-      void loadAvailable(contract.contractId);
+      if (!contract.siteScoped) void loadAvailable(contract.contractId);
       return translate('contract.draftSaved', { number: contract.contractNumber });
     });
   const submitBind = () =>
     runAction(async () => {
       if (created === null || selected.length === 0) return '';
-      const bound = await onBind(created.contractId, selected, bindReason.trim());
+      const bound = await onBind(created.contractId, selected, bindReason.trim(), siteId ? { siteId } : undefined);
       setBindReason('');
-      void loadAvailable(created.contractId);
+      void loadAvailable(created.contractId, siteId);
       return translate('page.1efeec44018f') + ' ' + bound.length + (' ' + translate('page.c109982ccfd5'));
     });
   const fieldError = (key: string) =>
@@ -200,7 +224,11 @@ export function ContractNewPage({
       ) : null}
       {created === null && foundContract !== null ? (
         <div className="action-row" data-testid="contract-number-conflict">
-          <p>{translate('contract.numberConflict', { number: foundContract.contractNumber })}</p>
+          <p>
+            {customerConflict
+              ? translate('contract.existingCustomerMaster')
+              : translate('contract.numberConflict', { number: foundContract.contractNumber })}
+          </p>
           <Button
             type="button"
             data-testid="contract-open-existing"
@@ -215,7 +243,7 @@ export function ContractNewPage({
           type="button"
           data-testid="contract-check-saved"
           disabled={busy || lookupStatus === 'loading'}
-          onClick={() => void checkSavedContract(draft.contractNumber.trim())}
+          onClick={() => void checkSavedContract(draft.contractNumber.trim(), draft.customerId)}
         >
           {translate('contract.checkSaved')}
         </Button>
@@ -404,7 +432,26 @@ export function ContractNewPage({
         ) : null}
       </section>
 
-      {created !== null ? (
+      {created?.siteScoped ? (
+        <section aria-label={translate('contract.ownedSites')}>
+          <h4>{translate('contract.ownedSites')}</h4>
+          <ContractSites
+            contractId={created.contractId}
+            onList={onListSites}
+            onCreate={onCreateSite ? (input) => onCreateSite(created, input) : undefined}
+            selection={{
+              value: siteId,
+              onSelect: (nextSiteId) => {
+                setSiteId(nextSiteId);
+                setSelected([]);
+                if (nextSiteId) void loadAvailable(created.contractId, nextSiteId);
+                else availableGeneration.current += 1;
+              },
+            }}
+          />
+        </section>
+      ) : null}
+      {created !== null && (!created.siteScoped || siteId) ? (
         <section data-testid="contract-new-devices" aria-label={translate('page.a638180058f8')}>
           <h4>{translate('page.e70a3aa701a1')}</h4>
           {available.kind === 'loading' ? (
@@ -415,7 +462,7 @@ export function ContractNewPage({
               <Button
                 type="button"
                 data-testid="contract-new-devices-retry"
-                onClick={() => void loadAvailable(created.contractId)}
+                onClick={() => void loadAvailable(created.contractId, siteId)}
               >
                 {translate('detail.retry')}
               </Button>
@@ -471,6 +518,22 @@ export function ContractNewPage({
             </Button>
           </div>
         </section>
+      ) : null}
+      {created?.siteScoped ? (
+        <div className="dialog-actions">
+          <Button
+            type="button"
+            data-testid="contract-continue-draft"
+            onClick={() => onOpenContract(created.contractId)}
+          >
+            {translate('contract.continueDraft')}
+          </Button>
+          {!siteId ? (
+            <Button type="button" data-testid="contract-new-done" onClick={onDone}>
+              {translate('page.11d024154013')}
+            </Button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

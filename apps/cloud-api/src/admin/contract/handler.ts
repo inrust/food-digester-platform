@@ -208,6 +208,7 @@ export function createAdminContractHandlers(deps: AdminContractHandlerDeps): Adm
         'name',
         'customerId',
         'newCustomer',
+        'siteScoped',
         'contact',
         'startAt',
         'endAt',
@@ -216,6 +217,9 @@ export function createAdminContractHandlers(deps: AdminContractHandlerDeps): Adm
         'reason',
       ]);
       assertOptionalStringFields(body, ['contact', 'reason'], contractValidationFailed);
+      if (body.siteScoped !== undefined && typeof body.siteScoped !== 'boolean') {
+        throw contractValidationFailed('siteScoped must be a boolean');
+      }
       const contractNumber = optionalString(body.contractNumber, 'contractNumber', 100);
       const name = optionalString(body.name, 'name', 200);
       if (!contractNumber || !name) throw contractValidationFailed('contractNumber and name are required');
@@ -224,6 +228,7 @@ export function createAdminContractHandlers(deps: AdminContractHandlerDeps): Adm
         contractNumber,
         name,
         ...parseContractCustomer(body),
+        ...(body.siteScoped === true ? { siteScoped: true } : {}),
         ...(typeof body.contact === 'string' ? { contact: body.contact } : {}),
         startAt: parseBoundary(body, 'startDate', 'startAt', 'start', true),
         endAt: parseBoundary(body, 'endDate', 'endAt', 'end', true),
@@ -281,10 +286,24 @@ export function createAdminContractHandlers(deps: AdminContractHandlerDeps): Adm
   const renew = withAuthorization<AdminHttpRequest, AdminHttpResponse>(
     { permission: 'contract:write' },
     async (req) => {
-      const keys = ['newEndAt', 'newEndDate', 'reason'];
+      const keys = ['newEndAt', 'newEndDate', 'newStartAt', 'newStartDate', 'resign', 'deviceIds', 'reason'];
       const body = bodyOf(req, keys);
+      if (body.resign !== undefined && typeof body.resign !== 'boolean') {
+        throw contractValidationFailed('resign must be a boolean');
+      }
+      const deviceIds = body.deviceIds;
+      if (
+        deviceIds !== undefined &&
+        (!Array.isArray(deviceIds) ||
+          deviceIds.length > 200 ||
+          deviceIds.some((id) => typeof id !== 'string' || !id.trim()))
+      )
+        throw contractValidationFailed('deviceIds must contain at most 200 device identifiers');
       const view = await renewContract(deps, actorOf(req), {
         ...writeInputOf(req, keys),
+        ...(typeof body.resign === 'boolean' ? { resign: body.resign } : {}),
+        ...(Array.isArray(deviceIds) ? { deviceIds: deviceIds.map((id: string) => id.trim()) } : {}),
+        newStartAt: parseBoundary(body, 'newStartDate', 'newStartAt', 'start'),
         newEndAt: parseBoundary(body, 'newEndDate', 'newEndAt', 'end', true),
       });
       return { status: 200, body: { data: view, meta: meta(req) } };

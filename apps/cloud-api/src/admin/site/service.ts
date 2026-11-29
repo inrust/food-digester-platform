@@ -11,7 +11,8 @@
  */
 import type { DbClient } from '@fdp/database';
 import { audited, recordAudit, withTransaction } from '@fdp/database';
-import type { ActorContext } from '@fdp/auth';
+import { requirePermission, type ActorContext } from '@fdp/auth';
+import { lockContractScope } from '../contract/terms.js';
 import {
   siteAlreadyActive,
   siteAlreadySuspended,
@@ -84,6 +85,7 @@ function auditActor(actor: ActorContext): { actorId: string; actorRole: string }
 function auditSnapshot(record: SiteRecord): Record<string, unknown> {
   return {
     customerId: record.customerId,
+    ...(record.contractId ? { contractId: record.contractId } : {}),
     name: record.name,
     status: record.status,
     region: record.region,
@@ -95,6 +97,7 @@ function auditSnapshot(record: SiteRecord): Record<string, unknown> {
 
 export interface SiteCreateInput {
   readonly customerId: string;
+  readonly contractId?: string;
   readonly name: string;
   readonly region?: string | null | undefined;
   readonly subregion?: string | null | undefined;
@@ -109,14 +112,30 @@ export interface SiteCreateInput {
 export function parseSiteCreate(body: unknown): SiteCreateInput {
   const input = parseStrictObject(
     body,
-    ['customerId', 'name', 'region', 'subregion', 'address', 'timezone', 'contactName', 'contactPhone', 'contactEmail'],
+    [
+      'customerId',
+      'contractId',
+      'name',
+      'region',
+      'subregion',
+      'address',
+      'timezone',
+      'contactName',
+      'contactPhone',
+      'contactEmail',
+    ],
     siteValidationFailed,
   );
   const customerId =
     typeof input.customerId === 'string' && input.customerId.trim().length > 0 ? input.customerId.trim() : null;
   if (!customerId) throw siteValidationFailed('customerId is required');
+  const contractId = input.contractId;
+  if (contractId !== undefined && (typeof contractId !== 'string' || !contractId.trim())) {
+    throw siteValidationFailed('contractId must be a non-empty string');
+  }
   return {
     customerId,
+    ...(typeof contractId === 'string' ? { contractId: contractId.trim() } : {}),
     name: parseSiteName(input.name),
     region: parseOptionalString(input.region, 'region') ?? null,
     subregion: parseOptionalString(input.subregion, 'subregion') ?? null,
@@ -172,11 +191,27 @@ export async function createSite(
   input: SiteCreateInput,
 ): Promise<SiteRecord> {
   return withTransaction(rootClient, async (tx) => {
+    if (input.contractId) {
+      requirePermission(actor, 'contract:write');
+      await lockContractScope(tx, input.contractId);
+    }
+    await tx.$queryRaw`SELECT id FROM customers WHERE id = ${input.customerId} FOR UPDATE`;
     const customers = (tx as unknown as Record<string, unknown>).customer as CustomerDelegate;
     const customer = await customers.findFirst({ where: { id: input.customerId, deletedAt: null } });
     if (!customer) throw siteCustomerNotFound();
+    const master = await tx.contract.findFirst({
+      where: { customerId: input.customerId, siteScoped: true },
+      select: { id: true, status: true },
+    });
+    if (input.contractId && (master?.id !== input.contractId || master.status === 'TERMINATED')) {
+      throw siteValidationFailed('An open contract belonging to the customer is required');
+    }
+    if (master && !input.contractId) {
+      throw siteValidationFailed('Create the site from the customer’s contract');
+    }
     const created = await createSiteRecord(tx, {
       customerId: input.customerId,
+      ...(input.contractId ? { contractId: input.contractId } : {}),
       name: input.name,
       status: 'ACTIVE',
       region: input.region ?? null,

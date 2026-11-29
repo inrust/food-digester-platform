@@ -310,11 +310,24 @@ export function toDeviceDto(
 async function loadActiveContracts(
   client: DbClient,
   deviceIds: readonly string[],
+  now: Date,
 ): Promise<Map<string, ContractDeviceRow['contract']>> {
   const map = new Map<string, ContractDeviceRow['contract']>();
   if (deviceIds.length === 0) return map;
   const rows = await contractDevices(client).findMany({
-    where: { deviceId: { in: [...deviceIds] }, status: 'ACTIVE' },
+    where: {
+      deviceId: { in: [...deviceIds] },
+      status: 'ACTIVE',
+      OR: [
+        { termId: null },
+        {
+          validFrom: { lte: now },
+          validTo: { gt: now },
+          contract: { status: { in: ['EFFECTIVE', 'EXPIRING_SOON'] } },
+          term: { status: 'SIGNED' },
+        },
+      ],
+    },
     include: { contract: { select: { id: true, contractNumber: true, name: true, status: true, endAt: true } } },
   });
   for (const row of rows) if (!map.has(row.deviceId)) map.set(row.deviceId, row.contract);
@@ -326,10 +339,14 @@ export interface DeviceWithContract {
   readonly contract: ContractDeviceRow['contract'] | null;
 }
 
-export async function findDeviceById(client: DbClient, id: string): Promise<DeviceWithContract | null> {
+export async function findDeviceById(
+  client: DbClient,
+  id: string,
+  now = new Date(),
+): Promise<DeviceWithContract | null> {
   const row = await devices(client).findFirst({ where: { id }, include: DEVICE_INCLUDE });
   if (!row) return null;
-  const contracts = await loadActiveContracts(client, [row.id]);
+  const contracts = await loadActiveContracts(client, [row.id], now);
   return { row, contract: contracts.get(row.id) ?? null };
 }
 
@@ -421,6 +438,7 @@ export async function listDevices(client: DbClient, options: DeviceListOptions):
   const contracts = await loadActiveContracts(
     client,
     page.map((r) => r.id),
+    options.now,
   );
   const last = page[page.length - 1];
   return {

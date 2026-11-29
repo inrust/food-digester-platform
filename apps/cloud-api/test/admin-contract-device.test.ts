@@ -442,25 +442,44 @@ describe('契约一致性', () => {
 });
 
 test('R11 日期合约关联默认使用半开窗口，相邻可写，重叠失败且不留下部分关联', async () => {
-  const { customerId, siteId } = await plantContract();
+  const { id: customerId } = await prisma.customer.create({ data: { name: 'R11 历史客户' } });
+  const { id: siteId } = await prisma.site.create({ data: { customerId, name: 'R11 历史站点' } });
   const ctx = { customerId, siteId };
   const d1 = await plantDevice(ctx);
   const d2 = await plantDevice(ctx);
   const contracts = createAdminContractHandlers({ client: prisma, now });
-  const create = async (label: string, date: string) => {
-    const res = await contracts.create(
-      req(superAdmin, {
-        body: { contractNumber: `R11-${seq}-${label}`, name: label, customerId, startDate: date, endDate: date },
-      }),
-    );
-    assert.equal(res.status, 201);
-    return (res.body as { data: { contractId: string } }).data.contractId;
-  };
+  const res = await contracts.create(
+    req(superAdmin, {
+      body: {
+        contractNumber: `R11-${seq}-leap`,
+        name: 'leap',
+        customerId,
+        startDate: '2028-02-29',
+        endDate: '2028-02-29',
+      },
+    }),
+  );
+  assert.equal(res.status, 201);
+  const leapDay = (res.body as { data: { contractId: string } }).data.contractId;
+  const original = await prisma.contract.findUniqueOrThrow({ where: { id: leapDay } });
 
+  // 迁移前同一客户可有多个历史合约，保留这些记录的关联窗口回归。
+  const seedLegacy = async (label: string, startAt: Date, endAt: Date) => {
+    const row = await prisma.contract.create({
+      data: {
+        contractNumber: `R11-${seq}-${label}`,
+        name: label,
+        customerId,
+        startAt,
+        endAt,
+        createdBy: superAdmin.actorId,
+      },
+    });
+    return row.id;
+  };
+  const nextDay = await seedLegacy('next', original.endAt, new Date('2028-03-01T16:00:00Z'));
+  const overlapping = await seedLegacy('overlap', original.startAt, original.endAt);
   const h = handlers();
-  const leapDay = await create('leap', '2028-02-29');
-  const nextDay = await create('next', '2028-03-01');
-  const overlapping = await create('overlap', '2028-02-29');
   assert.equal((await bind(h, leapDay, [d1])).status, 201);
   assert.equal((await bind(h, overlapping, [d2, d1])).status, 409);
   assert.equal(await prisma.contractDevice.count({ where: { contractId: overlapping } }), 0);

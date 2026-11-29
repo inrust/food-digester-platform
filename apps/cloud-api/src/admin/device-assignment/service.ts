@@ -17,7 +17,7 @@
  * 首次分配的 DOM-01 状态历史（lifecycle Onboarded→Assigned）同事务落库。
  */
 import type { DbClient } from '@fdp/database';
-import { audited } from '@fdp/database';
+import { audited, recordAudit } from '@fdp/database';
 import { transitionLifecycle } from '@fdp/domain';
 import { AuthError, requirePermission } from '@fdp/auth';
 import type { ActorContext } from '@fdp/auth';
@@ -226,6 +226,17 @@ export async function assignDevice(
     ) {
       throw assignmentConflict('The device assignment changed concurrently; refresh and retry');
     }
+    const lease = await tx.contractDevice.findFirst({
+      where: {
+        deviceId: input.deviceId,
+        termId: { not: null },
+        status: 'ACTIVE',
+        OR: [{ validTo: null }, { validTo: { gt: now() } }],
+      },
+      select: { id: true },
+    });
+    if (lease)
+      throw assignmentConflict('End the current and scheduled contract associations before transferring the device');
     if (input.newSite !== undefined)
       siteId = (await createSite(tx, actor, { ...input.newSite, customerId: input.customerId })).id;
     if (siteId === undefined) throw assignmentValidationFailed('siteId is required');
@@ -305,22 +316,35 @@ export async function assignDevice(
     return toView(row, toLifecycle, ASSIGNMENT_CHANGED_NOTIFICATION, false);
   };
 
+  const audit = {
+    objectType: 'device',
+    objectId: input.deviceId,
+    action: 'device.assignment.assign',
+    reason,
+    actorId: actor.actorId,
+    actorRole: actor.roles[0],
+    customerId: input.customerId,
+  };
+  const auditAfter = ({ assignmentId, customerId, siteId, lifecycleStatus }: AssignmentView) => ({
+    assignmentId,
+    customerId,
+    siteId,
+    lifecycleStatus,
+  });
   try {
+    if (!('$connect' in rootClient)) {
+      const result = await execute(rootClient);
+      if (!result.replayed) {
+        await recordAudit(rootClient, { ...audit, result: 'SUCCESS', afterValue: auditAfter(result) });
+      }
+      return result;
+    }
     return await audited(
       rootClient,
       {
-        objectType: 'device',
-        objectId: input.deviceId,
-        action: 'device.assignment.assign',
-        reason,
-        actorId: actor.actorId,
-        actorRole: actor.roles[0],
-        customerId: input.customerId,
+        ...audit,
         auditSuccessWhen: (result) => !result.replayed,
-        afterValue: (result: unknown) => {
-          const { assignmentId, customerId, siteId, lifecycleStatus } = result as AssignmentView;
-          return { assignmentId, customerId, siteId, lifecycleStatus };
-        },
+        afterValue: (result: unknown) => auditAfter(result as AssignmentView),
       },
       execute,
     );

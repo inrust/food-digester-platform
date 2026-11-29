@@ -8,6 +8,8 @@ export type ContractStatus = 'DRAFT' | 'EFFECTIVE' | 'EXPIRING_SOON' | 'EXPIRED'
 /** Contract 视图（contact 最小权限：仅 SuperAdmin/Operator 可见，Auditor 为 null）。 */
 export interface ContractView {
   readonly contractId: string;
+  readonly siteScoped?: true;
+  readonly terms?: readonly ContractTermView[];
   readonly contractNumber: string;
   readonly name: string;
   readonly customerId: string;
@@ -25,6 +27,18 @@ export interface ContractView {
   readonly updatedAt: string;
 }
 
+export interface ContractTermView {
+  readonly termId: string;
+  readonly startAt: string;
+  readonly endAt: string;
+  readonly status: 'DRAFT' | 'SIGNED' | 'TERMINATED';
+  readonly customerName: string | null;
+  readonly contact: string | null;
+  readonly sites: readonly (ContractDeviceSiteView & { readonly id: string; readonly address: string | null })[] | null;
+  readonly terminatedAt: string | null;
+  readonly terminationReason: string | null;
+}
+
 // ---------- 关联设备（BE-CON-02） ----------
 
 export interface ContractDeviceSiteView {
@@ -37,6 +51,8 @@ export type AssociationStatus = 'ACTIVE' | 'ENDED';
 
 export interface ContractDeviceAssociationView {
   readonly associationId: string;
+  readonly siteId?: string;
+  readonly termId?: string;
   readonly deviceId: string;
   readonly customerId: string;
   readonly validFrom: string;

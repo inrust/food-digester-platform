@@ -20,7 +20,7 @@ export interface ContractListFilter {
   readonly contractNumber?: string | null;
 }
 
-function buildQuery(filter: ContractListFilter): string {
+function buildQuery(filter: object): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filter)) {
     if (value !== undefined && value !== null && value !== '') params.set(key, String(value));
@@ -49,6 +49,7 @@ export type ContractCreateInput = (
 ) & {
   readonly contractNumber: string;
   readonly name: string;
+  readonly siteScoped?: true;
   readonly contact?: string;
   readonly startDate: string;
   readonly endDate: string;
@@ -99,16 +100,28 @@ export async function activateContract(
   return response.data;
 }
 
+export interface NextContractTermInput {
+  readonly newStartDate?: string;
+  readonly resign?: true;
+  readonly deviceIds?: readonly string[];
+}
+
+export interface ContractBindingScope {
+  readonly siteId: string;
+  readonly termId?: string;
+}
+
 export async function renewContract(
   api: ApiClient,
   contractId: string,
   newEndDate: string,
   reason: string,
   version: number,
+  nextTerm?: NextContractTermInput,
 ): Promise<ContractView> {
   const response = await api.request<{ data: ContractView }>(
     `/admin/contracts/${encodeURIComponent(contractId)}/renew`,
-    { method: 'POST', body: { newEndDate, reason }, ifMatch: version },
+    { method: 'POST', body: { newEndDate, reason, ...nextTerm }, ifMatch: version },
   );
   return response.data;
 }
@@ -141,9 +154,10 @@ export async function listContractDevices(
 export async function listAvailableDevices(
   api: ApiClient,
   contractId: string,
+  scope?: ContractBindingScope | { readonly continuation: true },
 ): Promise<readonly AvailableDeviceView[]> {
   const response = await api.request<{ data: AvailableDeviceView[] }>(
-    `/admin/contracts/${encodeURIComponent(contractId)}/available-devices`,
+    `/admin/contracts/${encodeURIComponent(contractId)}/available-devices${scope ? buildQuery(scope) : ''}`,
   );
   return response.data;
 }
@@ -163,10 +177,11 @@ export async function bindContractDevices(
   contractId: string,
   deviceIds: readonly string[],
   reason: string,
+  scope?: ContractBindingScope,
 ): Promise<readonly string[]> {
   const response = await api.request<{ data: { bound: string[] } }>(
     `/admin/contracts/${encodeURIComponent(contractId)}/devices/bind`,
-    { method: 'POST', body: { deviceIds: [...deviceIds], reason } },
+    { method: 'POST', body: { deviceIds: [...deviceIds], reason, ...scope } },
   );
   return response.data.bound;
 }
@@ -174,12 +189,13 @@ export async function bindContractDevices(
 export async function unbindContractDevices(
   api: ApiClient,
   contractId: string,
-  deviceIds: readonly string[],
+  ids: readonly string[],
   reason: string,
+  useAssociationIds = false,
 ): Promise<readonly string[]> {
   const response = await api.request<{ data: { unbound: string[] } }>(
     `/admin/contracts/${encodeURIComponent(contractId)}/devices/unbind`,
-    { method: 'POST', body: { deviceIds: [...deviceIds], reason } },
+    { method: 'POST', body: { [useAssociationIds ? 'associationIds' : 'deviceIds']: [...ids], reason } },
   );
   return response.data.unbound;
 }

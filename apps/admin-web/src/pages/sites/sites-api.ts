@@ -8,6 +8,7 @@ import type { SiteInput, SiteStatus, SiteView } from './types.js';
 export interface SiteListFilter {
   readonly keyword?: string | null;
   readonly customerId?: string | null;
+  readonly contractId?: string;
   readonly region?: string | null;
   readonly subregion?: string | null;
   readonly status?: SiteStatus | null;
@@ -26,6 +27,7 @@ export async function fetchSites(
   const params = new URLSearchParams();
   if (filter?.keyword?.trim()) params.set('keyword', filter.keyword.trim());
   if (filter?.customerId) params.set('customerId', filter.customerId);
+  if (filter?.contractId) params.set('contractId', filter.contractId);
   if (filter?.region) params.set('region', filter.region);
   if (filter?.subregion) params.set('subregion', filter.subregion);
   if (filter?.status) params.set('status', filter.status);
@@ -43,10 +45,15 @@ export async function fetchSite(api: ApiClient, siteId: string): Promise<SiteVie
   return response.data;
 }
 
-export async function createSite(api: ApiClient, customerId: string, input: SiteInput): Promise<SiteView> {
+export async function createSite(
+  api: ApiClient,
+  customerId: string,
+  input: Pick<SiteInput, 'name'> & Partial<SiteInput>,
+  contractId?: string,
+): Promise<SiteView> {
   const response = await api.request<{ data: SiteView }>('/admin/sites', {
     method: 'POST',
-    body: { customerId, ...input },
+    body: { customerId, ...input, ...(contractId ? { contractId } : {}) },
   });
   return response.data;
 }

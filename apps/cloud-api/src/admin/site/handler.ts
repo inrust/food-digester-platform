@@ -108,6 +108,7 @@ export function createAdminSiteHandlers(deps: AdminSiteHandlerDeps): AdminSiteHa
     const actor = req.actor as ActorContext;
     const page = await listSites(deps.client, {
       customerId: effectiveCustomerFilter(actor, req.query?.customerId),
+      contractId: req.query?.contractId,
       region: req.query?.region,
       subregion: req.query?.subregion,
       status: req.query?.status,

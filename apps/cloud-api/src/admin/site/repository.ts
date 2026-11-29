@@ -17,6 +17,7 @@ export type SiteStatus = (typeof SITE_STATUSES)[number];
 export interface SiteRecord {
   readonly id: string;
   readonly customerId: string;
+  readonly contractId?: string | null;
   readonly name: string;
   readonly status: string;
   readonly region: string | null;
@@ -37,6 +38,7 @@ export interface SiteRecord {
 export interface SiteDto {
   readonly id: string;
   readonly customerId: string;
+  readonly contractId?: string | null;
   readonly name: string;
   readonly status: string;
   readonly region: string | null;
@@ -56,6 +58,7 @@ export function toSiteDto(record: SiteRecord): SiteDto {
   return {
     id: record.id,
     customerId: record.customerId,
+    ...(record.contractId ? { contractId: record.contractId } : {}),
     name: record.name,
     status: record.status,
     region: record.region,
@@ -103,6 +106,7 @@ export async function lockSite(client: DbClient, id: string): Promise<void> {
 export interface SiteListOptions {
   readonly keyword?: string | undefined;
   readonly customerId?: string | undefined;
+  readonly contractId?: string | undefined;
   readonly region?: string | undefined;
   readonly subregion?: string | undefined;
   readonly status?: string | undefined;
@@ -119,6 +123,7 @@ export async function listSites(client: DbClient, options: SiteListOptions): Pro
   const after = decodeKeysetCursor(options.cursor ?? null);
   const where: Record<string, unknown> = { deletedAt: null };
   if (options.customerId) where.customerId = options.customerId;
+  if (options.contractId) where.contractId = options.contractId;
   if (options.region) where.region = options.region;
   if (options.subregion) where.subregion = options.subregion;
   if (options.status) where.status = options.status;

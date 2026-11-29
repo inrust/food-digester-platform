@@ -26,11 +26,14 @@ import {
   CONTRACT_STATUS_LABELS,
   formatServicePeriod,
   gateContractAction,
+  canWriteContracts,
   validateContractForm,
   validateRenew,
 } from './contract-state.js';
 import type { ContractFormDraft } from './contract-state.js';
-import type { ContractUpdateInput } from './contracts-api.js';
+import { ContractSites, type ContractSiteInput } from './ContractSites.js';
+import type { SiteView } from '../sites/types.js';
+import type { ContractBindingScope, ContractUpdateInput, NextContractTermInput } from './contracts-api.js';
 import type {
   AvailableDeviceView,
   ContractDeviceAssociationView,
@@ -53,13 +56,30 @@ export interface ContractDetailPageProps {
   readonly licenses?: Readonly<Record<string, DeviceLicenseSummaryView | null>>;
   readonly licenseError?: unknown;
   readonly onOpenLicense: (licenseId: string, deviceId?: string) => void;
-  readonly onListAvailable: () => Promise<readonly AvailableDeviceView[]>;
+  readonly onListSites: (contractId: string) => Promise<readonly SiteView[]>;
+  readonly onCreateSite?: ((input: ContractSiteInput) => Promise<SiteView>) | undefined;
+  readonly onListAvailable: (
+    scope?: ContractBindingScope | { readonly continuation: true },
+  ) => Promise<readonly AvailableDeviceView[]>;
   readonly onEdit: (input: ContractUpdateInput, version: number) => Promise<ContractView>;
   readonly onActivate: (reason: string, version: number) => Promise<ContractView>;
-  readonly onRenew: (newEndDate: string, reason: string, version: number) => Promise<ContractView>;
+  readonly onRenew: (
+    newEndDate: string,
+    reason: string,
+    version: number,
+    next?: NextContractTermInput,
+  ) => Promise<ContractView>;
   readonly onTerminate: (reason: string, version: number) => Promise<ContractView>;
-  readonly onBind: (deviceIds: readonly string[], reason: string) => Promise<readonly string[]>;
-  readonly onUnbind: (deviceIds: readonly string[], reason: string) => Promise<readonly string[]>;
+  readonly onBind: (
+    deviceIds: readonly string[],
+    reason: string,
+    scope?: ContractBindingScope,
+  ) => Promise<readonly string[]>;
+  readonly onUnbind: (
+    ids: readonly string[],
+    reason: string,
+    useAssociationIds?: boolean,
+  ) => Promise<readonly string[]>;
   readonly onBack: () => void;
   readonly onRefresh: () => void;
 }
@@ -72,7 +92,7 @@ type ConfirmTarget =
     }
   | {
       readonly kind: 'unbind';
-      readonly deviceIds: readonly string[];
+      readonly ids: readonly string[];
     };
 export function ContractDetailPage({
   role,
@@ -86,6 +106,8 @@ export function ContractDetailPage({
   licenseError,
   onOpenLicense,
   onListAvailable,
+  onListSites,
+  onCreateSite,
   onEdit,
   onActivate,
   onRenew,
@@ -103,6 +125,13 @@ export function ContractDetailPage({
   const [editReason, setEditReason] = useState('');
   const [renewEndDate, setRenewEndDate] = useState<string | null>(null);
   const [renewReason, setRenewReason] = useState('');
+  const [renewStartDate, setRenewStartDate] = useState('');
+  const [renewDevices, setRenewDevices] = useState<readonly string[]>([]);
+  const [renewCandidates, setRenewCandidates] = useState<readonly AvailableDeviceView[] | null>(null);
+  const [renewCandidatesError, setRenewCandidatesError] = useState<{ error: unknown } | null>(null);
+  const renewRequest = useRef(0);
+  const [bindSite, setBindSite] = useState('');
+  const [bindTerm, setBindTerm] = useState('');
   const [confirm, setConfirm] = useState<ConfirmTarget | null>(null);
   const [bindOpen, setBindOpen] = useState(false);
   const [available, setAvailable] = useState<readonly AvailableDeviceView[] | null>(null);
@@ -150,20 +179,57 @@ export function ContractDetailPage({
     );
   }
   const status = contract.derivedStatus;
-  const gate = (action: Parameters<typeof gateContractAction>[0]) => gateContractAction(action, status, role);
+  const resign = contract.siteScoped === true && status === 'TERMINATED';
+  const gate = (action: Parameters<typeof gateContractAction>[0]) => {
+    if (canWriteContracts(role) && contract.siteScoped) {
+      if (resign && (action === 'renew' || action === 'edit')) return null;
+      if (status === 'DRAFT' && action === 'unbind') return null;
+    }
+    return gateContractAction(action, status, role);
+  };
+  const bindableTerms = (contract.terms ?? []).filter(
+    (term) => term.status !== 'TERMINATED' && Date.parse(term.endAt) > Date.now(),
+  );
+  const loadRenewCandidates = () => {
+    const request = ++renewRequest.current;
+    setRenewCandidates(null);
+    setRenewCandidatesError(null);
+    void onListAvailable({ continuation: true }).then(
+      (candidates) => {
+        if (request === renewRequest.current) setRenewCandidates(candidates);
+      },
+      (error: unknown) => {
+        if (request === renewRequest.current) setRenewCandidatesError({ error });
+      },
+    );
+  };
+  const closeRenew = () => {
+    renewRequest.current += 1;
+    setRenewEndDate(null);
+  };
   const startDate = displayContractDate(contract.startAt, 'start');
   const endDate = displayContractDate(contract.endAt, 'end');
   const editFieldErrors = editDraft !== null ? validateContractForm(editDraft, contract) : null;
-  const renewError = renewEndDate !== null ? validateRenew(renewEndDate, contract.endAt) : null;
+  const needsStart = contract.siteScoped && (resign || status === 'EXPIRED');
+  const renewError =
+    renewEndDate === null
+      ? null
+      : (needsStart && !renewStartDate) ||
+          (contract.siteScoped && renewStartDate && (!renewEndDate || renewEndDate < renewStartDate))
+        ? translate('contract.termStartRequired')
+        : contract.siteScoped && renewStartDate
+          ? null
+          : validateRenew(renewEndDate, contract.endAt);
   const closeBind = () => {
     availableRequest.current += 1;
     setBindOpen(false);
   };
-  const loadAvailable = () => {
+  const loadAvailable = (scope?: ContractBindingScope) => {
     const request = ++availableRequest.current;
     setAvailable(null);
     setAvailableFailure(null);
-    void onListAvailable().then(
+    if (contract.siteScoped && !scope) return;
+    void onListAvailable(scope).then(
       (devices) => {
         if (request === availableRequest.current) setAvailable(devices);
       },
@@ -177,6 +243,8 @@ export function ContractDetailPage({
     setActionError(null);
     setBindSelected([]);
     setBindReason('');
+    setBindSite('');
+    setBindTerm(bindableTerms[0]?.termId ?? '');
     loadAvailable();
   };
   const submitEdit = () =>
@@ -197,7 +265,18 @@ export function ContractDetailPage({
   const submitRenew = () =>
     runAction(async () => {
       if (renewEndDate === null || renewError !== null) return '';
-      await onRenew(renewEndDate, renewReason.trim(), contract.version);
+      await onRenew(
+        renewEndDate,
+        renewReason.trim(),
+        contract.version,
+        contract.siteScoped
+          ? {
+              ...(renewStartDate ? { newStartDate: renewStartDate } : {}),
+              ...(resign ? { resign: true } : {}),
+              deviceIds: renewDevices,
+            }
+          : undefined,
+      );
       setRenewEndDate(null);
       setRenewReason('');
       return translate('page.58d9c1174d71');
@@ -213,14 +292,18 @@ export function ContractDetailPage({
         await onTerminate(reason, contract.version);
         return translate('page.4756cd8c8d38');
       }
-      const unbound = await onUnbind(confirm.deviceIds, reason);
+      const unbound = await onUnbind(confirm.ids, reason, contract.siteScoped);
       setUnbindSelected([]);
       return translate('page.5a10408b3625') + ' ' + unbound.length + (' ' + translate('page.c03d33d5de04'));
     });
   const submitBind = () =>
     runAction(async () => {
       if (bindSelected.length === 0) return '';
-      const bound = await onBind(bindSelected, bindReason.trim());
+      const bound = await onBind(
+        bindSelected,
+        bindReason.trim(),
+        bindSite ? { siteId: bindSite, ...(bindTerm ? { termId: bindTerm } : {}) } : undefined,
+      );
       closeBind();
       return translate('page.1efeec44018f') + ' ' + bound.length + (' ' + translate('page.ff58c8e551d7'));
     });
@@ -293,6 +376,62 @@ export function ContractDetailPage({
         </section>
       </div>
 
+      {contract.siteScoped ? (
+        <>
+          <section className="detail-card" aria-label={translate('contract.ownedSites')}>
+            <h4>{translate('contract.ownedSites')}</h4>
+            <ContractSites
+              key={contract.contractId}
+              contractId={contract.contractId}
+              onList={onListSites}
+              onCreate={canWriteContracts(role) && !resign ? onCreateSite : undefined}
+            />
+          </section>
+          <section className="detail-card" data-testid="contract-terms" aria-label={translate('contract.terms')}>
+            <h4>{translate('contract.terms')}</h4>
+            <ul>
+              {contract.terms?.map((term) => (
+                <li key={term.termId} data-testid={`contract-term-${term.termId}`}>
+                  <strong>
+                    {displayContractDate(term.startAt, 'start')} – {displayContractDate(term.endAt, 'end')}
+                  </strong>
+                  {' · '}
+                  {translate(
+                    term.status === 'DRAFT'
+                      ? 'contract.termDraft'
+                      : term.status === 'TERMINATED'
+                        ? 'contract.termTerminated'
+                        : 'contract.termSigned',
+                  )}
+                  {term.terminatedAt ? (
+                    <p>
+                      <TimeText iso={term.terminatedAt} /> · {term.terminationReason}
+                    </p>
+                  ) : null}
+                  {term.customerName ? (
+                    <p>
+                      {term.customerName}
+                      {term.contact ? ` · ${term.contact}` : ''}
+                    </p>
+                  ) : null}
+                  {term.sites ? (
+                    <ul>
+                      {term.sites.map((site) => (
+                        <li key={site.id}>
+                          {[site.name, site.region, site.subregion, site.address].filter(Boolean).join(' · ')}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : term.status !== 'DRAFT' ? (
+                    <p>{translate('contract.snapshotUnavailable')}</p>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </section>
+        </>
+      ) : null}
+
       <section className="detail-card" aria-label={translate('page.f3ea6d345e2a')}>
         <h4>{translate('page.f3ea6d345e2a')}</h4>
         <div className="action-row">
@@ -334,9 +473,12 @@ export function ContractDetailPage({
               setActionError(null);
               setRenewEndDate('');
               setRenewReason('');
+              setRenewStartDate('');
+              setRenewDevices([]);
+              if (contract.siteScoped) loadRenewCandidates();
             }}
           >
-            {translate('page.f7d3735c18eb')}
+            {translate(resign ? 'contract.resign' : 'page.f7d3735c18eb')}
           </Button>
           <Button
             type="button"
@@ -370,7 +512,7 @@ export function ContractDetailPage({
               data-testid="contract-unbind-open"
               disabled={busy || unbindSelected.length === 0 || gate('unbind') !== null}
               {...(gate('unbind') !== null ? { title: gate('unbind') ?? '' } : {})}
-              onClick={() => setConfirm({ kind: 'unbind', deviceIds: unbindSelected })}
+              onClick={() => setConfirm({ kind: 'unbind', ids: unbindSelected })}
             >
               {translate('page.39bd5faf0fb5')}
             </Button>
@@ -407,57 +549,60 @@ export function ContractDetailPage({
                 </tr>
               </thead>
               <tbody>
-                {devices.rows.map(({ association, device }) => (
-                  <tr key={device.deviceId}>
-                    <td>
-                      {association.status === 'ACTIVE' ? (
-                        <Input
-                          type="checkbox"
-                          aria-label={translate('page.70b208202ce5') + ' ' + device.serialNumber}
-                          data-testid={`contract-unbind-check-${device.deviceId}`}
-                          checked={unbindSelected.includes(device.deviceId)}
-                          onChange={(event) =>
-                            setUnbindSelected(
-                              event.target.checked
-                                ? [...unbindSelected, device.deviceId]
-                                : unbindSelected.filter((id) => id !== device.deviceId),
-                            )
-                          }
+                {devices.rows.map(({ association, device }) => {
+                  const selectionId = contract.siteScoped ? association.associationId : device.deviceId;
+                  return (
+                    <tr key={association.associationId}>
+                      <td>
+                        {association.status === 'ACTIVE' ? (
+                          <Input
+                            type="checkbox"
+                            aria-label={translate('page.70b208202ce5') + ' ' + device.serialNumber}
+                            data-testid={`contract-unbind-check-${selectionId}`}
+                            checked={unbindSelected.includes(selectionId)}
+                            onChange={(event) =>
+                              setUnbindSelected(
+                                event.target.checked
+                                  ? [...unbindSelected, selectionId]
+                                  : unbindSelected.filter((id) => id !== selectionId),
+                              )
+                            }
+                          />
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td>{device.serialNumber}</td>
+                      <td>{device.alias ?? '—'}</td>
+                      <td>{device.site?.region ?? '—'}</td>
+                      <td>{device.site?.subregion ?? '—'}</td>
+                      <td>{device.site?.name ?? '—'}</td>
+                      <td>{device.firmwareVersion ?? '—'}</td>
+                      <td>
+                        <span data-testid={`contract-device-axes-${device.deviceId}`}>
+                          <FourAxisBadges
+                            status={{
+                              connectivity: device.connectivity,
+                              lifecycle: device.lifecycleStatus,
+                              operational: device.operationalStatus,
+                              license: device.licenseStatus,
+                            }}
+                          />
+                        </span>
+                      </td>
+                      <td>
+                        <LicenseSummary
+                          summary={licenses?.[device.deviceId] ?? null}
+                          onOpen={(id) => onOpenLicense(id, device.deviceId)}
                         />
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td>{device.serialNumber}</td>
-                    <td>{device.alias ?? '—'}</td>
-                    <td>{device.site?.region ?? '—'}</td>
-                    <td>{device.site?.subregion ?? '—'}</td>
-                    <td>{device.site?.name ?? '—'}</td>
-                    <td>{device.firmwareVersion ?? '—'}</td>
-                    <td>
-                      <span data-testid={`contract-device-axes-${device.deviceId}`}>
-                        <FourAxisBadges
-                          status={{
-                            connectivity: device.connectivity,
-                            lifecycle: device.lifecycleStatus,
-                            operational: device.operationalStatus,
-                            license: device.licenseStatus,
-                          }}
-                        />
-                      </span>
-                    </td>
-                    <td>
-                      <LicenseSummary
-                        summary={licenses?.[device.deviceId] ?? null}
-                        onOpen={(id) => onOpenLicense(id, device.deviceId)}
-                      />
-                    </td>
-                    <td>
-                      {formatServicePeriod(association.validFrom, association.validTo)}（
-                      {ASSOCIATION_STATUS_LABELS[association.status] ?? association.status}）
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td>
+                        {formatServicePeriod(association.validFrom, association.validTo)}（
+                        {ASSOCIATION_STATUS_LABELS[association.status] ?? association.status}）
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -484,27 +629,38 @@ export function ContractDetailPage({
                 <tr>
                   <th scope="col">{translate('device.hardwareId')}</th>
                   <th scope="col">{translate('page.a70a15135c37')}</th>
+                  {contract.siteScoped ? <th scope="col">{translate('contract.terms')}</th> : null}
                   <th scope="col">{translate('page.62e951a692ff')}</th>
                   <th scope="col">{translate('page.fcbd0932929e')}</th>
                   <th scope="col">{translate('page.76b9880829e0')}</th>
                 </tr>
               </thead>
               <tbody>
-                {associations.map((association) => (
-                  <tr key={association.associationId}>
-                    <td>
-                      {knownHardwareIds.get(association.deviceId) ??
-                        associatedDevices.get(association.deviceId)?.serialNumber ??
-                        '—'}
-                    </td>
-                    <td>{formatServicePeriod(association.validFrom, association.validTo)}</td>
-                    <td>{ASSOCIATION_STATUS_LABELS[association.status] ?? association.status}</td>
-                    <td>
-                      <TimeText iso={association.createdAt} />
-                    </td>
-                    <td>{association.endedAt !== null ? <TimeText iso={association.endedAt} /> : '—'}</td>
-                  </tr>
-                ))}
+                {associations.map((association) => {
+                  const term = contract.terms?.find((candidate) => candidate.termId === association.termId);
+                  const site = term?.sites?.find((candidate) => candidate.id === association.siteId);
+                  return (
+                    <tr key={association.associationId}>
+                      <td>
+                        {knownHardwareIds.get(association.deviceId) ??
+                          associatedDevices.get(association.deviceId)?.serialNumber ??
+                          '—'}
+                      </td>
+                      <td>{formatServicePeriod(association.validFrom, association.validTo)}</td>
+                      {contract.siteScoped ? (
+                        <td>
+                          {term ? displayContractDate(term.startAt, 'start') : '—'}
+                          {site ? ` · ${site.name}` : ''}
+                        </td>
+                      ) : null}
+                      <td>{ASSOCIATION_STATUS_LABELS[association.status] ?? association.status}</td>
+                      <td>
+                        <TimeText iso={association.createdAt} />
+                      </td>
+                      <td>{association.endedAt !== null ? <TimeText iso={association.endedAt} /> : '—'}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -600,14 +756,27 @@ export function ContractDetailPage({
 
       <Modal
         open={renewEndDate !== null}
-        title={translate('page.71549b1a320e')}
+        title={translate(resign ? 'contract.resign' : 'page.71549b1a320e')}
         testid="contract-renew-form"
-        onClose={() => setRenewEndDate(null)}
+        onClose={closeRenew}
       >
         {renewEndDate !== null ? (
           <div>
             {actionError !== null ? <ErrorNotice error={actionError} /> : null}
-            <p className="field-hint">{translate('contract.currentEndDate', { date: endDate })}</p>
+            {!resign ? <p className="field-hint">{translate('contract.currentEndDate', { date: endDate })}</p> : null}
+            {contract.siteScoped ? (
+              <div className="dialog-field">
+                <label htmlFor="contract-renew-start">{translate('contract.newTermStart')}</label>
+                <Input
+                  id="contract-renew-start"
+                  data-testid="contract-renew-start"
+                  type="date"
+                  value={renewStartDate}
+                  required={Boolean(needsStart)}
+                  onChange={(event) => setRenewStartDate(event.target.value)}
+                />
+              </div>
+            ) : null}
             <div className="dialog-field">
               <label htmlFor="contract-renew-end">{translate('page.540c7d9c2407')}</label>
               <Input
@@ -625,6 +794,38 @@ export function ContractDetailPage({
               </p>
             ) : null}
             <div className="dialog-field">
+              {contract.siteScoped && renewCandidatesError ? (
+                <ErrorNotice error={renewCandidatesError.error} onRefresh={loadRenewCandidates} />
+              ) : null}
+              {contract.siteScoped && !renewCandidates && !renewCandidatesError ? (
+                <p role="status">{translate('page.300ee3dee4dc')}</p>
+              ) : null}
+              {renewCandidates?.length ? (
+                <fieldset>
+                  <legend>{translate('contract.continueDevices')}</legend>
+                  {renewCandidates.map((candidate) => {
+                    const id = candidate.deviceId;
+                    return (
+                      <label key={id}>
+                        <Input
+                          type="checkbox"
+                          data-testid={`contract-renew-device-${id}`}
+                          checked={renewDevices.includes(id)}
+                          onChange={(event) =>
+                            setRenewDevices(
+                              event.target.checked
+                                ? [...renewDevices, id]
+                                : renewDevices.filter((deviceId) => id !== deviceId),
+                            )
+                          }
+                        />
+                        {deviceLabel(candidate)}
+                        {candidate.site ? ` · ${candidate.site.name}` : ''}
+                      </label>
+                    );
+                  })}
+                </fieldset>
+              ) : null}
               <label htmlFor="contract-renew-reason">{translate('page.c25db741afe8')}</label>
               <Input
                 id="contract-renew-reason"
@@ -635,17 +836,22 @@ export function ContractDetailPage({
               />
             </div>
             <div className="dialog-actions">
-              <Button type="button" onClick={() => setRenewEndDate(null)}>
+              <Button type="button" onClick={closeRenew}>
                 {translate('common.cancel')}
               </Button>
               <Button
                 type="button"
                 className="primary-button"
                 data-testid="contract-renew-submit"
-                disabled={busy || renewError !== null || renewReason.trim() === ''}
+                disabled={
+                  busy ||
+                  renewError !== null ||
+                  renewReason.trim() === '' ||
+                  (contract.siteScoped && renewCandidates === null)
+                }
                 onClick={() => void submitRenew()}
               >
-                {translate('page.2326e59ede1d')}
+                {translate(resign ? 'contract.resign' : 'page.2326e59ede1d')}
               </Button>
             </div>
           </div>
@@ -654,15 +860,61 @@ export function ContractDetailPage({
 
       <Modal open={bindOpen} title={translate('page.d3ca3e6b7106')} testid="contract-bind-form" onClose={closeBind}>
         {actionError !== null ? <ErrorNotice error={actionError} /> : null}
-        <p className="field-hint">{translate('page.816ff488d0a0')}</p>
+        <p className="field-hint">
+          {translate(contract.siteScoped ? 'contract.termScopeCandidate' : 'page.816ff488d0a0')}
+        </p>
+        {contract.siteScoped ? (
+          <>
+            {bindableTerms.length > 1 ? (
+              <div className="dialog-field">
+                <label htmlFor="contract-bind-term">{translate('contract.termSelect')}</label>
+                <select
+                  id="contract-bind-term"
+                  data-testid="contract-bind-term"
+                  value={bindTerm}
+                  onChange={(event) => {
+                    const termId = event.target.value;
+                    setBindTerm(termId);
+                    setBindSelected([]);
+                    loadAvailable(bindSite ? { siteId: bindSite, termId } : undefined);
+                  }}
+                >
+                  {bindableTerms.map((term) => (
+                    <option key={term.termId} value={term.termId}>
+                      {displayContractDate(term.startAt, 'start')} – {displayContractDate(term.endAt, 'end')}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+            <ContractSites
+              contractId={contract.contractId}
+              onList={onListSites}
+              selection={{
+                value: bindSite,
+                onSelect: (siteId) => {
+                  setBindSite(siteId);
+                  setBindSelected([]);
+                  loadAvailable(siteId ? { siteId, ...(bindTerm ? { termId: bindTerm } : {}) } : undefined);
+                },
+              }}
+            />
+          </>
+        ) : null}
         {availableFailure !== null ? (
           <div>
             <ErrorNotice error={availableFailure.error} />
-            <Button type="button" data-testid="contract-bind-retry" onClick={loadAvailable}>
+            <Button
+              type="button"
+              data-testid="contract-bind-retry"
+              onClick={() =>
+                loadAvailable(bindSite ? { siteId: bindSite, ...(bindTerm ? { termId: bindTerm } : {}) } : undefined)
+              }
+            >
               {translate('detail.retry')}
             </Button>
           </div>
-        ) : available === null ? (
+        ) : contract.siteScoped && !bindSite ? null : available === null ? (
           <div role="status" data-testid="contract-bind-loading">
             {translate('page.d360706fdd30')}
           </div>
@@ -727,7 +979,7 @@ export function ContractDetailPage({
               ? translate('page.cec6d632492e')
               : translate('page.80d59b5959b1') +
                 ' ' +
-                (confirm?.deviceIds.length ?? 0) +
+                (confirm?.ids.length ?? 0) +
                 (' ' + translate('page.e431f5fd249e'))
         }
         description={

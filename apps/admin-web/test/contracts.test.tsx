@@ -297,6 +297,8 @@ function renderNew(overrides: Partial<ContractNewPageProps> = {}) {
     canCreateCustomer: true,
     onRefreshCustomers: async () => {},
     onFindContract: async () => null,
+    onFindCustomerMaster: async () => null,
+    onListSites: async () => [],
     onOpenContract: () => {},
     onCreate: async (input) => {
       calls.created.push(input);
@@ -426,6 +428,7 @@ function renderDetail(overrides: Partial<ContractDetailPageProps> = {}) {
         entitlements: ['REMOTE_CONTROL'],
       },
     },
+    onListSites: async () => [],
     onListAvailable: async () => {
       calls.listedAvailable += 1;
       return [makeAvailable()];

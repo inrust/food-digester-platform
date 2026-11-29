@@ -41,6 +41,7 @@ model Customer {
 model Site {
   id           String    @id @default(uuid())
   customerId   String    @map("customer_id")
+  contractId   String?   @map("contract_id")
   name         String
   status       String    @default("ACTIVE") // ACTIVE | SUSPENDED（BE-CUS-02 停用）
   version      Int       @default(1) // 乐观锁（If-Match，BE-CUS-02）
@@ -55,10 +56,14 @@ model Site {
   updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz
   deletedAt    DateTime? @map("deleted_at") @db.Timestamptz
 
-  customer Customer @relation(fields: [customerId], references: [id])
-  devices  Device[]
+  customer        Customer         @relation(fields: [customerId], references: [id])
+  contract        Contract?        @relation(fields: [contractId, customerId], references: [id, customerId], onDelete: Restrict)
+  devices         Device[]
+  contractDevices ContractDevice[]
 
   @@unique([customerId, name])
+  @@unique([id, contractId])
+  @@index([contractId])
   @@map("sites")
 }
 
@@ -368,6 +373,7 @@ model Contract {
   name           String
   customerId     String   @map("customer_id")
   contact        String?
+  siteScoped     Boolean  @default(false) @map("site_scoped")
   startAt        DateTime @map("start_at") @db.Timestamptz
   endAt          DateTime @map("end_at") @db.Timestamptz
   // DRAFT | EFFECTIVE | EXPIRING_SOON | EXPIRED | TERMINATED；状态由显式动作与 evaluateAt 推导
@@ -379,9 +385,44 @@ model Contract {
 
   customer Customer         @relation(fields: [customerId], references: [id])
   devices  ContractDevice[]
+  sites    Site[]
+  terms    ContractTerm[]
   // CHECK (start_at < end_at) 见 migration.sql 自定义约束
 
+  @@unique([id, customerId])
   @@map("contracts")
+}
+
+model ContractTerm {
+  id                String    @id @default(uuid())
+  contractId        String    @map("contract_id")
+  startAt           DateTime  @map("start_at") @db.Timestamptz
+  endAt             DateTime  @map("end_at") @db.Timestamptz
+  status            String    @default("DRAFT")
+  customerName      String?   @map("customer_name")
+  contact           String?
+  sitesSnapshot     Json?     @map("sites_snapshot")
+  terminatedAt      DateTime? @map("terminated_at") @db.Timestamptz
+  terminationReason String?   @map("termination_reason")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  contract Contract         @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  devices  ContractDevice[]
+
+  @@unique([id, contractId])
+  @@index([contractId, startAt])
+  @@map("contract_terms")
+}
+
+model ContractScopeMigration {
+  id           String    @id
+  contractId   String    @map("contract_id")
+  signature    String
+  legacyLinks  Json?     @map("legacy_links")
+  rolledBackAt DateTime? @map("rolled_back_at") @db.Timestamptz
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("contract_scope_migrations")
 }
 
 model ContractDevice {
@@ -389,16 +430,21 @@ model ContractDevice {
   contractId String    @map("contract_id")
   deviceId   String    @map("device_id")
   customerId String    @map("customer_id")
+  siteId     String?   @map("site_id")
+  termId     String?   @map("term_id")
   validFrom  DateTime  @map("valid_from") @db.Timestamptz
   validTo    DateTime? @map("valid_to") @db.Timestamptz // null = 无限期
   status     String    @default("ACTIVE") // ACTIVE | ENDED
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
   endedAt    DateTime? @map("ended_at") @db.Timestamptz
 
-  contract Contract @relation(fields: [contractId], references: [id])
+  contract Contract      @relation(fields: [contractId], references: [id])
+  site     Site?         @relation(fields: [siteId, contractId], references: [id, contractId], onDelete: Restrict)
+  term     ContractTerm? @relation(fields: [termId, contractId], references: [id, contractId], onDelete: Restrict)
   // 排他约束（同设备有效关联时间段不重叠）见 migration.sql 自定义约束
 
   @@index([deviceId, status])
+  @@index([contractId, termId])
   @@map("contract_devices")
 }
 

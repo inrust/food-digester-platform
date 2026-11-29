@@ -19,6 +19,14 @@ import type { ActorContext } from '@fdp/auth';
 import { contractConflict, contractNotFound, contractValidationFailed } from '../contract/errors.js';
 import { DEFAULT_CONNECTIVITY_THRESHOLD_MS, DEVICE_INCLUDE, deriveConnectivity } from '../device/repository.js';
 import type { DeviceRow } from '../device/repository.js';
+import {
+  CONTRACT_SITE_DEVICE_LIFECYCLES,
+  listTermContinuations,
+  lockContractScope,
+  requireOwnedSite,
+  termForBinding,
+} from '../contract/terms.js';
+import { assignDevice } from '../device-assignment/service.js';
 import { EFFECTIVE_LICENSE_STATUSES } from '../customer/repository.js';
 
 export interface ContractDeviceDeps {
@@ -28,6 +36,8 @@ export interface ContractDeviceDeps {
 
 export interface ContractDeviceAssociationView {
   readonly associationId: string;
+  readonly siteId?: string;
+  readonly termId?: string;
   readonly deviceId: string;
   readonly customerId: string;
   readonly validFrom: string;
@@ -78,11 +88,14 @@ interface ContractRowLite {
   readonly startAt: Date;
   readonly endAt: Date;
   readonly status: string;
+  readonly siteScoped?: boolean;
 }
 
 interface AssociationRow {
   readonly id: string;
   readonly contractId: string;
+  readonly siteId?: string | null;
+  readonly termId?: string | null;
   readonly deviceId: string;
   readonly customerId: string;
   readonly validFrom: Date;
@@ -129,6 +142,7 @@ function isOverlapViolation(err: unknown): boolean {
 function toAssociationView(row: AssociationRow): ContractDeviceAssociationView {
   return {
     associationId: row.id,
+    ...(row.siteId && row.termId ? { siteId: row.siteId, termId: row.termId } : {}),
     deviceId: row.deviceId,
     customerId: row.customerId,
     validFrom: row.validFrom.toISOString(),
@@ -169,10 +183,23 @@ async function loadAndCheckDevices(
   client: DbClient,
   contract: ContractRowLite,
   deviceIds: readonly string[],
+  siteId?: string,
 ): Promise<DeviceRow[]> {
   const rows = await devices(client).findMany({ where: { id: { in: [...deviceIds] } }, include: DEVICE_INCLUDE });
   if (rows.length !== deviceIds.length) throw contractNotFound();
   for (const row of rows) {
+    if (siteId) {
+      if (
+        (row.customerId === contract.customerId &&
+          row.siteId === siteId &&
+          (CONTRACT_SITE_DEVICE_LIFECYCLES as readonly string[]).includes(row.lifecycleStatus)) ||
+        (row.customerId === null && row.siteId === null && row.lifecycleStatus === 'Onboarded')
+      )
+        continue;
+      throw contractConflict(
+        `The device ${row.serialNumber} must be onboarded and unassigned or assigned to the selected site`,
+      );
+    }
     if (row.customerId !== contract.customerId) {
       throw contractConflict(`The device ${row.id} does not belong to the contract customer`);
     }
@@ -191,9 +218,9 @@ export async function listContractDevices(
   contractId: string,
 ): Promise<ContractDeviceDetailView[]> {
   const now = deps.now?.() ?? new Date();
-  await loadContract(deps.client, contractId);
+  const contract = await loadContract(deps.client, contractId);
   const rows = await associations(deps.client).findMany({
-    where: { contractId, status: 'ACTIVE' },
+    where: { contractId, status: 'ACTIVE', ...(contract.siteScoped ? { validTo: { gt: now } } : {}) },
     orderBy: { createdAt: 'asc' },
   });
   if (rows.length === 0) return [];
@@ -214,15 +241,60 @@ export async function listContractDevices(
 export async function listAvailableDevices(
   deps: ContractDeviceDeps,
   contractId: string,
+  scope?: { siteId?: string | undefined; termId?: string | undefined; continuation?: boolean | undefined },
+  actor?: ActorContext,
 ): Promise<AvailableDeviceView[]> {
   const contract = await loadContract(deps.client, contractId);
-  const active = await associations(deps.client).findMany({ where: { status: 'ACTIVE' } });
-  const boundIds = new Set(active.map((r) => r.deviceId));
+  if (scope?.continuation) {
+    if (!contract.siteScoped || scope.siteId || scope.termId) {
+      throw contractValidationFailed(
+        'Continuation candidates require a site-scoped contract without a selected site or term',
+      );
+    }
+    return (await listTermContinuations(deps.client, contract)).map(
+      ({ id, site, serialNumber, model, alias, lifecycleStatus }) => ({
+        deviceId: id,
+        serialNumber,
+        model,
+        alias,
+        lifecycleStatus,
+        site,
+      }),
+    );
+  }
+  const site = contract.siteScoped ? await requireOwnedSite(deps.client, contractId, scope?.siteId) : undefined;
+  const window = site
+    ? await termForBinding(deps.client, contractId, deps.now?.() ?? new Date(), scope ?? {})
+    : undefined;
   const rows = await devices(deps.client).findMany({
-    where: { customerId: contract.customerId, lifecycleStatus: { not: 'Retired' } },
+    where: site
+      ? {
+          OR: [
+            {
+              customerId: contract.customerId,
+              siteId: site.id,
+              lifecycleStatus: { in: [...CONTRACT_SITE_DEVICE_LIFECYCLES] },
+            },
+            ...(actor?.roles[0] === 'PlatformSuperAdmin'
+              ? [{ customerId: null, siteId: null, lifecycleStatus: 'Onboarded' }]
+              : []),
+          ],
+        }
+      : { customerId: contract.customerId, lifecycleStatus: { not: 'Retired' } },
     include: DEVICE_INCLUDE,
-    orderBy: { id: 'asc' },
+    orderBy: site ? [{ serialNumber: 'asc' }, { id: 'asc' }] : { id: 'asc' },
   });
+  if (rows.length === 0) return [];
+  const active = await associations(deps.client).findMany({
+    where: {
+      status: 'ACTIVE',
+      deviceId: { in: rows.map((row) => row.id) },
+      ...(window
+        ? { validFrom: { lt: window.validTo }, OR: [{ validTo: null }, { validTo: { gt: window.validFrom } }] }
+        : {}),
+    },
+  });
+  const boundIds = new Set(active.map((r) => r.deviceId));
   return rows
     .filter((r) => !boundIds.has(r.id))
     .map((r) => ({
@@ -253,6 +325,8 @@ export async function listContractAssociations(
 
 export interface BindDevicesInput {
   readonly deviceIds: readonly string[];
+  readonly siteId?: string | undefined;
+  readonly termId?: string | undefined;
   /** 关联窗口（缺省 = 合同窗口）。 */
   readonly validFrom?: Date | undefined;
   readonly validTo?: Date | undefined;
@@ -276,21 +350,29 @@ export async function bindContractDevices(
   if (deviceIds.length === 0) throw contractValidationFailed('deviceIds must be a non-empty array');
   const contract = await loadContract(deps.client, contractId);
   assertContractAssociatable(contract.status as ContractStatus);
-  const validFrom = input.validFrom ?? contract.startAt;
-  const validTo = input.validTo ?? contract.endAt;
+  const now = deps.now?.() ?? new Date();
+  const site = contract.siteScoped ? await requireOwnedSite(deps.client, contractId, input.siteId) : undefined;
+  if (!site && (input.siteId || input.termId))
+    throw contractValidationFailed('Migrate the contract before using site or term scope');
+  const window = site ? await termForBinding(deps.client, contractId, now, input) : undefined;
+  // Resolve the requested window once, then revalidate it after locking the master and devices.
+  const validFrom = window?.validFrom ?? input.validFrom ?? contract.startAt;
+  const validTo = window?.validTo ?? input.validTo ?? contract.endAt;
   assertAssociationWindow(contract, validFrom, validTo);
-  await loadAndCheckDevices(deps.client, contract, deviceIds);
+  await loadAndCheckDevices(deps.client, contract, deviceIds, site?.id);
 
-  // 预检：同设备 ACTIVE 关联时间窗重叠（重复关联/重叠租期）→ 409；DB 排他约束兜底
-  const existing = await associations(deps.client).findMany({
-    where: { deviceId: { in: deviceIds }, status: 'ACTIVE' },
-  });
-  for (const row of existing) {
-    const existingTo = row.validTo ?? new Date('9999-12-31T00:00:00Z');
-    if (windowsOverlap(validFrom, validTo, row.validFrom, existingTo)) {
-      throw contractConflict(`The device ${row.deviceId} already has an overlapping active contract association`);
+  const assertNoOverlap = async (client: DbClient) => {
+    const existing = await associations(client).findMany({
+      where: { deviceId: { in: deviceIds }, status: 'ACTIVE' },
+    });
+    for (const row of existing) {
+      const existingTo = row.validTo ?? new Date('9999-12-31T00:00:00Z');
+      if (windowsOverlap(validFrom, validTo, row.validFrom, existingTo)) {
+        throw contractConflict('One or more selected devices already have an overlapping active contract association');
+      }
     }
-  }
+  };
+  await assertNoOverlap(deps.client);
 
   try {
     return await audited<BindDevicesResult>(
@@ -303,9 +385,15 @@ export async function bindContractDevices(
         actorId: actor.actorId,
         actorRole: actor.roles[0],
         customerId: contract.customerId,
-        afterValue: { deviceIds, validFrom: validFrom.toISOString(), validTo: validTo.toISOString() },
+        afterValue: {
+          deviceIds,
+          validFrom: validFrom.toISOString(),
+          validTo: validTo.toISOString(),
+          ...(site ? { siteId: site.id, termId: window?.term.id } : {}),
+        },
       },
       async (tx) => {
+        await lockContractScope(tx, contractId);
         for (const id of [...deviceIds].sort()) {
           await tx.$queryRaw`SELECT id FROM devices WHERE id = ${id} FOR UPDATE`;
         }
@@ -313,7 +401,30 @@ export async function bindContractDevices(
         const current = await loadContract(tx, contractId);
         assertContractAssociatable(current.status as ContractStatus);
         assertAssociationWindow(current, validFrom, validTo);
-        await loadAndCheckDevices(tx, current, deviceIds);
+        if (current.siteScoped !== contract.siteScoped)
+          throw contractConflict('The contract scope changed; refresh and retry');
+        if (site) {
+          await tx.$queryRaw`SELECT id FROM sites WHERE id = ${site.id} FOR UPDATE`;
+          await requireOwnedSite(tx, contractId, site.id);
+          await termForBinding(tx, contractId, now, { termId: window?.term.id, validFrom, validTo });
+        }
+        const checked = await loadAndCheckDevices(tx, current, deviceIds, site?.id);
+        await assertNoOverlap(tx);
+        for (const device of checked) {
+          if (site && device.customerId === null) {
+            await assignDevice(
+              tx,
+              actor,
+              {
+                deviceId: device.id,
+                customerId: current.customerId,
+                siteId: site.id,
+                reason: input.reason,
+              },
+              () => now,
+            );
+          }
+        }
         const created: ContractDeviceAssociationView[] = [];
         for (const deviceId of deviceIds) {
           const row = await associations(tx).create({
@@ -321,6 +432,7 @@ export async function bindContractDevices(
               contractId,
               deviceId,
               customerId: contract.customerId,
+              ...(site && window ? { siteId: site.id, termId: window.term.id } : {}),
               validFrom,
               validTo,
               status: 'ACTIVE',
@@ -339,10 +451,10 @@ export async function bindContractDevices(
   }
 }
 
-export interface UnbindDevicesInput {
-  readonly deviceIds: readonly string[];
-  readonly reason: string;
-}
+export type UnbindDevicesInput = { readonly reason: string } & (
+  | { readonly deviceIds: readonly string[]; readonly associationIds?: never }
+  | { readonly deviceIds?: never; readonly associationIds: readonly string[] }
+);
 
 export interface UnbindDevicesResult {
   readonly contractId: string;
@@ -360,18 +472,9 @@ export async function unbindContractDevices(
   input: UnbindDevicesInput,
 ): Promise<UnbindDevicesResult> {
   const now = deps.now?.() ?? new Date();
-  const deviceIds = [...new Set(input.deviceIds)];
-  if (deviceIds.length === 0) throw contractValidationFailed('deviceIds must be a non-empty array');
+  const ids = [...new Set(input.associationIds ?? input.deviceIds)];
+  if (ids.length === 0) throw contractValidationFailed('An association selection is required');
   const contract = await loadContract(deps.client, contractId);
-
-  const active = await associations(deps.client).findMany({
-    where: { contractId, deviceId: { in: deviceIds }, status: 'ACTIVE' },
-  });
-  const activeIds = new Set(active.map((r) => r.deviceId));
-  const missing = deviceIds.filter((id) => !activeIds.has(id));
-  if (missing.length > 0) {
-    throw contractConflict(`The device(s) ${missing.join(', ')} have no active association on this contract`);
-  }
 
   return audited<UnbindDevicesResult>(
     deps.client,
@@ -383,11 +486,30 @@ export async function unbindContractDevices(
       actorId: actor.actorId,
       actorRole: actor.roles[0],
       customerId: contract.customerId,
-      beforeValue: { deviceIds },
-      afterValue: { unbound: deviceIds },
+      beforeValue: input.associationIds ? { associationIds: ids } : { deviceIds: ids },
+      afterValue: (result: unknown) => ({ unbound: (result as UnbindDevicesResult).unbound }),
     },
     async (tx) => {
-      for (const id of [...deviceIds].sort()) {
+      await lockContractScope(tx, contractId);
+      const current = await loadContract(tx, contractId);
+      if (Boolean(current.siteScoped) !== Boolean(input.associationIds)) {
+        throw contractValidationFailed(
+          'Use associationIds for site-scoped contracts and deviceIds for legacy contracts',
+        );
+      }
+      const active = await associations(tx).findMany({
+        where: {
+          contractId,
+          status: 'ACTIVE',
+          ...(input.associationIds ? { id: { in: ids }, validTo: { gt: now } } : { deviceId: { in: ids } }),
+        },
+      });
+      const found = new Set(active.map((row) => (input.associationIds ? row.id : row.deviceId)));
+      if (ids.some((id) => !found.has(id))) {
+        throw contractConflict('One or more selected associations are no longer active on this contract');
+      }
+      const deviceIds = [...new Set(active.map((row) => row.deviceId))].sort();
+      for (const id of deviceIds) {
         await tx.$queryRaw`SELECT id FROM devices WHERE id = ${id} FOR UPDATE`;
       }
       // 闭合窗口：validTo = max(now, validFrom)（未来生效的关联解绑后为空区间，不再占排他约束）

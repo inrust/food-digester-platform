@@ -42,6 +42,16 @@
             "in": "query",
             "required": false,
             "schema": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] }
+          },
+          {
+            "name": "contractId",
+            "in": "query",
+            "required": false,
+            "description": "按所属合约主档筛选。",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         ],
         "responses": {
@@ -551,7 +561,12 @@
           "deviceCount": { "type": "integer", "minimum": 0, "description": "关联设备数量（统计，不分生命周期）" },
           "version": { "type": "integer", "minimum": 1, "description": "乐观锁版本（写操作经 If-Match 携带）" },
           "createdAt": { "$ref": "openapi-base.json#/components/schemas/UtcTimestamp" },
-          "updatedAt": { "$ref": "openapi-base.json#/components/schemas/UtcTimestamp" }
+          "updatedAt": { "$ref": "openapi-base.json#/components/schemas/UtcTimestamp" },
+          "contractId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "所属合约主档，历史未迁移站点省略。"
+          }
         }
       },
       "SiteCreateRequest": {
@@ -567,7 +582,12 @@
           "timezone": { "type": "string", "description": "IANA 时区标识；缺省 UTC" },
           "contactName": { "type": ["string", "null"], "maxLength": 200 },
           "contactPhone": { "type": ["string", "null"], "maxLength": 200 },
-          "contactEmail": { "type": ["string", "null"], "maxLength": 200 }
+          "contactEmail": { "type": ["string", "null"], "maxLength": 200 },
+          "contractId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "客户已有站点范围合约时必须指定该主档。"
+          }
         }
       },
       "SiteUpdateRequest": {

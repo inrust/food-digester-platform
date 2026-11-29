@@ -48,7 +48,34 @@
         "summary": "可关联设备（同 Customer、非 Retired、当前无 ACTIVE 关联）",
         "security": [{ "CognitoJwt": [] }],
         "parameters": [
-          { "name": "contractId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }
+          { "name": "contractId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } },
+          {
+            "name": "siteId",
+            "in": "query",
+            "required": false,
+            "description": "站点范围合约必填。",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "termId",
+            "in": "query",
+            "required": false,
+            "description": "可选签约期。",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "continuation",
+            "in": "query",
+            "required": false,
+            "description": "续约或重新签约时列出原站点仍符合条件的设备。与 siteId、termId 互斥。",
+            "schema": { "type": "boolean", "const": true }
+          }
         ],
         "responses": {
           "200": {
@@ -197,23 +224,54 @@
           "deviceIds": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
           "validFrom": {
             "$ref": "openapi-base.json#/components/schemas/UtcTimestamp",
-            "description": "关联窗口起点（缺省 = 合同 startAt；必须落在合同窗口内）"
+            "description": "关联起点，站点范围合约必须落在所选签约期。"
           },
           "validTo": {
             "$ref": "openapi-base.json#/components/schemas/UtcTimestamp",
-            "description": "关联窗口终点（缺省 = 合同 endAt）"
+            "description": "关联终点，默认所选签约期的终点。"
           },
-          "reason": { "type": "string", "minLength": 1, "maxLength": 500 }
+          "reason": { "type": "string", "minLength": 1, "maxLength": 500 },
+          "siteId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "站点范围合约必填，且须属于同一主档。"
+          },
+          "termId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "可选签约期，默认选最新的开放签约期。"
+          }
         }
       },
       "UnbindDevicesRequest": {
         "type": "object",
-        "required": ["deviceIds", "reason"],
+        "required": ["reason"],
         "additionalProperties": false,
         "properties": {
           "deviceIds": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
-          "reason": { "type": "string", "minLength": 1, "maxLength": 500 }
-        }
+          "reason": { "type": "string", "minLength": 1, "maxLength": 500 },
+          "associationIds": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "站点范围合约中明确选择关闭的商业关联。"
+          }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "deviceIds"
+            ]
+          },
+          {
+            "required": [
+              "associationIds"
+            ]
+          }
+        ]
       },
       "ContractDeviceAssociation": {
         "type": "object",
@@ -236,7 +294,15 @@
           "validTo": { "type": ["string", "null"], "format": "date-time", "description": "租期展示值（解绑后闭合）" },
           "status": { "type": "string", "enum": ["ACTIVE", "ENDED"] },
           "createdAt": { "$ref": "openapi-base.json#/components/schemas/UtcTimestamp" },
-          "endedAt": { "type": ["string", "null"], "format": "date-time" }
+          "endedAt": { "type": ["string", "null"], "format": "date-time" },
+          "siteId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "termId": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
       "ContractDeviceSite": {

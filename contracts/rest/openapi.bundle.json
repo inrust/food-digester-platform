@@ -47,12 +47,12 @@
       },
       {
         "file": "admin-contract-api.json",
-        "sha256": "e4868caa99333e3bac08f2e6da1aa7253b1b9afa98b7c72ea65370bf2c741a1c",
+        "sha256": "59c1393e608b46badb9040f572ec48002920768870c13e2b1519fb50814275f6",
         "status": "implemented"
       },
       {
         "file": "admin-contract-device-api.json",
-        "sha256": "b60f768a2e3cb127a27ee6c4a87409a19b61bb40724f4c9467a706ef52bca1d5",
+        "sha256": "324d6251d089c273fc01bf2957b653751db5202c49f1c56dd9195d34f7e99787",
         "status": "implemented"
       },
       {
@@ -137,7 +137,7 @@
       },
       {
         "file": "admin-site-api.json",
-        "sha256": "853b06615bbae32f6c4d8ed1799dbaf341f5f04489a43aa3622b9d7e6ffec93a",
+        "sha256": "c2d2c093f1b1e518c3d2b668e2f71cde1b42a108daad3db60e19e879aa9f80d2",
         "status": "implemented"
       },
       {
@@ -3030,6 +3030,36 @@
             "schema": {
               "type": "string",
               "minLength": 1
+            }
+          },
+          {
+            "name": "siteId",
+            "in": "query",
+            "required": false,
+            "description": "站点范围合约必填。",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "termId",
+            "in": "query",
+            "required": false,
+            "description": "可选签约期。",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "continuation",
+            "in": "query",
+            "required": false,
+            "description": "续约或重新签约时列出原站点仍符合条件的设备。与 siteId、termId 互斥。",
+            "schema": {
+              "type": "boolean",
+              "const": true
             }
           }
         ],
@@ -8557,6 +8587,16 @@
                 "ACTIVE",
                 "SUSPENDED"
               ]
+            }
+          },
+          {
+            "name": "contractId",
+            "in": "query",
+            "required": false,
+            "description": "按所属合约主档筛选。",
+            "schema": {
+              "type": "string",
+              "minLength": 1
             }
           }
         ],
@@ -14442,6 +14482,10 @@
           "reason": {
             "type": "string",
             "maxLength": 500
+          },
+          "siteScoped": {
+            "type": "boolean",
+            "description": "新建 Part1 合约主档，客户只能有一个主档。"
           }
         }
       },
@@ -14538,17 +14582,43 @@
         "properties": {
           "newEndDate": {
             "$ref": "#/components/schemas/AdminContractApi__ContractBusinessDate",
-            "description": "含当天。上海次日 00:00 必须晚于当前 endAt。"
+            "description": "含当天，上海次日 00:00 为排他边界。"
           },
           "newEndAt": {
             "$ref": "#/components/schemas/UtcTimestamp",
-            "description": "必须晚于当前 endAt"
+            "description": "排他终点，必须晚于新签约期起点。"
           },
           "reason": {
             "type": "string",
             "minLength": 1,
             "maxLength": 500
+          },
+          "newStartAt": {
+            "$ref": "#/components/schemas/UtcTimestamp",
+            "description": "新签约期起点。到期或终止后重新签约时须明确确认起点。"
+          },
+          "newStartDate": {
+            "$ref": "#/components/schemas/AdminContractApi__ContractBusinessDate"
+          },
+          "resign": {
+            "type": "boolean",
+            "description": "终止后在同一主档新增签约期。"
+          },
+          "deviceIds": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "选定延续原站点商业关联的设备。"
           }
+        },
+        "not": {
+          "required": [
+            "newStartAt",
+            "newStartDate"
+          ]
         }
       },
       "AdminContractApi__ContractEvaluateRequest": {
@@ -14645,6 +14715,18 @@
           },
           "updatedAt": {
             "$ref": "#/components/schemas/UtcTimestamp"
+          },
+          "siteScoped": {
+            "type": "boolean",
+            "const": true,
+            "description": "启用站点和签约期。"
+          },
+          "terms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminContractApi__ContractTerm"
+            },
+            "description": "合约详情返回的签约期及签约快照。"
           }
         }
       },
@@ -14715,6 +14797,111 @@
           }
         }
       },
+      "AdminContractApi__ContractTerm": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "termId",
+          "startAt",
+          "endAt",
+          "status",
+          "customerName",
+          "contact",
+          "sites",
+          "terminatedAt",
+          "terminationReason"
+        ],
+        "properties": {
+          "termId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "startAt": {
+            "$ref": "#/components/schemas/UtcTimestamp"
+          },
+          "endAt": {
+            "$ref": "#/components/schemas/UtcTimestamp"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "SIGNED",
+              "TERMINATED"
+            ]
+          },
+          "customerName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contact": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "审计员不显示联系方式。"
+          },
+          "sites": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "name",
+                "region",
+                "subregion",
+                "address"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "region": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "subregion": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "address": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "terminatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "terminationReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "AdminContractDeviceApi__BindDevicesRequest": {
         "type": "object",
         "required": [
@@ -14733,23 +14920,32 @@
           },
           "validFrom": {
             "$ref": "#/components/schemas/UtcTimestamp",
-            "description": "关联窗口起点（缺省 = 合同 startAt；必须落在合同窗口内）"
+            "description": "关联起点，站点范围合约必须落在所选签约期。"
           },
           "validTo": {
             "$ref": "#/components/schemas/UtcTimestamp",
-            "description": "关联窗口终点（缺省 = 合同 endAt）"
+            "description": "关联终点，默认所选签约期的终点。"
           },
           "reason": {
             "type": "string",
             "minLength": 1,
             "maxLength": 500
+          },
+          "siteId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "站点范围合约必填，且须属于同一主档。"
+          },
+          "termId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "可选签约期，默认选最新的开放签约期。"
           }
         }
       },
       "AdminContractDeviceApi__UnbindDevicesRequest": {
         "type": "object",
         "required": [
-          "deviceIds",
           "reason"
         ],
         "additionalProperties": false,
@@ -14766,8 +14962,29 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500
+          },
+          "associationIds": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "站点范围合约中明确选择关闭的商业关联。"
           }
-        }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "deviceIds"
+            ]
+          },
+          {
+            "required": [
+              "associationIds"
+            ]
+          }
+        ]
       },
       "AdminContractDeviceApi__ContractDeviceAssociation": {
         "type": "object",
@@ -14822,6 +15039,14 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "siteId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "termId": {
+            "type": "string",
+            "minLength": 1
           }
         }
       },
@@ -20655,6 +20880,11 @@
           },
           "updatedAt": {
             "$ref": "#/components/schemas/UtcTimestamp"
+          },
+          "contractId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "所属合约主档，历史未迁移站点省略。"
           }
         }
       },
@@ -20720,6 +20950,11 @@
               "null"
             ],
             "maxLength": 200
+          },
+          "contractId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "客户已有站点范围合约时必须指定该主档。"
           }
         }
       },

@@ -6,6 +6,7 @@ export interface ContractUpdateReadRow {
   readonly name: string;
   readonly customerId: string;
   readonly contact: string | null;
+  readonly siteScoped?: boolean;
   readonly startAt: Date;
   readonly endAt: Date;
   readonly status: string;
@@ -26,7 +27,7 @@ export async function readContractForUpdate(
     throw Error('CONTRACT_READ_CANDIDATE_REQUIRES_POOL1_TRANSACTION');
   const rows = await tx.$queryRaw<ContractUpdateReadRow[]>`
     SELECT id, contract_number AS "contractNumber", name, customer_id AS "customerId", contact,
-      start_at AS "startAt", end_at AS "endAt", status, version, created_by AS "createdBy",
+      site_scoped AS "siteScoped", start_at AS "startAt", end_at AS "endAt", status, version, created_by AS "createdBy",
       created_at AS "createdAt", updated_at AS "updatedAt"
     FROM "public"."contracts" WHERE id = ${id} LIMIT 1
   `;

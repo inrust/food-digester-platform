@@ -92,7 +92,9 @@ test('Schema 封闭：设备视图字段齐备/关联窗口/强制原因/批量�
   assert.deepEqual(bindReq.required.sort(), ['deviceIds', 'reason'].sort(), '批量关联强制原因');
   assert.equal(bindReq.properties.deviceIds.minItems, 1, '批量全成或全败语义入口');
   const unbindReq = doc.components.schemas.UnbindDevicesRequest;
-  assert.deepEqual(unbindReq.required.sort(), ['deviceIds', 'reason'].sort());
+  assert.deepEqual(unbindReq.required, ['reason']);
+  assert.deepEqual(unbindReq.oneOf, [{ required: ['deviceIds'] }, { required: ['associationIds'] }]);
+  assert.equal(unbindReq.properties.associationIds.minItems, 1);
   const detail = doc.components.schemas.ContractDeviceDetail;
   assert.deepEqual(detail.required.sort(), ['association', 'device'].sort());
 });

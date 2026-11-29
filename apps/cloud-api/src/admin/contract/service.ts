@@ -29,6 +29,15 @@ import {
 } from '@fdp/domain';
 import type { ContractSnapshot, ContractStatus } from '@fdp/domain';
 import { requirePermission } from '@fdp/auth';
+import {
+  CONTRACT_SITE_DEVICE_LIFECYCLES,
+  closeContractTerms,
+  lockContractScope,
+  readTerms,
+  signNextTerm,
+  snapshotSigningScope,
+} from './terms.js';
+import type { ContractTermView } from './terms.js';
 import { createCustomer } from '../customer/service.js';
 import type { ActorContext } from '@fdp/auth';
 import { contractConflict, contractNotFound, contractValidationFailed, contractVersionConflict } from './errors.js';
@@ -44,6 +53,8 @@ export interface ContractDeps {
 
 export interface ContractView {
   readonly contractId: string;
+  readonly siteScoped?: true;
+  readonly terms?: readonly ContractTermView[];
   readonly contractNumber: string;
   readonly name: string;
   readonly customerId: string;
@@ -90,6 +101,7 @@ function toSnapshot(row: ContractRow): ContractSnapshot {
 function toView(row: ContractRow, at: Date, actor: ActorContext): ContractView {
   return {
     contractId: row.id,
+    ...(row.siteScoped ? { siteScoped: true } : {}),
     contractNumber: row.contractNumber,
     name: row.name,
     customerId: row.customerId,
@@ -163,6 +175,7 @@ export type ContractCustomerInput =
 export type CreateContractInput = ContractCustomerInput & {
   readonly contractNumber: string;
   readonly name: string;
+  readonly siteScoped?: boolean;
   readonly contact?: string | undefined;
   readonly startAt: Date;
   readonly endAt: Date;
@@ -204,10 +217,16 @@ export async function createContract(
           if (!customer) throw contractNotFound();
           customerId = customer.id;
         }
+        await tx.$queryRaw`SELECT id FROM customers WHERE id = ${customerId} FOR UPDATE`;
+        const customerMaster = await contracts(tx).findFirst({
+          where: { customerId },
+        });
+        if (customerMaster) throw contractConflict('This customer has a contract master; open the existing contract');
         const row = await contracts(tx).create({
           data: {
             contractNumber: input.contractNumber,
             name: input.name,
+            ...(input.siteScoped ? { siteScoped: true } : {}),
             customerId,
             contact: input.contact ?? null,
             startAt: input.startAt,
@@ -216,6 +235,11 @@ export async function createContract(
             createdBy: actor.actorId,
           },
         });
+        if (row.siteScoped) {
+          await tx.contractTerm.create({
+            data: { contractId: row.id, startAt: row.startAt, endAt: row.endAt },
+          });
+        }
         return toView(row, at, actor);
       },
     );
@@ -259,14 +283,17 @@ export async function updateContract(
       afterValue: (result: unknown) => auditSnapshot(result as ContractView),
     },
     async (tx) => {
+      await lockContractScope(tx, input.contractId);
       const current = await observeContractLoad(
         () => loadContract(tx, input.contractId, deps.contractReadCandidate),
         deps.contractObserverCost,
       );
-      assertContractEditable(current.status as ContractStatus, {
-        touchesStartAt: input.startAt !== undefined,
-        touchesEndAt: input.endAt !== undefined,
-      });
+      if (!current.siteScoped || current.status !== 'TERMINATED' || input.startAt || input.endAt) {
+        assertContractEditable(current.status as ContractStatus, {
+          touchesStartAt: input.startAt !== undefined,
+          touchesEndAt: input.endAt !== undefined,
+        });
+      }
       const startAt = input.startAt ?? current.startAt;
       const endAt = input.endAt ?? current.endAt;
       assertContractWindow(startAt, endAt);
@@ -275,6 +302,20 @@ export async function updateContract(
       if (input.endAt !== undefined) data.endAt = endAt;
       if (input.name !== undefined) data.name = input.name;
       if (input.contact !== undefined) data.contact = input.contact;
+      if (current.siteScoped && current.status === 'DRAFT' && (input.startAt || input.endAt)) {
+        const outside = await tx.contractDevice.findFirst({
+          where: {
+            contractId: current.id,
+            status: 'ACTIVE',
+            OR: [{ validFrom: { lt: startAt } }, { validTo: { gt: endAt } }],
+          },
+        });
+        if (outside) throw contractConflict('Unbind devices whose lease falls outside the edited draft term');
+        await tx.contractTerm.updateMany({
+          where: { contractId: current.id, status: 'DRAFT' },
+          data: { startAt, endAt },
+        });
+      }
       // DRAFT 下窗口修改不改变状态；状态仅由显式动作与 evaluate 推导
       const row = await updateWithVersion(tx, input.contractId, input.ifMatchVersion, data, true);
       return toView(row, at, actor);
@@ -302,8 +343,35 @@ export async function activateContract(
       afterValue: (result: unknown) => auditSnapshot(result as ContractView),
     },
     async (tx) => {
+      await lockContractScope(tx, input.contractId);
       const current = await loadContract(tx, input.contractId);
       assertContractActivatable(current.status as ContractStatus);
+      if (current.siteScoped) {
+        if (current.endAt <= at) throw contractConflict('Edit the draft dates before signing an expired term');
+        const snapshots = await snapshotSigningScope(tx, current);
+        const links = await tx.contractDevice.findMany({
+          where: { contractId: current.id, status: 'ACTIVE' },
+          select: { deviceId: true, siteId: true },
+        });
+        for (const { deviceId, siteId } of links) {
+          const device = await tx.device.findFirst({
+            where: {
+              id: deviceId,
+              siteId,
+              customerId: current.customerId,
+              lifecycleStatus: { in: [...CONTRACT_SITE_DEVICE_LIFECYCLES] },
+            },
+            select: { id: true },
+          });
+          if (!device || !snapshots.sitesSnapshot.some((site) => site.id === siteId)) {
+            throw contractConflict('Review the draft device assignments before signing');
+          }
+        }
+        await tx.contractTerm.updateMany({
+          where: { contractId: current.id, status: 'DRAFT' },
+          data: { status: 'SIGNED', ...snapshots },
+        });
+      }
       // 激活即生效：按激活时点推导（可能立即进入 EXPIRING_SOON/EXPIRED 派生区间，落库 EFFECTIVE，由 evaluate 派生）
       const row = await updateWithVersion(tx, input.contractId, input.ifMatchVersion, { status: 'EFFECTIVE' });
       return toView(row, at, actor);
@@ -315,7 +383,12 @@ export async function activateContract(
 export async function renewContract(
   deps: ContractDeps,
   actor: ActorContext,
-  input: ContractWriteInput & { readonly newEndAt: Date },
+  input: ContractWriteInput & {
+    readonly newEndAt: Date;
+    readonly newStartAt?: Date | undefined;
+    readonly resign?: boolean | undefined;
+    readonly deviceIds?: readonly string[] | undefined;
+  },
 ): Promise<ContractView> {
   const at = deps.now?.() ?? new Date();
   return audited<ContractView>(
@@ -323,14 +396,27 @@ export async function renewContract(
     {
       objectType: 'contract',
       objectId: input.contractId,
-      action: 'contract.renew',
+      action: input.resign ? 'contract.resign' : 'contract.renew',
       reason: input.reason,
       ...auditActor(actor),
       beforeValue: { version: input.ifMatchVersion },
       afterValue: (result: unknown) => auditSnapshot(result as ContractView),
     },
     async (tx) => {
+      await lockContractScope(tx, input.contractId);
       const current = await loadContract(tx, input.contractId);
+      if (current.siteScoped) {
+        const term = await signNextTerm(tx, current, at, input);
+        const row = await updateWithVersion(tx, current.id, input.ifMatchVersion, {
+          ...(current.status === 'TERMINATED' ? { startAt: term.startAt } : {}),
+          endAt: term.endAt,
+          status: 'EFFECTIVE',
+        });
+        return toView(row, at, actor);
+      }
+      if (input.resign || input.newStartAt || input.deviceIds) {
+        throw contractConflict('Migrate the contract to site scope before signing a new term');
+      }
       const nextStatus = renewContractWindow(
         { status: deriveContractStatus(toSnapshot(current), at), startAt: current.startAt, endAt: current.endAt },
         input.newEndAt,
@@ -364,8 +450,12 @@ export async function terminateContract(
       afterValue: (result: unknown) => auditSnapshot(result as ContractView),
     },
     async (tx) => {
+      await lockContractScope(tx, input.contractId);
       const current = await loadContract(tx, input.contractId);
       assertContractTerminatable(current.status as ContractStatus);
+      if (current.siteScoped) {
+        await closeContractTerms(tx, current.id, at, input.reason);
+      }
       const row = await updateWithVersion(tx, input.contractId, input.ifMatchVersion, { status: 'TERMINATED' });
       return toView(row, at, actor);
     },
@@ -445,5 +535,8 @@ export async function listContracts(
 
 /** 详情（contract:read）。 */
 export async function getContract(deps: ContractDeps, actor: ActorContext, contractId: string): Promise<ContractView> {
-  return toView(await loadContract(deps.client, contractId), deps.now?.() ?? new Date(), actor);
+  const contract = await loadContract(deps.client, contractId);
+  const view = toView(contract, deps.now?.() ?? new Date(), actor);
+  if (!contract.siteScoped) return view;
+  return { ...view, terms: await readTerms(deps.client, contractId, canViewContact(actor)) };
 }

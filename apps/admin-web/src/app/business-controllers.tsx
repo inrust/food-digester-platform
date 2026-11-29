@@ -45,6 +45,7 @@ import {
 import type { ConsumableRequestFilter, ConsumableStatusFilter } from '../pages/consumables/consumables-api.js';
 import { ConsumablesPage } from '../pages/consumables/ConsumablesPage.js';
 import type { ConsumableRequestView, ConsumableStatusView } from '../pages/consumables/types.js';
+import { createSite, fetchSites } from '../pages/sites/sites-api.js';
 import { fetchCustomers } from '../pages/customers/customers-api.js';
 import { getSetting } from '../pages/settings/settings-api.js';
 import { canReadSettings, canReadUsers } from '../pages/settings/settings-state.js';
@@ -170,9 +171,9 @@ export function ContractsController({
     if (request !== listRequest.current) return;
     setDeviceCounts({});
     setContracts({ rows });
-    for (const { contractId } of rows) {
+    for (const { contractId, siteScoped } of rows) {
       void listContractDevices(api, contractId)
-        .then((devices) => devices.length)
+        .then((devices) => (siteScoped ? new Set(devices.map(({ device }) => device.deviceId)).size : devices.length))
         .catch(() => null)
         .then((count) => {
           if (request === listRequest.current) {
@@ -210,6 +211,13 @@ export function ContractsController({
     />
   );
 }
+function useContractSiteList(api: ApiClient) {
+  return useCallback(
+    (contractId: string) => collectAll((cursor) => fetchSites(api, { contractId }, { cursor, limit: 100 })),
+    [api],
+  );
+}
+
 export function ContractNewController({
   api,
   session,
@@ -246,6 +254,8 @@ export function ContractNewController({
       generation.current += 1;
     };
   }, [loadCustomers]);
+  const listSites = useContractSiteList(api);
+  const canCreateSite = session.roles.some((role) => hasPermission(role, 'site:write'));
   return (
     <ContractNewPage
       customerOptions={customers.items}
@@ -256,10 +266,20 @@ export function ContractNewController({
       onFindContract={async (contractNumber) =>
         (await listContracts(api, { contractNumber })).find((row) => row.contractNumber === contractNumber) ?? null
       }
+      onFindCustomerMaster={async (customerId) => {
+        const matches = (await listContracts(api, { customerId })).filter((row) => row.customerId === customerId);
+        return matches.length === 1 ? (matches[0] ?? null) : null;
+      }}
+      onListSites={listSites}
+      onCreateSite={
+        canCreateSite
+          ? (contract, input) => createSite(api, contract.customerId, input, contract.contractId)
+          : undefined
+      }
       onOpenContract={(contractId) => onNavigate(`/contracts/detail?contractId=${encodeURIComponent(contractId)}`)}
       onCreate={(input) => createContract(api, input)}
-      onListAvailable={(contractId) => listAvailableDevices(api, contractId)}
-      onBind={(contractId, deviceIds, reason) => bindContractDevices(api, contractId, deviceIds, reason)}
+      onListAvailable={(contractId, scope) => listAvailableDevices(api, contractId, scope)}
+      onBind={(contractId, deviceIds, reason, scope) => bindContractDevices(api, contractId, deviceIds, reason, scope)}
       onCancel={() => onNavigate('/contracts')}
       onDone={() => onNavigate('/contracts')}
     />
@@ -365,6 +385,8 @@ export function ContractDetailController({
     if (contractId === null) throw new Error(translate('ui.0eb22b066a9a'));
     return contractId;
   };
+  const listSites = useContractSiteList(api);
+  const canCreateSite = session.roles.some((role) => hasPermission(role, 'site:write'));
   return (
     <ContractDetailPage
       role={roleOf(session)}
@@ -385,13 +407,19 @@ export function ContractDetailController({
           }),
         )
       }
-      onListAvailable={() => listAvailableDevices(api, requireId())}
+      onListSites={listSites}
+      onCreateSite={
+        canCreateSite && contract ? (input) => createSite(api, contract.customerId, input, requireId()) : undefined
+      }
+      onListAvailable={(scope) => listAvailableDevices(api, requireId(), scope)}
       onEdit={(input, version) => updateContract(api, requireId(), input, version)}
       onActivate={(reason, version) => activateContract(api, requireId(), reason, version)}
-      onRenew={(newEndDate, reason, version) => renewContract(api, requireId(), newEndDate, reason, version)}
+      onRenew={(newEndDate, reason, version, next) =>
+        renewContract(api, requireId(), newEndDate, reason, version, next)
+      }
       onTerminate={(reason, version) => terminateContract(api, requireId(), reason, version)}
-      onBind={(deviceIds, reason) => bindContractDevices(api, requireId(), deviceIds, reason)}
-      onUnbind={(deviceIds, reason) => unbindContractDevices(api, requireId(), deviceIds, reason)}
+      onBind={(deviceIds, reason, scope) => bindContractDevices(api, requireId(), deviceIds, reason, scope)}
+      onUnbind={(ids, reason, scoped) => unbindContractDevices(api, requireId(), ids, reason, scoped)}
       onBack={() => onNavigate('/contracts')}
       onRefresh={() => void load()}
     />

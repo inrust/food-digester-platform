@@ -196,6 +196,20 @@ describe('CRUD 与状态全路径', () => {
     assert.equal(dup.status, 409);
     assert.equal((dup.body as ErrorBody).error.code, 'CONFLICT');
 
+    const duplicateCustomer = await h.create(
+      req(superAdmin, {
+        body: {
+          contractNumber: 'CT-SECOND-MASTER',
+          name: '重复客户主档',
+          customerId,
+          startAt: START.toISOString(),
+          endAt: END.toISOString(),
+        },
+      }),
+    );
+    assert.equal(duplicateCustomer.status, 409);
+    assert.equal(await prisma.contract.count({ where: { customerId } }), 1);
+
     // 非法日期：startAt ≥ endAt → 400
     for (const [startAt, endAt] of [
       [END.toISOString(), END.toISOString()],
@@ -234,7 +248,7 @@ describe('CRUD 与状态全路径', () => {
       (await h.activate(writeReq(superAdmin, 2, { params: { contractId }, body: { reason: 'x' } }))).status,
       409,
     );
-    const draftContract = await createContract(h, customerId);
+    const draftContract = await createContract(h, await plantCustomer());
     assert.equal(
       (
         await h.renew(
@@ -656,9 +670,11 @@ test('C/T09 R12 same-name customers require explicit confirmation or selection b
   assert.deepEqual(attempts.map((r) => r.status).sort(), [201, 409]);
   const created = attempts.find((r) => r.status === 201)!;
   const firstId = (created.body as DataBody).data.customerId as string;
-  const match = await post('T09-SAME-3', { customerId: firstId });
+  assert.equal((await post('T09-SAME-3', { customerId: firstId })).status, 409);
+  const existingWithoutMaster = await prisma.customer.create({ data: { name: sameName } });
+  const match = await post('T09-SAME-8', { customerId: existingWithoutMaster.id });
   assert.equal(match.status, 201);
-  assert.equal((match.body as DataBody).data.customerId, firstId);
+  assert.equal((match.body as DataBody).data.customerId, existingWithoutMaster.id);
   assert.equal((await post('T09-SAME-4', { customerId: firstId, newCustomer: { name: sameName } })).status, 400);
   assert.equal((await post('T09-SAME-5', {})).status, 400);
   assert.equal((await post('T09-SAME-6', { newCustomer: { name: 'T09 forbidden' } }, operator)).status, 403);
