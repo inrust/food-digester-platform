@@ -348,6 +348,7 @@ function ConsoleContent({
 
       <section data-testid="console-media">
         <h5>{translate('page.da3f0b21a6c2')}</h5>
+        <p className="field-hint">{translate('media.archive.description')}</p>
         {view.latestMedia !== null ? (
           <div data-testid="media-latest">
             <span>
@@ -370,7 +371,7 @@ function ConsoleContent({
           </p>
         )}
         <Button type="button" data-testid="media-refresh" onClick={onRefresh}>
-          {translate('page.dcc4d58c807c')}
+          {translate('media.archive.refresh')}
         </Button>
       </section>
 

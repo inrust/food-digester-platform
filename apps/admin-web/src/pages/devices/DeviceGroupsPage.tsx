@@ -49,6 +49,38 @@ export const EMPTY_DEVICE_FILTERS: DeviceListFilters = {
   connectivity: null,
   licenseStatus: null,
 };
+
+const STATUS_FILTERS = [
+  {
+    field: 'lifecycleStatus',
+    id: 'filter-lifecycle',
+    label: 'page.009200773b02',
+    options: LIFECYCLE_FILTER_OPTIONS,
+    display: (value: string) => axisValueLabel('lifecycle', value),
+  },
+  {
+    field: 'operationalStatus',
+    id: 'filter-operational',
+    label: 'page.2a4080ad9f60',
+    options: OPERATIONAL_FILTER_OPTIONS,
+    display: (value: string) => axisValueLabel('operational', value),
+  },
+  {
+    field: 'connectivity',
+    id: 'filter-connectivity',
+    label: 'page.b639d60c4140',
+    options: CONNECTIVITY_FILTER_OPTIONS,
+    display: (value: string) => axisValueLabel('connectivity', value),
+  },
+  {
+    field: 'licenseStatus',
+    id: 'filter-license',
+    label: 'page.ac3cc79f9199',
+    options: LICENSE_FILTER_OPTIONS,
+    display: (value: string) => LICENSE_FILTER_LABELS[value] ?? value,
+  },
+] as const;
+
 export interface DeviceGroupsPageProps {
   readonly list: {
     readonly rows: readonly DeviceView[] | null;
@@ -128,6 +160,7 @@ export function DeviceGroupsPage({
 }: DeviceGroupsPageProps) {
   // 草稿筛选：应用后才生效（device-group.button.search 语义）
   const [draft, setDraft] = useState<DeviceListFilters>(filters);
+  const [expanded, setExpanded] = useState(false);
   useEffect(() => setDraft(filters), [filters]);
   const scopeValue: ScopeFilterValue = {
     region: draft.region,
@@ -135,6 +168,19 @@ export function DeviceGroupsPage({
     siteId: draft.siteId,
     deviceId: null,
   };
+  const appliedFilters = [
+    [translate('device.hardwareId'), filters.keyword.trim()],
+    [translate('page.406e0f8c6852'), filters.region],
+    [translate('page.ff0beacd69e2'), filters.subregion],
+    [
+      translate('page.619bc67325a4'),
+      filterOptions.sites.find(({ value }) => value === filters.siteId)?.label ?? filters.siteId,
+    ],
+    ...STATUS_FILTERS.map(({ field, label, display }) => [
+      translate(label),
+      filters[field] === null ? null : display(filters[field]),
+    ]),
+  ].filter(([, value]) => value);
   return (
     <div className="device-groups-page" data-testid="device-groups-page">
       <header className="page-header">
@@ -152,82 +198,74 @@ export function DeviceGroupsPage({
           ) : null}
         </div>
       </header>
-      <FilterBar
-        testId="device-filter-bar"
-        actions={
-          <>
-            <Button
-              type="button"
-              className="primary-button"
-              data-testid="device-search"
-              onClick={() => onApplyFilters(draft)}
-            >
-              {translate('page.f04090805c6e')}
-            </Button>
-            <Button
-              type="button"
-              data-testid="device-reset"
-              onClick={() => {
-                setDraft(EMPTY_DEVICE_FILTERS);
-                onApplyFilters(EMPTY_DEVICE_FILTERS);
-              }}
-            >
-              {translate('page.3d81345303ab')}
-            </Button>
-          </>
-        }
-      >
-        <span className="filter-field">
-          <label htmlFor="device-keyword">{translate('device.hardwareId')}</label>
-          <Input
-            id="device-keyword"
-            data-testid="device-keyword"
-            value={draft.keyword}
-            onChange={(e) => setDraft({ ...draft, keyword: e.target.value })}
-          />
-        </span>
-        <ScopeFilter
-          showReset={false}
-          regions={filterOptions.regions}
-          subregions={filterOptions.subregions}
-          sites={filterOptions.sites}
-          value={scopeValue}
-          onChange={(next) =>
-            setDraft({ ...draft, region: next.region, subregion: next.subregion, siteId: next.siteId })
-          }
-        />
-        {axisSelect(
-          'filter-lifecycle',
-          translate('page.009200773b02'),
-          draft.lifecycleStatus,
-          LIFECYCLE_FILTER_OPTIONS,
-          (v) => axisValueLabel('lifecycle', v),
-          (v) => setDraft({ ...draft, lifecycleStatus: v }),
-        )}
-        {axisSelect(
-          'filter-operational',
-          translate('page.2a4080ad9f60'),
-          draft.operationalStatus,
-          OPERATIONAL_FILTER_OPTIONS,
-          (v) => axisValueLabel('operational', v),
-          (v) => setDraft({ ...draft, operationalStatus: v }),
-        )}
-        {axisSelect(
-          'filter-connectivity',
-          translate('page.b639d60c4140'),
-          draft.connectivity,
-          CONNECTIVITY_FILTER_OPTIONS,
-          (v) => axisValueLabel('connectivity', v),
-          (v) => setDraft({ ...draft, connectivity: v }),
-        )}
-        {axisSelect(
-          'filter-license',
-          translate('page.ac3cc79f9199'),
-          draft.licenseStatus,
-          LICENSE_FILTER_OPTIONS,
-          (v) => LICENSE_FILTER_LABELS[v] ?? v,
-          (v) => setDraft({ ...draft, licenseStatus: v }),
-        )}
+      <FilterBar testId="device-filter-bar">
+        <form
+          className="device-group-filters"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onApplyFilters(draft);
+          }}
+        >
+          <div className="device-filter-primary">
+            <span className="filter-field">
+              <label htmlFor="device-keyword">{translate('device.hardwareId')}</label>
+              <Input
+                id="device-keyword"
+                data-testid="device-keyword"
+                value={draft.keyword}
+                onChange={(event) => setDraft({ ...draft, keyword: event.target.value })}
+              />
+            </span>
+            <div className="device-filter-actions">
+              <Button type="submit" className="primary-button" data-testid="device-search">
+                {translate('page.f04090805c6e')}
+              </Button>
+              <Button
+                type="button"
+                data-testid="device-reset"
+                onClick={() => {
+                  setDraft(EMPTY_DEVICE_FILTERS);
+                  onApplyFilters(EMPTY_DEVICE_FILTERS);
+                }}
+              >
+                {translate('page.3d81345303ab')}
+              </Button>
+            </div>
+          </div>
+          <Button
+            type="button"
+            className="device-filter-toggle"
+            data-testid="device-filter-toggle"
+            aria-expanded={expanded}
+            aria-controls="device-advanced-filters"
+            onClick={() => setExpanded(!expanded)}
+          >
+            {translate('deviceGroups.filters.more')}
+          </Button>
+          {appliedFilters.length > 0 ? (
+            <p className="device-filter-summary" data-testid="device-applied-filters" role="status">
+              <strong>{translate('deviceGroups.filters.applied')}</strong>{' '}
+              {appliedFilters.map(([label, value]) => `${label} ${value}`).join(' · ')}
+            </p>
+          ) : null}
+          <div id="device-advanced-filters" className="filter-fields device-filter-advanced" data-expanded={expanded}>
+            <ScopeFilter
+              showReset={false}
+              regions={filterOptions.regions}
+              subregions={filterOptions.subregions}
+              sites={filterOptions.sites}
+              value={scopeValue}
+              onChange={(next) =>
+                setDraft({ ...draft, region: next.region, subregion: next.subregion, siteId: next.siteId })
+              }
+            />
+            {STATUS_FILTERS.map(({ field, id, label, options, display }) =>
+              axisSelect(id, translate(label), draft[field], options, display, (value) =>
+                setDraft({ ...draft, [field]: value }),
+              ),
+            )}
+          </div>
+        </form>
       </FilterBar>
 
       <CursorTable

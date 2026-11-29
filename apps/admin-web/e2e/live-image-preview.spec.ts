@@ -85,7 +85,7 @@ for (const [width, language, pageState] of [
     await expect.poll(() => frame.evaluate((node) => (node as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
     await expect.poll(() => calls.filter((call) => call.method === 'GET').length).toBeGreaterThanOrEqual(2);
     await expect(page.getByTestId('live-image-preview').getByRole('heading')).toHaveText(
-      language === 'en' ? 'Live image preview' : '实时图片预览',
+      language === 'en' ? 'Device image preview' : '设备图片预览',
     );
     expect(await layoutViolations(page)).toEqual([]);
     const capture = await page.getByTestId('live-image-preview').screenshot();

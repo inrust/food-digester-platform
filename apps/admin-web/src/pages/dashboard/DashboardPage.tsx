@@ -22,6 +22,14 @@ import { useI18n } from '../../i18n/i18n.js';
 import type { ReactNode } from 'react';
 import { ALARM_SEVERITY_LABELS, consumablesOf, licenseDistributionText, signalText } from './dashboard-state.js';
 import type { DashboardOverviewView, DeviceCardView } from './types.js';
+
+const OTA_DENY_LABELS = {
+  FORBIDDEN: 'page.350bcf58b643',
+  DEVICE_OFFLINE: 'ui.faffc0e832d2',
+  DEVICE_NOT_ACTIVE: 'ota.readiness.inactive',
+  OTA_ENTITLEMENT_REQUIRED: 'ota.readiness.entitlement',
+} as const;
+
 export type DashboardPageState =
   | {
       readonly status: 'loading';
@@ -86,6 +94,8 @@ function DeviceCard({
   onNavigate: (path: string) => void;
 }) {
   const { language } = useI18n();
+  const ota = card.capabilities.ota;
+  const otaReason = ota.allowed ? null : ota.denyReason;
   return (
     <div className="device-card" data-testid={`device-card-${card.deviceId}`}>
       <div className="header">
@@ -126,15 +136,22 @@ function DeviceCard({
           actions={card.capabilities.commands}
           onSubmit={onSubmitCommand}
         />
-        <Button
-          type="button"
-          data-testid={`action-upgrade-${card.deviceId}`}
-          disabled={!card.capabilities.ota.allowed}
-          title={card.capabilities.ota.denyReason ?? undefined}
-          onClick={() => onNavigate('/ota/campaigns')}
-        >
-          {translate('page.2e8e70958c4a')}
-        </Button>
+        <span className="action-item">
+          <Button
+            type="button"
+            data-testid={`action-upgrade-${card.deviceId}`}
+            disabled={!ota.allowed}
+            aria-describedby={otaReason === null ? undefined : `ota-reason-${card.deviceId}`}
+            onClick={() => onNavigate('/ota/campaigns')}
+          >
+            {translate('page.51e6d9eba498')}
+          </Button>
+          {otaReason === null ? null : (
+            <span className="deny-reason" id={`ota-reason-${card.deviceId}`}>
+              {translate(OTA_DENY_LABELS[otaReason])}
+            </span>
+          )}
+        </span>
       </div>
     </div>
   );

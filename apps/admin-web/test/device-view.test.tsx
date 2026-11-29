@@ -239,11 +239,11 @@ test.each([null, '2026-09-06T03:59:00Z'])('R03 无部件上报时提示缺失，
   assert.isNull(screen.queryByTestId('component-overall'));
 });
 
-test('媒体区：手动刷新语义；无播放按钮；不出现“实时”字样', async () => {
+test('归档媒体有独立标题和刷新入口', async () => {
   const user = userEvent.setup();
   const { calls } = renderPage();
   const media = screen.getByTestId('console-media');
-  assert.ok(media.textContent?.includes('非实时画面'));
+  assert.ok(media.textContent?.includes('最近归档媒体'));
   assert.equal(within(media).queryByRole('button', { name: /播放|停止/ }), null);
   // 不得出现“实时画面”字样（“非实时画面”除外）
   assert.notMatch(media.textContent ?? '', /(?<!非)实时画面/);

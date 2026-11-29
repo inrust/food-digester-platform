@@ -409,7 +409,7 @@ test('媒体面板：仅最新 Media + 手动刷新；无播放/停止按钮（D
   const user = userEvent.setup();
   const { calls } = renderPage();
   const panel = screen.getByTestId('media-panel');
-  assert.ok(panel.textContent?.includes('最新授权媒体（非实时画面）'));
+  assert.ok(panel.textContent?.includes('最近归档媒体'));
   assert.ok(panel.textContent?.includes('media-1'));
   assert.equal(within(panel).queryByRole('button', { name: /播放/ }), null);
   assert.equal(within(panel).queryByRole('button', { name: /停止/ }), null);

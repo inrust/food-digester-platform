@@ -252,7 +252,14 @@ export function DeviceOperatePage({
     const command = action.command ?? action.commandGroup?.[0];
     if (command === undefined) return [];
     const gate = action.commandGroup === undefined ? gateFor(command) : groupGate(action.commandGroup);
-    return [{ action, command, category: commandSpecOf(command).category, gate }];
+    const risks = (action.commandGroup ?? [command]).map((entry) => commandSpecOf(entry).highRisk);
+    const allHighRisk = risks.every(Boolean);
+    const riskLabel = allHighRisk
+      ? translate('page.7a83b6c0e346')
+      : risks.some(Boolean)
+        ? translate('deviceOperate.quick.containsHighRisk')
+        : null;
+    return [{ action, command, category: commandSpecOf(command).category, gate, allHighRisk, riskLabel }];
   });
   const quickCategories = [...new Set(COMMAND_CATALOG.map(({ category }) => category))].filter((category) =>
     quickActions.some((entry) => entry.category === category),
@@ -348,10 +355,11 @@ export function DeviceOperatePage({
               <div className="quick-action-buttons">
                 {quickActions
                   .filter((entry) => entry.category === category)
-                  .map(({ action, command, gate }) => (
+                  .map(({ action, command, gate, allHighRisk, riskLabel }) => (
                     <Button
                       key={action.key}
                       type="button"
+                      className={allHighRisk ? 'danger-button' : undefined}
                       data-testid={`quick-${action.key}`}
                       aria-describedby={gate.reason !== null ? unavailable.get(gate.reason)?.id : undefined}
                       disabled={!gate.allowed || busy}
@@ -359,6 +367,7 @@ export function DeviceOperatePage({
                     >
                       {action.label}
                       {action.command !== undefined ? `（${action.command}）` : ''}
+                      {riskLabel === null ? null : <span className="quick-risk-label">{` · ${riskLabel}`}</span>}
                     </Button>
                   ))}
               </div>
@@ -435,6 +444,7 @@ export function DeviceOperatePage({
                 {(form.group ?? SUBMITTABLE_COMMAND_CATALOG.map((c) => c.command)).map((command) => (
                   <option key={command} value={command}>
                     {COMMAND_LABELS[command]}（{command}）
+                    {commandSpecOf(command).highRisk ? ` · ${translate('page.7a83b6c0e346')}` : ''}
                   </option>
                 ))}
               </select>
@@ -483,7 +493,7 @@ export function DeviceOperatePage({
             <div className="dialog-actions">
               <Button
                 type="button"
-                className="primary-button"
+                className={commandSpecOf(form.command).highRisk ? 'primary-button danger-button' : 'primary-button'}
                 data-testid="command-submit"
                 disabled={
                   busy ||
@@ -713,6 +723,7 @@ export function DeviceOperatePage({
 
       <section data-testid="media-panel" aria-label={translate('page.da3f0b21a6c2')}>
         <h4>{translate('page.da3f0b21a6c2')}</h4>
+        <p className="field-hint">{translate('media.archive.description')}</p>
         {latestMedia !== null ? (
           <div data-testid="media-latest">
             <span>{latestMedia.mediaId}</span>
@@ -728,7 +739,7 @@ export function DeviceOperatePage({
           </p>
         )}
         <Button type="button" data-testid="media-refresh" onClick={onRefreshMedia}>
-          {translate('page.7ea1129990c3')}
+          {translate('media.archive.refresh')}
         </Button>
       </section>
 

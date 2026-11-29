@@ -88,6 +88,7 @@ function PreviewInstance({
           </p>
         </div>
         <Button
+          type="button"
           onClick={() => {
             stopRef.current?.();
             blockedRef.current = false;
