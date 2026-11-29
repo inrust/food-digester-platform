@@ -26,6 +26,64 @@ const version = (n: number, payload = defaultConfiguration, status: 'DRAFT' | 'P
   changeNote: null,
 });
 
+test('查看当前配置可重试，并按设备显示入网快照或策略默认值', async ({ page }) => {
+  await seedSession(page, 'PlatformSuperAdmin');
+  await routeP0Apis(page);
+  const legacy = { ...p0Device, id: 'dev-legacy', serialNumber: 'SN-LEGACY' };
+  const snapshot = { ...defaultConfiguration, heartbeatInterval: 75 };
+  let snapshotReads = 0;
+  await page.route('**/api/v1/admin/onboarding/requests**', (route) =>
+    json(route, { data: [], meta: { nextCursor: null } }),
+  );
+  await page.route('**/api/v1/admin/devices?*', (route) =>
+    json(route, { data: [p0Device, legacy], meta: { nextCursor: null } }),
+  );
+  await page.route('**/api/v1/admin/devices/dev-legacy', (route) => json(route, { data: legacy }));
+  await page.route('**/api/v1/admin/devices/*/configuration', (route) => {
+    expect(route.request().method()).toBe('GET');
+    const isSnapshot = new URL(route.request().url()).pathname.split('/').at(-2) === deviceId;
+    if (isSnapshot && ++snapshotReads === 1) {
+      return json(
+        route,
+        { error: { code: 'NOT_FOUND', message: 'The requested resource was not found', requestId: 'task03-retry' } },
+        404,
+      );
+    }
+    return json(route, {
+      data: {
+        ...p0ConfigurationEditor,
+        deviceId: isSnapshot ? deviceId : legacy.id,
+        effective: null,
+        versions: [],
+        initial: isSnapshot
+          ? { source: 'ONBOARDING', payload: snapshot }
+          : { source: 'POLICY_DEFAULT', payload: defaultConfiguration },
+        derivedContext: null,
+      },
+    });
+  });
+
+  await page.goto('/devices/groups');
+  await page.getByTestId('manage-dev-p0').click();
+  await page.getByTestId('goto-current-config').click();
+  const editor = page.getByTestId('config-json');
+  const source = page.getByTestId('config-baseline-source');
+  await expect(page.getByTestId('config-scope-device')).toContainText(p0Device.serialNumber);
+  await expect(page.getByTestId('error-generic')).toContainText('NOT_FOUND');
+  await expect(editor).toHaveCount(0);
+  await page.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(source).toHaveText('入网审批时记录的默认配置');
+  await expect(editor).toHaveValue(JSON.stringify(snapshot, null, 2));
+  expect(snapshotReads).toBe(2);
+
+  await page.getByTestId('menu-item-/devices/groups').click();
+  await page.getByTestId('manage-dev-legacy').click();
+  await page.getByTestId('goto-current-config').click();
+  await expect(page.getByTestId('config-scope-device')).toContainText(legacy.serialNumber);
+  await expect(source).toHaveText('DEC-018 默认配置（此设备无入网快照）');
+  await expect(editor).toHaveValue(JSON.stringify(defaultConfiguration, null, 2));
+});
+
 test('Part2 opens the Sync winner and validates, saves and publishes JSON to the selected device', async ({ page }) => {
   await seedSession(page, 'PlatformOperator');
   await routeP0Apis(page);

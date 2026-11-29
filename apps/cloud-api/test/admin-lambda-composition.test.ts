@@ -6,6 +6,9 @@ import type { AdminHttpRequest } from '../src/admin/onboarding/handler.js';
 import { createAdminLambdaHandler, createAdminLambdaRouter, createAdminRoute } from '../src/runtime/admin-lambda.js';
 import type { AdminOnboardingRouteSet } from '../src/runtime/admin-lambda.js';
 import { DELIVERED_OPERATIONS } from '../src/runtime/delivered-operations.js';
+import { createAdminConfigurationHandlers } from '../src/admin/configuration/handler.js';
+import { createTestDb } from './helpers.js';
+import { assertOpenApiResponse } from './openapi-response.js';
 
 const handler = () => vi.fn(async (_request: AdminHttpRequest) => ({ status: 200, body: {} }));
 
@@ -180,6 +183,107 @@ describe('AUTH-01 管理 API Lambda 组合根', () => {
       assert.equal(response.status, 200, `${operation.operationId} 未路由到业务 Handler`);
     }
   });
+  test('单设备配置 GET 读取已激活设备的生效版本、入网快照和策略默认值', async () => {
+    const { prisma, pg } = await createTestDb();
+    try {
+      const now = new Date('2026-11-29T10:00:00Z');
+      const defaults = {
+        heartbeatInterval: 60,
+        telemetryInterval: 30,
+        cameraRefreshInterval: 1,
+        temperatureThreshold: 80,
+      };
+      const snapshot = { ...defaults, heartbeatInterval: 75 };
+      const devicePayload = { ...defaults, heartbeatInterval: 180 };
+      const modelPayload = { ...defaults, telemetryInterval: 120 };
+      for (const [id, model, onboardingConfiguration] of [
+        ['task03-effective', 'CFG-ROUTE-MODEL', snapshot],
+        ['task03-model', 'CFG-ROUTE-MODEL', snapshot],
+        ['task03-snapshot', 'CFG-ROUTE-LEGACY', snapshot],
+        ['task03-default', 'CFG-ROUTE-LEGACY', undefined],
+      ] as const) {
+        await prisma.device.create({
+          data: {
+            id,
+            serialNumber: id.toUpperCase(),
+            model,
+            hardwareVersion: '1',
+            manufacturer: 'Fixture',
+            manufactureDate: now,
+            lifecycleStatus: 'Active',
+            ...(onboardingConfiguration === undefined ? {} : { onboardingConfiguration }),
+          },
+        });
+      }
+      const modelConfig = await prisma.deviceConfiguration.create({
+        data: { name: 'Model configuration', targetModel: 'CFG-ROUTE-MODEL', createdBy: 'fixture' },
+      });
+      const deviceConfig = await prisma.deviceConfiguration.create({
+        data: { name: 'Device configuration', targetDeviceId: 'task03-effective', createdBy: 'fixture' },
+      });
+      for (const [configurationId, version, payload, effectiveAt] of [
+        [modelConfig.id, 1, modelPayload, now],
+        [deviceConfig.id, 1, devicePayload, new Date(now.getTime() - 60_000)],
+        [deviceConfig.id, 2, defaults, new Date(now.getTime() + 60_000)],
+      ] as const) {
+        await prisma.configurationVersion.create({
+          data: { configurationId, version, payload, effectiveAt, status: 'PUBLISHED' },
+        });
+      }
+      const keys = await generateTestKeySet();
+      const admin = await signToken(keys, { groups: ['PlatformSuperAdmin'] });
+      const customer = await signToken(keys, { groups: ['CustomerAdmin'], customerId: 'task03-customer' });
+      const routes = {
+        ...routeSet(),
+        configurations: createAdminConfigurationHandlers({ client: prisma, now: () => now }),
+      };
+      const lambda = createAdminLambdaRouter(testConfig(keys.jwks), (event) => createAdminRoute(event, routes));
+      const read = (deviceId: string, token = admin) =>
+        lambda({
+          httpMethod: 'GET',
+          path: `/api/v1/admin/devices/${deviceId}/configuration`,
+          headers: { authorization: `Bearer ${token}` },
+          requestContext: { requestId: 'req-task03-config' },
+        });
+      const readConfig = async (deviceId: string) => {
+        const response = await read(deviceId);
+        expect(response.statusCode, response.body).toBe(200);
+        const body = JSON.parse(response.body);
+        assertOpenApiResponse('getDeviceConfigurationEditor', 200, body);
+        expect(body.data).toMatchObject({ deviceId, canEdit: true });
+        return body.data;
+      };
+      expect((await readConfig('task03-effective')).effective).toMatchObject({
+        configurationId: deviceConfig.id,
+        source: 'DEVICE',
+        version: 1,
+        payload: devicePayload,
+      });
+      expect((await readConfig('task03-model')).effective).toMatchObject({
+        configurationId: modelConfig.id,
+        source: 'MODEL',
+        version: 1,
+        payload: modelPayload,
+      });
+      expect(await readConfig('task03-snapshot')).toMatchObject({
+        effective: null,
+        initial: { source: 'ONBOARDING', payload: snapshot },
+      });
+      expect(await readConfig('task03-default')).toMatchObject({
+        effective: null,
+        initial: { source: 'POLICY_DEFAULT', payload: defaults },
+      });
+      const missing = await read('task03-missing');
+      expect(missing.statusCode).toBe(404);
+      expect(JSON.parse(missing.body)).toMatchObject({ error: { code: 'NOT_FOUND' } });
+      expect((await read('task03-effective', customer)).statusCode).toBe(403);
+      expect(await prisma.outboxEvent.count()).toBe(0);
+    } finally {
+      await prisma.$disconnect();
+      await pg.close();
+    }
+  }, 60_000);
+
   test('真实路由表把方法和路径映射到受保护业务 Handler', async () => {
     const approve = vi.fn(async (_request: AdminHttpRequest) => ({ status: 200, body: {} }));
     const route = createAdminRoute(
