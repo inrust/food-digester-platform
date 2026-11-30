@@ -105,6 +105,12 @@ test('B/T08 R18 old settings links follow destination permissions and keep devic
     await expect(auditor.getByTestId('user-invite-open')).toBeDisabled();
     await expect(auditor.getByTestId('menu-item-/business-settings')).toHaveCount(0);
   }
+  await auditor.getByRole('link', { name: 'User List', exact: true }).press('Enter');
+  await expect(auditor).toHaveURL(/\/settings#platform-user-list$/);
+  await expect(auditor.getByTestId('platform-users-tab')).toBeInViewport();
+  await auditor.getByRole('link', { name: 'Permission Matrix (read only)', exact: true }).press('Enter');
+  await expect(auditor).toHaveURL(/\/settings#platform-role-matrix$/);
+  await expect(auditor.getByTestId('rbac-matrix')).toBeInViewport();
   expect(calls).toEqual(['GET users', 'GET users', 'GET users']);
   await auditor.close();
 

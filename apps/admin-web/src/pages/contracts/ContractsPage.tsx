@@ -1,3 +1,4 @@
+import { Icon } from '../../components/Icon.js';
 import { Button } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
 /**
@@ -60,24 +61,28 @@ export function ContractsPage({
   });
   const canWrite = canWriteContracts(role);
   return (
-    <div className="contracts-page" data-testid="contracts-page">
-      <div className="page-header">
-        <h3>{translate('page.b38179cfadeb')}</h3>
-        <div className="action-row">
-          <Button
-            type="button"
-            className="primary-button"
-            data-testid="contract-new-open"
-            disabled={!canWrite}
-            {...(!canWrite ? { title: translate('page.bb48fc12271b') } : {})}
-            onClick={onOpenNew}
-          >
-            {translate('page.44c75e312909')}
-          </Button>
-        </div>
-      </div>
+    <div className="contracts-page detail-stack" data-testid="contracts-page">
+      <header className="page-header">
+        <h1>{translate('page.b38179cfadeb')}</h1>
+      </header>
 
-      <div className="filter-bar filter-bar--query">
+      <div className="detail-card contract-query" data-testid="contract-query">
+        <div className="filter-field">
+          <label htmlFor="contract-filter-customer">{translate('page.f20687060126')}</label>
+          <select
+            id="contract-filter-customer"
+            data-testid="contract-filter-customer"
+            value={draft.customerId}
+            onChange={(event) => setDraft({ ...draft, customerId: event.target.value })}
+          >
+            <option value="">{translate('page.778fc8f99453')}</option>
+            {customerOptions.map((customer) => (
+              <option key={customer.customerId} value={customer.customerId}>
+                {customer.name}
+              </option>
+            ))}
+          </select>
+        </div>
         <div className="filter-field">
           <label htmlFor="contract-filter-status">{translate('page.62e951a692ff')}</label>
           <select
@@ -96,26 +101,9 @@ export function ContractsPage({
             ))}
           </select>
         </div>
-        <div className="filter-field">
-          <label htmlFor="contract-filter-customer">{translate('page.f20687060126')}</label>
-          <select
-            id="contract-filter-customer"
-            data-testid="contract-filter-customer"
-            value={draft.customerId}
-            onChange={(event) => setDraft({ ...draft, customerId: event.target.value })}
-          >
-            <option value="">{translate('page.778fc8f99453')}</option>
-            {customerOptions.map((customer) => (
-              <option key={customer.customerId} value={customer.customerId}>
-                {customer.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="filter-query-actions">
+        <div className="contract-query-actions">
           <Button
             type="button"
-            className="primary-button"
             data-testid="contract-filter-search"
             onClick={() =>
               onApplyFilter({
@@ -124,13 +112,26 @@ export function ContractsPage({
               })
             }
           >
+            <Icon name="search" />
             {translate('page.dcce9a144a40')}
+          </Button>
+          <Button
+            type="button"
+            className="primary-button"
+            data-testid="contract-new-open"
+            disabled={!canWrite}
+            {...(!canWrite ? { title: translate('page.bb48fc12271b') } : {})}
+            onClick={onOpenNew}
+          >
+            <Icon name="plus" />
+            {translate('page.44c75e312909')}
           </Button>
         </div>
       </div>
 
       <section data-testid="contract-list" aria-label={translate('page.5ae89a50fd74')}>
         <CursorTable
+          keyboardScrollable
           ariaLabel={translate('page.5ae89a50fd74')}
           columns={[
             {
@@ -171,7 +172,11 @@ export function ContractsPage({
               key: 'status',
               header: translate('page.f164a65c2842'),
               render: (c) => (
-                <span className="contract-status" data-testid={`contract-status-${c.contractId}`}>
+                <span
+                  className="detail-status-badge contract-status"
+                  data-status={c.derivedStatus}
+                  data-testid={`contract-status-${c.contractId}`}
+                >
                   {CONTRACT_STATUS_LABELS[c.derivedStatus]}
                 </span>
               ),

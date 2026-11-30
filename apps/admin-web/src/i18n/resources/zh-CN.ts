@@ -156,6 +156,8 @@ export const ZH_CN: Readonly<Record<string, string>> = {
   'design.page.esg-device': '设备 ESG 数据',
   'esg.trend.carbonReduction': '估算碳减排趋势（kg CO₂e）',
   'esg.trend.device': '设备 ESG 趋势',
+  'esg.selection.current': '当前设备',
+  'esg.selection.none': '未指定单台设备',
   'esg.trend.empty': '暂无趋势数据',
   'esg.trend.chooseDevice': '选择一台设备并应用筛选，即可查看趋势。',
   'design.console': '管理工作台',

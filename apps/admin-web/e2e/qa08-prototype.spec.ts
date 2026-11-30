@@ -576,6 +576,50 @@ for (const width of VIEWPORTS)
         expect((await table.boundingBox())!.y).toBeGreaterThan((await filter.boundingBox())!.y);
         expect((await panels.last().boundingBox())!.y).toBeGreaterThan((await table.boundingBox())!.y);
       }
+      if (p.pageState === 'esg-overview' || p.pageState === 'esg-device') {
+        const devicePage = p.pageState === 'esg-device';
+        const prefix = devicePage ? 'esg-device' : 'esg';
+        const trend = page.getByTestId(`${p.pageState}-trends`);
+        await expect(trend.getByTestId(`${prefix}-period-toggle`)).toBeVisible();
+        const exportPanel = page.getByTestId(`${prefix}-export-panel`);
+        const table = page.getByTestId(devicePage ? 'esg-device-metrics' : 'esg-summary-table');
+        const trendBox = (await trend.boundingBox())!;
+        const exportBox = (await exportPanel.boundingBox())!;
+        expect(exportBox.y).toBeGreaterThan(trendBox.y + trendBox.height);
+        expect((await table.boundingBox())!.y).toBeGreaterThan(exportBox.y + exportBox.height);
+        if (devicePage) {
+          const selection = page.getByTestId('esg-selected-device');
+          await expect(selection).toContainText(q.f.serial);
+          const [filterBox, selectionBox] = await Promise.all([
+            page.getByTestId('esg-device-filter').boundingBox(),
+            selection.boundingBox(),
+          ]);
+          if (width === 375) expect(selectionBox!.y).toBeGreaterThan(filterBox!.y + filterBox!.height);
+          else expect(selectionBox!.x).toBeGreaterThan(filterBox!.x + filterBox!.width);
+        }
+      }
+      if (p.pageState === 'contract-modify') {
+        const toolbar = page.getByTestId('contract-query');
+        for (const control of ['contract-filter-customer', 'contract-filter-status', 'contract-new-open']) {
+          await expect(toolbar.getByTestId(control)).toBeVisible();
+        }
+        const toolbarBox = (await toolbar.boundingBox())!;
+        expect((await page.getByTestId('contract-list').boundingBox())!.y).toBeGreaterThan(
+          toolbarBox.y + toolbarBox.height,
+        );
+      }
+      if (p.pageState === 'settings') {
+        const roles = page.getByTestId('rbac-matrix');
+        const users = page.getByTestId('platform-users-tab');
+        const rolesBox = (await roles.boundingBox())!;
+        expect((await users.boundingBox())!.y).toBeGreaterThan(rolesBox.y + rolesBox.height);
+        await expect(users.locator('header').getByTestId('user-invite-open')).toBeVisible();
+        const matrix = roles.getByTestId('rbac-table');
+        await expect(matrix.getByRole('columnheader')).toHaveCount(3);
+        expect(await matrix.evaluate((table) => table.parentElement!.scrollWidth)).toBeLessThanOrEqual(
+          await matrix.evaluate((table) => table.parentElement!.clientWidth + 1),
+        );
+      }
       if (process.env.QA08_LAYOUT_SCREENSHOTS === '1') {
         await page.getByTestId(roots[p.pageState]!).screenshot({ path: test.info().outputPath('layout.png') });
       }

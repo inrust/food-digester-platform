@@ -1,3 +1,4 @@
+import { Icon } from '../../components/Icon.js';
 import { PERMISSIONS, PLATFORM_DELIVERY_ROLES, hasPermission } from '@fdp/auth/browser';
 import type { Permission, Role } from '@fdp/auth/browser';
 import { useState } from 'react';
@@ -32,9 +33,19 @@ export function PermissionMatrix() {
   }).filter(({ permissions }) => permissions.length > 0);
 
   return (
-    <section className="detail-card detail-stack" data-testid="rbac-matrix" aria-label={t('page.38d9705d3fe6')}>
+    <section
+      id="platform-role-matrix"
+      className="detail-card detail-stack"
+      data-testid="rbac-matrix"
+      aria-labelledby="platform-roles-heading"
+    >
       <header>
-        <h4>{t('page.3899d000246c')}</h4>
+        <div className="section-heading">
+          <h2 id="platform-roles-heading">
+            <Icon name="shield" />
+            {t('page.3899d000246c')}
+          </h2>
+        </div>
         <p className="field-hint">{t('rbac.explanation')}</p>
       </header>
       <FilterBar>
@@ -59,7 +70,12 @@ export function PermissionMatrix() {
           {t('rbac.empty')}
         </p>
       ) : (
-        <div className="table-scroll" role="region" aria-label={t('page.38d9705d3fe6')} tabIndex={0}>
+        <div
+          className="table-scroll settings-permission-table"
+          role="region"
+          aria-label={t('page.38d9705d3fe6')}
+          tabIndex={0}
+        >
           <table
             className="rbac-table"
             data-testid="rbac-table"

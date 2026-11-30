@@ -157,6 +157,8 @@ export const EN: Readonly<Record<string, string>> = {
   'design.page.esg-device': 'Device environmental data',
   'esg.trend.carbonReduction': 'Estimated carbon reduction trend (kg CO₂e)',
   'esg.trend.device': 'Device ESG trends',
+  'esg.selection.current': 'Current device',
+  'esg.selection.none': 'No single device selected',
   'esg.trend.empty': 'No trend data',
   'esg.trend.chooseDevice': 'Select one device and apply the filter to view its trends.',
   'design.console': 'ADMIN CONSOLE',

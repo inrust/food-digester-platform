@@ -194,18 +194,22 @@ test('任务 07 设备 ESG 五图随已应用设备和日周月切换，窄屏�
 
   await page.goto('/esg/devices');
   const trend = page.getByTestId('esg-device-trends');
+  const selection = page.getByTestId('esg-selected-device');
   await expect(trend).toContainText('选择一台设备并应用筛选');
-  await expect(trend.locator('svg')).toHaveCount(0);
+  await expect(trend.getByRole('img')).toHaveCount(0);
+  await expect(selection).toContainText('未指定单台设备');
   const chooseDevice = page.locator('#scope-device');
   const apply = page.getByTestId('esg-device-apply');
   await page.locator('#scope-region').selectOption(p0Device.site.region);
   await page.locator('#scope-subregion').selectOption(p0Device.site.subregion);
   await page.locator('#scope-site').selectOption(p0Device.site.id);
   await chooseDevice.selectOption(p0Device.id);
-  await expect(trend.locator('svg')).toHaveCount(0);
+  await expect(trend.getByRole('img')).toHaveCount(0);
+  await expect(selection).toContainText('未指定单台设备');
   await apply.click();
   await expect(trend).toContainText(p0Device.serialNumber);
-  await expect(trend.locator('svg')).toHaveCount(5);
+  await expect(selection).toContainText(p0Device.serialNumber);
+  await expect(trend.getByRole('img')).toHaveCount(5);
   await expect(trend.getByTestId('esg-device-trend-avgCh4Ppm').locator('[data-value="0"]')).toBeVisible();
   const n2o = trend.getByTestId('esg-device-trend-avgN2oPpm');
   await expect(n2o.locator('[data-value="2"]')).toBeVisible();
@@ -226,8 +230,10 @@ test('任务 07 设备 ESG 五图随已应用设备和日周月切换，窄屏�
   ).toHaveAttribute('data-value', '28');
   await chooseDevice.selectOption(otherTrendDevice.id);
   await expect(co2.locator('[data-value="900"]')).toBeVisible();
+  await expect(selection).toContainText(p0Device.serialNumber);
   await apply.click();
   await expect(trend).toContainText(otherTrendDevice.serialNumber);
+  await expect(selection).toContainText(otherTrendDevice.serialNumber);
   await expect(co2.locator('[data-bucket="2026-10"]')).toHaveAttribute('data-value', '410');
   await expect(trend.getByText('暂无趋势数据', { exact: true })).toHaveCount(4);
   await expect(trend.locator('[data-bucket="2026-09"]')).toHaveCount(0);

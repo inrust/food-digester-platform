@@ -1,11 +1,50 @@
+import { Icon } from '../../components/Icon.js';
+import { Button } from '../../components/ui.js';
 import { localeForLanguage, useI18n } from '../../i18n/i18n.js';
-import { ESG_PERIOD_LABELS } from './esg-state.js';
+import { ESG_PERIODS, ESG_PERIOD_LABELS } from './esg-state.js';
 import type { EsgPeriod } from './esg-state.js';
 
 const DAY_MS = 86_400_000;
 const WIDTH = 600;
 const HEIGHT = 148;
 const INSET = 8;
+
+export function EsgTrendHeader({
+  title,
+  period,
+  onPeriodChange,
+  toggleTestId,
+  periodButtonPrefix,
+}: {
+  readonly title: string;
+  readonly period: EsgPeriod;
+  readonly onPeriodChange: (period: EsgPeriod) => void;
+  readonly toggleTestId: string;
+  readonly periodButtonPrefix: string;
+}) {
+  const { t } = useI18n();
+  return (
+    <header className="section-heading">
+      <h2>
+        <Icon name="trend" />
+        <span>{title}</span>
+      </h2>
+      <div className="period-toggle" role="group" aria-label={t('page.bc3d16afc041')} data-testid={toggleTestId}>
+        {ESG_PERIODS.map((candidate) => (
+          <Button
+            key={candidate}
+            type="button"
+            aria-pressed={period === candidate}
+            data-testid={`${periodButtonPrefix}${candidate}`}
+            onClick={() => onPeriodChange(candidate)}
+          >
+            {ESG_PERIOD_LABELS[candidate]}
+          </Button>
+        ))}
+      </div>
+    </header>
+  );
+}
 
 function bucketIndex(bucket: string, period: EsgPeriod): number {
   if (period === 'day') return Date.parse(`${bucket}T00:00:00Z`) / DAY_MS;
@@ -24,11 +63,13 @@ export function EsgTrendChart({
   period,
   buckets,
   testId,
+  showTitle = true,
 }: {
   readonly label: string;
   readonly period: EsgPeriod;
   readonly buckets: readonly { readonly bucket: string; readonly value: number | null }[];
   readonly testId: string;
+  readonly showTitle?: boolean;
 }) {
   const { language, t } = useI18n();
   const positions = buckets
@@ -42,8 +83,8 @@ export function EsgTrendChart({
   const last = positions.at(-1);
   const periodLabel = `${ESG_PERIOD_LABELS[period]} · UTC`;
   const caption = (
-    <figcaption className="esg-trend-caption">
-      <strong>{label}</strong>
+    <figcaption className="esg-trend-caption" data-title-hidden={!showTitle || undefined}>
+      {showTitle ? <strong>{label}</strong> : null}
       <span>{periodLabel}</span>
     </figcaption>
   );

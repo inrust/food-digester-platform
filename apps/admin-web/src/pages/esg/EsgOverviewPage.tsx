@@ -16,10 +16,9 @@ import { ErrorNotice } from '../../components/ErrorNotice.js';
 import { NumberText } from '../../components/LocaleValue.js';
 import type { FilterOption } from '../../components/ScopeFilter.js';
 import { ExportPanel } from '../../components/ExportPanel.js';
-import { EsgTrendChart } from './EsgTrendChart.js';
+import { EsgTrendChart, EsgTrendHeader } from './EsgTrendChart.js';
 import type { EsgQueryFilter } from './esg-api.js';
 import {
-  ESG_PERIODS,
   ESG_PERIOD_LABELS,
   aggregateDailySummaries,
   calculationVersionText,
@@ -136,7 +135,7 @@ export function EsgOverviewPage({
     }
   };
   return (
-    <div className="esg-overview-page" data-testid="esg-overview-page">
+    <div className="esg-overview-page esg-page detail-stack" data-testid="esg-overview-page">
       <header className="page-header">
         <h1>{translate('design.page.esg-overview')}</h1>
       </header>
@@ -146,6 +145,7 @@ export function EsgOverviewPage({
       </p>
 
       <FilterBar
+        inlineActions
         testId="esg-overview-filter"
         actions={
           <Button type="button" className="primary-button" data-testid="esg-apply" onClick={applyFilter}>
@@ -160,28 +160,6 @@ export function EsgOverviewPage({
           ) : null
         }
       >
-        <div className="filter-field">
-          <span id="esg-period-label">{translate('page.bc3d16afc041')}</span>
-          <div
-            className="period-toggle"
-            role="group"
-            aria-labelledby="esg-period-label"
-            data-testid="esg-period-toggle"
-          >
-            {ESG_PERIODS.map((p) => (
-              <Button
-                key={p}
-                type="button"
-                aria-pressed={period === p}
-                className={period === p ? 'active' : ''}
-                data-testid={`period-${p}`}
-                onClick={() => onPeriodChange(p)}
-              >
-                {ESG_PERIOD_LABELS[p]}
-              </Button>
-            ))}
-          </div>
-        </div>
         {!isCustomerRole ? (
           <div className="filter-field">
             <label htmlFor="esg-customer">{translate('page.467c1137f479')}</label>
@@ -236,6 +214,30 @@ export function EsgOverviewPage({
         </p>
       ) : null}
 
+      {listError !== undefined ? <ErrorNotice error={listError} onRefresh={onRefresh} /> : null}
+      <section className="detail-card esg-trends" data-testid="esg-overview-trends">
+        <EsgTrendHeader
+          title={translate('esg.trend.carbonReduction')}
+          period={period}
+          onPeriodChange={onPeriodChange}
+          toggleTestId="esg-period-toggle"
+          periodButtonPrefix="period-"
+        />
+        {aggregated === null || loading ? (
+          <div role="status" className="empty-state" data-testid="esg-loading">
+            {translate('page.300ee3dee4dc')}
+          </div>
+        ) : listError === undefined ? (
+          <EsgTrendChart
+            label={translate('esg.trend.carbonReduction')}
+            period={period}
+            buckets={aggregated.map(({ bucket, carbonReductionKg }) => ({ bucket, value: carbonReductionKg }))}
+            showTitle={false}
+            testId="esg-overview-trend"
+          />
+        ) : null}
+      </section>
+
       {exportError !== null ? <ErrorNotice error={exportError} onRefresh={onRefresh} /> : null}
       <ExportPanel
         testidPrefix="esg"
@@ -246,20 +248,7 @@ export function EsgOverviewPage({
         onCheckStatus={onCheckExport}
       />
 
-      {listError !== undefined ? <ErrorNotice error={listError} onRefresh={onRefresh} /> : null}
-      {aggregated !== null && !loading && listError === undefined ? (
-        <EsgTrendChart
-          label={translate('esg.trend.carbonReduction')}
-          period={period}
-          buckets={aggregated.map(({ bucket, carbonReductionKg }) => ({ bucket, value: carbonReductionKg }))}
-          testId="esg-overview-trend"
-        />
-      ) : null}
-      {aggregated === null || loading ? (
-        <div role="status" data-testid="esg-loading">
-          {translate('page.300ee3dee4dc')}
-        </div>
-      ) : aggregated.length === 0 ? (
+      {aggregated === null || loading ? null : aggregated.length === 0 ? (
         <p className="empty-state" data-testid="esg-empty">
           {translate('page.b240ae6fc532')}
         </p>

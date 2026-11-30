@@ -1,3 +1,4 @@
+import { Icon } from '../../components/Icon.js';
 import { Button, Input } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
 /**
@@ -19,10 +20,9 @@ import type { ScopeFilterProps } from '../../components/ScopeFilter.js';
 import type { ScopeFilterValue } from '../../components/filter-state.js';
 import { EMPTY_SCOPE_FILTER } from '../../components/filter-state.js';
 import { ExportPanel } from '../../components/ExportPanel.js';
-import { EsgTrendChart } from './EsgTrendChart.js';
+import { EsgTrendChart, EsgTrendHeader } from './EsgTrendChart.js';
 import type { EsgQueryFilter } from './esg-api.js';
 import {
-  ESG_PERIODS,
   ESG_PERIOD_LABELS,
   aggregateDeviceReports,
   calculationVersionText,
@@ -174,8 +174,15 @@ export function EsgDevicesPage({
     (aggregated?.every((row) => row.deviceId === reportedDevice) ? reportedDevice : undefined);
   const trendRows = aggregated?.filter((row) => row.deviceId === trendDeviceId) ?? [];
   const trendHardwareId = trendDeviceId === undefined ? undefined : deviceHardwareIds?.get(trendDeviceId);
+  const selectedDeviceId = applied.scope.deviceId ?? null;
+  const selectedDevice =
+    selectedDeviceId === null
+      ? null
+      : (scopeOptions.devices.find(({ value }) => value === selectedDeviceId)?.label ??
+        deviceHardwareIds?.get(selectedDeviceId) ??
+        '—');
   return (
-    <div className="esg-devices-page" data-testid="esg-devices-page">
+    <div className="esg-devices-page esg-page detail-stack" data-testid="esg-devices-page">
       <header className="page-header">
         <h1>{translate('design.page.esg-device')}</h1>
       </header>
@@ -184,72 +191,77 @@ export function EsgDevicesPage({
         {translate('page.9ace0f4aaae7')}
       </p>
 
-      <div className="filter-bar" data-testid="esg-device-filter">
-        <ScopeFilter
-          regions={scopeOptions.regions}
-          subregions={scopeOptions.subregions}
-          sites={scopeOptions.sites}
-          devices={scopeOptions.devices}
-          value={draftScope}
-          onChange={setDraftScope}
-          onReset={resetFilters}
-          labels={{
-            region: translate('page.17fc93c9cdbb'),
-            subregion: translate('page.e1973949d60a'),
-            site: translate('page.619bc67325a4'),
-            device: translate('device.hardwareId'),
-          }}
-        />
-        <div className="filter-field">
-          <label htmlFor="esg-device-from">
-            {translate('page.49f932b2f932')}
-            {timeZone}）
-          </label>
-          <Input
-            id="esg-device-from"
-            type="date"
-            data-testid="esg-device-from-date"
-            value={draftFrom}
-            onChange={(event) => setDraftFrom(event.target.value)}
-          />
-        </div>
-        <div className="filter-field">
-          <label htmlFor="esg-device-to">{translate('page.9b3177f0b700')}</label>
-          <Input
-            id="esg-device-to"
-            type="date"
-            data-testid="esg-device-to-date"
-            value={draftTo}
-            onChange={(event) => setDraftTo(event.target.value)}
-          />
-        </div>
-        <div
-          className="period-toggle"
-          role="group"
-          aria-label={translate('page.bc3d16afc041')}
-          data-testid="esg-device-period-toggle"
+      <div className="esg-device-workspace">
+        <section className="detail-card esg-device-query" aria-labelledby="esg-device-query-title">
+          <header className="section-heading">
+            <h2 id="esg-device-query-title">
+              <Icon name="device" />
+              {translate('page.d1f8bd836068')}
+            </h2>
+          </header>
+          <div className="esg-query-fields" data-testid="esg-device-filter">
+            <ScopeFilter
+              regions={scopeOptions.regions}
+              subregions={scopeOptions.subregions}
+              sites={scopeOptions.sites}
+              devices={scopeOptions.devices}
+              value={draftScope}
+              onChange={setDraftScope}
+              showReset={false}
+              labels={{
+                region: translate('page.17fc93c9cdbb'),
+                subregion: translate('page.e1973949d60a'),
+                site: translate('page.619bc67325a4'),
+                device: translate('device.hardwareId'),
+              }}
+            />
+            <div className="filter-field">
+              <label htmlFor="esg-device-from">
+                {translate('page.49f932b2f932')}
+                {timeZone}）
+              </label>
+              <Input
+                id="esg-device-from"
+                type="date"
+                data-testid="esg-device-from-date"
+                value={draftFrom}
+                onChange={(event) => setDraftFrom(event.target.value)}
+              />
+            </div>
+            <div className="filter-field">
+              <label htmlFor="esg-device-to">{translate('page.9b3177f0b700')}</label>
+              <Input
+                id="esg-device-to"
+                type="date"
+                data-testid="esg-device-to-date"
+                value={draftTo}
+                onChange={(event) => setDraftTo(event.target.value)}
+              />
+            </div>
+            <div className="esg-query-actions">
+              <Button type="button" onClick={resetFilters}>
+                {translate('page.3d81345303ab')}
+              </Button>
+              <Button type="button" className="primary-button" data-testid="esg-device-apply" onClick={applyFilter}>
+                {translate('page.4562024ddec7')}
+              </Button>
+            </div>
+          </div>
+          {dateError !== null ? (
+            <p className="field-hint" data-testid="esg-device-date-error">
+              {dateError}
+            </p>
+          ) : null}
+        </section>
+        <section
+          className="detail-card esg-device-selection"
+          aria-labelledby="esg-selected-device-title"
+          data-testid="esg-selected-device"
         >
-          {ESG_PERIODS.map((p) => (
-            <Button
-              key={p}
-              type="button"
-              aria-pressed={period === p}
-              className={period === p ? 'active' : ''}
-              data-testid={`esg-device-period-${p}`}
-              onClick={() => onPeriodChange(p)}
-            >
-              {ESG_PERIOD_LABELS[p]}
-            </Button>
-          ))}
-        </div>
-        <Button type="button" className="primary-button" data-testid="esg-device-apply" onClick={applyFilter}>
-          {translate('page.4562024ddec7')}
-        </Button>
-        {dateError !== null ? (
-          <p className="field-hint" data-testid="esg-device-date-error">
-            {dateError}
-          </p>
-        ) : null}
+          <Icon name="chip" />
+          <h2 id="esg-selected-device-title">{translate('esg.selection.current')}</h2>
+          <p>{selectedDevice ?? translate('esg.selection.none')}</p>
+        </section>
       </div>
 
       {applied.from !== null && applied.to !== null ? (
@@ -261,24 +273,21 @@ export function EsgDevicesPage({
         </p>
       ) : null}
 
-      {exportError?.query === applied ? <ErrorNotice error={exportError.error} onRefresh={onRefresh} /> : null}
-      <ExportPanel
-        testidPrefix="esg-device"
-        canExport={canExport(role)}
-        busy={busy}
-        job={exportJob}
-        onExport={() => void handleExport()}
-        onCheckStatus={onCheckExport}
-      />
-
       {listError !== undefined ? <ErrorNotice error={listError} onRefresh={onRefresh} /> : null}
-      {aggregated !== null && !loading && (aggregated.length > 0 || listError === undefined) ? (
-        <section data-testid="esg-device-trends" className="esg-device-trends">
-          <h2>
-            {translate('esg.trend.device')}
-            {trendHardwareId ? ` · ${trendHardwareId}` : ''}
-          </h2>
-          {trendRows.length === 0 ? (
+      <section data-testid="esg-device-trends" className="detail-card esg-trends">
+        <EsgTrendHeader
+          title={`${translate('esg.trend.device')}${trendHardwareId && !loading ? ` · ${trendHardwareId}` : ''}`}
+          period={period}
+          onPeriodChange={onPeriodChange}
+          toggleTestId="esg-device-period-toggle"
+          periodButtonPrefix="esg-device-period-"
+        />
+        {aggregated === null || loading ? (
+          <div role="status" className="empty-state" data-testid="esg-device-loading">
+            {translate('page.300ee3dee4dc')}
+          </div>
+        ) : aggregated.length > 0 || listError === undefined ? (
+          trendRows.length === 0 ? (
             <p className="empty-state">
               {translate(
                 aggregated.length > 0 && trendDeviceId === undefined ? 'esg.trend.chooseDevice' : 'esg.trend.empty',
@@ -302,14 +311,21 @@ export function EsgDevicesPage({
                 testId="esg-device-trend-carbonReductionKg"
               />
             </div>
-          )}
-        </section>
-      ) : null}
-      {aggregated === null || loading ? (
-        <div role="status" data-testid="esg-device-loading">
-          {translate('page.300ee3dee4dc')}
-        </div>
-      ) : aggregated.length === 0 ? (
+          )
+        ) : null}
+      </section>
+
+      {exportError?.query === applied ? <ErrorNotice error={exportError.error} onRefresh={onRefresh} /> : null}
+      <ExportPanel
+        testidPrefix="esg-device"
+        canExport={canExport(role)}
+        busy={busy}
+        job={exportJob}
+        onExport={() => void handleExport()}
+        onCheckStatus={onCheckExport}
+      />
+
+      {aggregated === null || loading ? null : aggregated.length === 0 ? (
         <p className="empty-state" data-testid="esg-device-empty">
           {translate('page.9af741292105')}
         </p>

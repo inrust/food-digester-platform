@@ -27,6 +27,8 @@ const paths: Record<string, string> = {
   box: 'M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10 M8 5l9 4',
   search: 'M3 10a7 7 0 1 0 14 0 7 7 0 0 0-14 0 M15 15l6 6',
   history: 'M3 12a9 9 0 1 1 2.6 6.4 M3 5v7h7 M12 7v5l3 2',
+  plus: 'M12 5v14 M5 12h14',
+  trend: 'M3 3v18h18 M6 15l4-4 4 2 6-7 M16 6h4v4',
 };
 export function Icon({ name, className = '' }: { name: string; className?: string }) {
   return (

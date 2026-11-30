@@ -264,19 +264,18 @@ table {
   overflow-x: auto;
   overscroll-behavior-inline: contain;
 }
-.esg-device-trends {
-  margin-block: 16px;
-  min-width: 0;
-}
-.esg-device-trends > h2 {
-  margin: 0 0 12px;
-  font-size: 16px;
-  overflow-wrap: anywhere;
-}
 .esg-trend-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
+}
+@media (min-width: 950px) {
+  .esg-trend-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .esg-trend-cards > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
 }
 .esg-trend-card {
   min-width: 0;
@@ -296,6 +295,9 @@ table {
   justify-content: space-between;
   gap: 4px 12px;
   margin-block-end: 8px;
+}
+.esg-trend-caption[data-title-hidden='true'] {
+  justify-content: flex-end;
 }
 .esg-trend-caption > span,
 .esg-trend-scale,
@@ -2011,4 +2013,253 @@ button[aria-pressed='true'],
 }
 .evidence-image-content a {
   overflow-wrap: anywhere;
+}
+
+:is(.esg-page, .contracts-page, .settings-page) > .page-header,
+:is(.esg-page, .contracts-page, .settings-page) > .page-header h1 {
+  margin: 0;
+}
+.section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.section-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+:is(.esg-page, .contracts-page, .settings-page) .ui-icon {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+
+.esg-page > :is(.esg-disclaimer, .query-hint) {
+  margin: 0;
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+.esg-page > .esg-disclaimer {
+  font-size: 12px;
+}
+.esg-page > .filter-bar {
+  margin: 0;
+  padding: 12px 16px;
+  box-shadow: none;
+}
+.esg-overview-page .filter-fields,
+.esg-query-fields,
+.settings-page .settings-user-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
+  align-items: end;
+  gap: 8px 12px;
+}
+.esg-overview-page .filter-actions {
+  justify-content: start;
+  padding: 0;
+  border: 0;
+}
+.esg-device-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+@media (min-width: 950px) {
+  .esg-device-workspace {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  }
+}
+.esg-device-query .section-heading {
+  margin-bottom: 8px;
+}
+.esg-query-fields > .scope-filter {
+  display: contents;
+}
+.esg-query-fields :is(input, select),
+.contract-query select,
+.settings-user-filters :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+  text-overflow: ellipsis;
+}
+.esg-query-actions,
+.contract-query-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.esg-query-actions {
+  grid-column: 1 / -1;
+}
+.esg-device-selection {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  background: #f7fafb;
+  text-align: center;
+}
+.esg-page .esg-device-selection .ui-icon {
+  width: 28px;
+  height: 28px;
+  margin-bottom: 4px;
+  color: var(--color-primary);
+}
+.esg-device-selection h2,
+.esg-device-selection p {
+  margin: 0;
+  font-size: 14px;
+}
+.esg-device-selection h2 {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.esg-device-selection p {
+  font-weight: 650;
+}
+.esg-trends {
+  display: grid;
+  gap: 12px;
+}
+.esg-trends > :is(.esg-trend-card, .empty-state) {
+  margin: 0;
+}
+.esg-overview-page .esg-trends > .esg-trend-card {
+  padding: 0;
+  border: 0;
+}
+.esg-overview-page .esg-trend-plot svg {
+  height: clamp(160px, 18vw, 240px);
+}
+.esg-page .period-toggle {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid #e4e7ec;
+  border-radius: var(--radius-md);
+  background: #f7f9fb;
+}
+.esg-page .period-toggle .ant-btn {
+  min-height: 32px;
+  height: auto;
+  padding-inline: 12px;
+}
+.esg-page .period-toggle .ant-btn[aria-pressed='true'] {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: #fff;
+}
+.esg-page > .export-panel:empty {
+  display: none;
+}
+.esg-page > .table-scroll {
+  margin: 0;
+}
+
+.contract-query {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px 12px;
+}
+.contracts-page .cursor-table {
+  margin: 0;
+}
+.contract-status[data-status='EFFECTIVE'] {
+  background: #e6f5ef;
+  color: #175e50;
+}
+.contract-status[data-status='EXPIRING_SOON'] {
+  background: #fff3d8;
+  color: #714b08;
+}
+.contract-status:is([data-status='EXPIRED'], [data-status='TERMINATED']) {
+  background: #fceeed;
+  color: #ad3636;
+}
+
+.settings-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid var(--color-border);
+}
+.settings-sections a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: #eaf0f4;
+  color: var(--color-text);
+  font-weight: 600;
+}
+.settings-page :is(#platform-role-matrix, #platform-user-list) {
+  scroll-margin-block-start: 12px;
+}
+.settings-page .filter-bar {
+  margin: 0;
+  padding: 10px;
+  background: #f7f9fb;
+  box-shadow: none;
+}
+.settings-page .settings-user-filters > button {
+  justify-self: start;
+}
+.settings-page .platform-user-list .cursor-table {
+  margin: 0;
+}
+.settings-permission-table {
+  max-block-size: min(19rem, 45vh);
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+.settings-permission-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+@media (max-width: 768px) {
+  .contract-query {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+  .contract-query-actions {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 560px) {
+  .esg-device-selection,
+  .esg-device-query,
+  .esg-trends,
+  .contract-query,
+  .settings-page > .detail-card {
+    padding: 12px;
+  }
+  .settings-permission-table .rbac-table {
+    min-width: 0;
+    table-layout: fixed;
+  }
+  .settings-permission-table .rbac-table thead th:first-child {
+    width: 42%;
+  }
+  .settings-permission-table .rbac-table :is(th, td) {
+    padding: 6px;
+    font-size: 11px;
+  }
+  .esg-trend-cards .esg-trend-plot svg {
+    height: 130px;
+  }
 }

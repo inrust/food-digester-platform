@@ -1,3 +1,4 @@
+import { Icon } from '../../components/Icon.js';
 import { Button, Input } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
 /** FE-16 平台用户管理：沿用 Cognito 邀请、角色分配、范围、启停和受控密码重置。 */
@@ -182,7 +183,7 @@ export function SettingsPage({
       return translate('page.10981eeb16f3') + ' ' + scopeTarget.customerId.trim();
     });
   return (
-    <div className="settings-page" data-testid="settings-page">
+    <div className="settings-page detail-stack" data-testid="settings-page">
       <header className="page-header">
         <h1>{translate('menu.settings')}</h1>
       </header>
@@ -199,8 +200,46 @@ export function SettingsPage({
         </>
       ) : null}
 
-      <section data-testid="platform-users-tab" aria-label={translate('menu.settings')}>
-        <div className="filter-bar">
+      <nav className="settings-sections" aria-label={translate('page.192c9887b3e0')}>
+        <a href="#platform-role-matrix">
+          <Icon name="shield" />
+          {translate('page.38d9705d3fe6')}
+        </a>
+        <a href="#platform-user-list">
+          <Icon name="users" />
+          {translate('page.b3d9235f9207')}
+        </a>
+      </nav>
+
+      <PermissionMatrix />
+
+      <section
+        id="platform-user-list"
+        className="detail-card detail-stack"
+        data-testid="platform-users-tab"
+        aria-labelledby="platform-users-heading"
+      >
+        <header className="section-heading">
+          <h2 id="platform-users-heading">
+            <Icon name="users" />
+            {translate('page.b3d9235f9207')}
+          </h2>
+          <Button
+            type="button"
+            className="primary-button"
+            data-testid="user-invite-open"
+            disabled={!manageUsers || busy}
+            {...(!manageUsers ? { title: translate('page.47ccbd849cdf') } : {})}
+            onClick={() => {
+              setInviteDraft({ email: '', displayName: '', roles: [] });
+              setInviteOpen(true);
+            }}
+          >
+            <Icon name="plus" />
+            {translate('page.d3e63cf5b87c')}
+          </Button>
+        </header>
+        <div className="filter-bar settings-user-filters" data-testid="settings-user-filters">
           <div className="filter-field">
             <label htmlFor="user-filter-role-type">{translate('page.cb23226152c7')}</label>
             <select
@@ -264,19 +303,6 @@ export function SettingsPage({
             }
           >
             {translate('page.dcce9a144a40')}
-          </Button>
-          <Button
-            type="button"
-            className="primary-button"
-            data-testid="user-invite-open"
-            disabled={!manageUsers || busy}
-            {...(!manageUsers ? { title: translate('page.47ccbd849cdf') } : {})}
-            onClick={() => {
-              setInviteDraft({ email: '', displayName: '', roles: [] });
-              setInviteOpen(true);
-            }}
-          >
-            {translate('page.d3e63cf5b87c')}
           </Button>
         </div>
 
@@ -402,8 +428,6 @@ export function SettingsPage({
             emptyText={translate('page.3d268bdd3945')}
           />
         </div>
-
-        <PermissionMatrix />
 
         <Modal
           open={profile !== null}
