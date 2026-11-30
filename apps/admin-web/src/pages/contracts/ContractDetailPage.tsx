@@ -79,6 +79,7 @@ export interface ContractDetailPageProps {
     reason: string,
     useAssociationIds?: boolean,
   ) => Promise<readonly string[]>;
+  readonly fromDeviceGroups?: boolean;
   readonly onBack: () => void;
   readonly onRefresh: () => void;
 }
@@ -112,9 +113,12 @@ export function ContractDetailPage({
   onTerminate,
   onBind,
   onUnbind,
+  fromDeviceGroups,
   onBack,
   onRefresh,
 }: ContractDetailPageProps) {
+  const associatedDeviceSection = useRef<HTMLElement>(null);
+  const backLabel = translate(fromDeviceGroups ? 'contract.backToDeviceGroups' : 'page.11d024154013');
   const knownHardwareIds = new Map(devices.rows?.map(({ device }) => [device.deviceId, device.serialNumber]));
   const associatedDevices = useDeviceIdentities(
     associations?.map(({ deviceId }) => (knownHardwareIds.has(deviceId) ? null : deviceId)) ?? [],
@@ -163,7 +167,7 @@ export function ContractDetailPage({
     return (
       <div className="contract-detail-page" data-testid="contract-detail-page">
         <Button type="button" data-testid="contract-detail-back" onClick={onBack}>
-          {translate('page.11d024154013')}
+          {backLabel}
         </Button>
         <ErrorNotice error={contractError} onRefresh={onRefresh} />
       </div>
@@ -309,12 +313,19 @@ export function ContractDetailPage({
     <div className="contract-detail-page detail-stack" data-testid="contract-detail-page">
       <div className="page-header">
         <Button type="button" data-testid="contract-detail-back" onClick={onBack}>
-          {translate('page.11d024154013')}
+          {backLabel}
         </Button>
         <h3>
           {translate('page.d21ae30b3f47')}
           {contract.contractNumber}
         </h3>
+        <Button
+          type="button"
+          data-testid="contract-view-associated-devices"
+          onClick={() => associatedDeviceSection.current?.focus()}
+        >
+          {translate('contract.viewAssociatedDevices')}
+        </Button>
       </div>
 
       {notice !== null ? (
@@ -491,7 +502,13 @@ export function ContractDetailPage({
         </div>
       </section>
 
-      <section className="detail-card" data-testid="contract-devices-table" aria-label={translate('page.b113e4704c10')}>
+      <section
+        ref={associatedDeviceSection}
+        tabIndex={-1}
+        className="detail-card"
+        data-testid="contract-devices-table"
+        aria-label={translate('page.b113e4704c10')}
+      >
         <div className="page-header">
           <h4>{translate('page.b113e4704c10')}</h4>
           <span className="action-row">

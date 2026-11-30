@@ -7,10 +7,16 @@ export interface BrowserRouteLocation {
   readonly pathname: string;
   readonly search: string;
   readonly hash: string;
+  readonly state: unknown;
 }
 
 export function currentBrowserLocation(): BrowserRouteLocation {
-  return { pathname: window.location.pathname, search: window.location.search, hash: window.location.hash };
+  return {
+    pathname: window.location.pathname,
+    search: window.location.search,
+    hash: window.location.hash,
+    state: window.history.state,
+  };
 }
 
 export function safeReturnPath(raw: string | null, fallback = '/dashboard'): string {
@@ -33,11 +39,11 @@ export function useBrowserRouter() {
     };
   }, []);
 
-  const navigate = useCallback((href: string, options?: { replace?: boolean }) => {
+  const navigate = useCallback((href: string, options?: { replace?: boolean; state?: unknown }) => {
     const url = new URL(href, window.location.origin);
     const next = `${url.pathname}${url.search}${url.hash}`;
-    if (options?.replace === true) window.history.replaceState(null, '', next);
-    else window.history.pushState(null, '', next);
+    if (options?.replace === true) window.history.replaceState(options.state ?? null, '', next);
+    else window.history.pushState(options?.state ?? null, '', next);
     window.dispatchEvent(new Event(NAVIGATION_EVENT));
   }, []);
 

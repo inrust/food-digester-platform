@@ -1,4 +1,6 @@
 import { deviceLabel } from './device-identity.js';
+import { DeviceFirmwareValue } from './DeviceFirmwareValue.js';
+import { deviceLicenseBadge } from './device-readout.js';
 import { Button } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
 /**
@@ -22,6 +24,7 @@ import type { ScopeFilterValue } from '../../components/filter-state.js';
 import { TimeText } from '../../components/TimeText.js';
 import { UnitValueText } from '../../components/LocaleValue.js';
 import { ALARM_SEVERITY_LABELS, consumablesOf } from '../dashboard/dashboard-state.js';
+import { EsgTrendChart } from '../esg/EsgTrendChart.js';
 import { COMPONENT_HEALTH_LABELS, COMPONENT_LABELS, SENSOR_METRICS } from './device-state.js';
 import type {
   DeviceActivityView,
@@ -141,7 +144,7 @@ function ConsoleContent({
             connectivity: view.device.connectivity,
             lifecycle: view.device.lifecycleStatus,
             operational: view.device.operationalStatus,
-            license: view.device.licenseStatus,
+            license: deviceLicenseBadge(device?.license),
           }}
         />
         <span className="data-baseline" data-testid="console-last-heartbeat">
@@ -257,6 +260,15 @@ function ConsoleContent({
 
       <section data-testid="console-esg7d">
         <h5>{translate('page.c30e41414b6d')}</h5>
+        <EsgTrendChart
+          label={translate('esg.trend.carbonReduction')}
+          period="day"
+          buckets={view.esgLast7Days.map(({ summaryDate, carbonReductionKg }) => ({
+            bucket: summaryDate,
+            value: carbonReductionKg,
+          }))}
+          testId="console-esg-trend"
+        />
         <table aria-label={translate('page.4489236d2197')}>
           <thead>
             <tr>
@@ -299,6 +311,14 @@ function ConsoleContent({
             <dd>{device.model}</dd>
             <dt>{translate('page.ebc803567778')}</dt>
             <dd>{device.hardwareVersion}</dd>
+            <dt>{translate('detail.device.firmware')}</dt>
+            <dd>
+              <DeviceFirmwareValue
+                firmware={view.device.firmware}
+                legacyVersion={view.device.firmwareVersion}
+                connectivity={view.device.connectivity}
+              />
+            </dd>
             <dt>{translate('page.0c131e3964eb')}</dt>
             <dd>{device.manufacturer}</dd>
             <dt>{translate('page.8579e19406d9')}</dt>
@@ -328,6 +348,7 @@ function ConsoleContent({
 
       <section data-testid="console-media">
         <h5>{translate('page.da3f0b21a6c2')}</h5>
+        <p className="field-hint">{translate('media.archive.description')}</p>
         {view.latestMedia !== null ? (
           <div data-testid="media-latest">
             <span>
@@ -350,7 +371,7 @@ function ConsoleContent({
           </p>
         )}
         <Button type="button" data-testid="media-refresh" onClick={onRefresh}>
-          {translate('page.dcc4d58c807c')}
+          {translate('media.archive.refresh')}
         </Button>
       </section>
 

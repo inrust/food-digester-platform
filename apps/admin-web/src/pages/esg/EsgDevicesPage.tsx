@@ -19,6 +19,7 @@ import type { ScopeFilterProps } from '../../components/ScopeFilter.js';
 import type { ScopeFilterValue } from '../../components/filter-state.js';
 import { EMPTY_SCOPE_FILTER } from '../../components/filter-state.js';
 import { ExportPanel } from '../../components/ExportPanel.js';
+import { EsgTrendChart } from './EsgTrendChart.js';
 import type { EsgQueryFilter } from './esg-api.js';
 import {
   ESG_PERIODS,
@@ -44,6 +45,14 @@ export interface EsgDeviceAppliedQuery {
 export function deviceReportFilter(query: EsgDeviceAppliedQuery): EsgQueryFilter {
   return { siteId: query.scope.siteId, deviceId: query.scope.deviceId ?? null, from: query.from, to: query.to };
 }
+
+const DEVICE_TREND_METRICS = [
+  { key: 'avgO2Pct', label: 'O₂ (%)' },
+  { key: 'avgCo2Ppm', label: 'CO₂ (ppm)' },
+  { key: 'avgCh4Ppm', label: 'CH₄ (ppm)' },
+  { key: 'avgN2oPpm', label: 'N₂O (ppm)' },
+] as const;
+
 export interface EsgDevicesPageProps {
   readonly role: Role;
   readonly timeZone: string;
@@ -159,6 +168,12 @@ export function EsgDevicesPage({
           return true;
         });
   const aggregated = scopedRows === null ? null : aggregateDeviceReports(scopedRows, period);
+  const reportedDevice = aggregated?.[0]?.deviceId;
+  const trendDeviceId =
+    applied.scope.deviceId ??
+    (aggregated?.every((row) => row.deviceId === reportedDevice) ? reportedDevice : undefined);
+  const trendRows = aggregated?.filter((row) => row.deviceId === trendDeviceId) ?? [];
+  const trendHardwareId = trendDeviceId === undefined ? undefined : deviceHardwareIds?.get(trendDeviceId);
   return (
     <div className="esg-devices-page" data-testid="esg-devices-page">
       <header className="page-header">
@@ -257,6 +272,39 @@ export function EsgDevicesPage({
       />
 
       {listError !== undefined ? <ErrorNotice error={listError} onRefresh={onRefresh} /> : null}
+      {aggregated !== null && !loading && (aggregated.length > 0 || listError === undefined) ? (
+        <section data-testid="esg-device-trends" className="esg-device-trends">
+          <h2>
+            {translate('esg.trend.device')}
+            {trendHardwareId ? ` · ${trendHardwareId}` : ''}
+          </h2>
+          {trendRows.length === 0 ? (
+            <p className="empty-state">
+              {translate(
+                aggregated.length > 0 && trendDeviceId === undefined ? 'esg.trend.chooseDevice' : 'esg.trend.empty',
+              )}
+            </p>
+          ) : (
+            <div className="esg-trend-cards">
+              {DEVICE_TREND_METRICS.map(({ key, label }) => (
+                <EsgTrendChart
+                  key={key}
+                  label={label}
+                  period={period}
+                  buckets={trendRows.map((row) => ({ bucket: row.bucket, value: row[key] }))}
+                  testId={`esg-device-trend-${key}`}
+                />
+              ))}
+              <EsgTrendChart
+                label={translate('esg.trend.carbonReduction')}
+                period={period}
+                buckets={trendRows.map(({ bucket, carbonReductionKg }) => ({ bucket, value: carbonReductionKg }))}
+                testId="esg-device-trend-carbonReductionKg"
+              />
+            </div>
+          )}
+        </section>
+      ) : null}
       {aggregated === null || loading ? (
         <div role="status" data-testid="esg-device-loading">
           {translate('page.300ee3dee4dc')}
@@ -266,7 +314,12 @@ export function EsgDevicesPage({
           {translate('page.9af741292105')}
         </p>
       ) : (
-        <div className="cursor-table">
+        <div
+          className="cursor-table table-scroll"
+          tabIndex={0}
+          role="region"
+          aria-label={translate('page.653b40d96d6e')}
+        >
           <table aria-label={translate('page.653b40d96d6e')} data-testid="esg-device-metrics">
             <thead>
               <tr>

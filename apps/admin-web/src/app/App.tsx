@@ -31,6 +31,7 @@ import {
 } from './operations-controllers.js';
 import { LoginPage } from './LoginPage.js';
 import {
+  contractDetailGroupReturnPath,
   deviceGroupsReturnPath,
   deviceWorkbenchId,
   deviceWorkbenchPath,
@@ -48,6 +49,16 @@ import {
   ContractsController,
   SettingsController,
 } from './business-controllers.js';
+
+interface AppHistoryState {
+  readonly deviceGroups?: {
+    readonly scope: string;
+    readonly search: string;
+    readonly cursors: readonly (string | null)[];
+  };
+  readonly contractFromDeviceGroups?: string;
+}
+
 export const IMPLEMENTED_PAGE_STATES = [
   'login',
   'forbidden',
@@ -182,6 +193,7 @@ function AdminWebAppInner({ services }: { readonly services: AdminWebServices })
   }
   if (session === null) return null;
   const sessionScope = `${session.username}:${session.customerId}:${session.roles.join(',')}`;
+  const pageHistory = location.state as AppHistoryState | null;
   const scopeId = deviceWorkbenchId(location.pathname, location.search);
   const chooseDevice = () => navigate(deviceGroupsReturnPath(location.search));
   const inDeviceContext = (render: Parameters<typeof ValidatedDeviceWorkbench>[0]['children']) => (
@@ -200,7 +212,8 @@ function AdminWebAppInner({ services }: { readonly services: AdminWebServices })
     case 'dashboard':
       page = <DashboardController api={services.api} session={session} onNavigate={navigate} />;
       break;
-    case 'device-group':
+    case 'device-group': {
+      const saved = pageHistory?.deviceGroups;
       page = (
         <DeviceGroupsController
           key={sessionScope}
@@ -209,9 +222,21 @@ function AdminWebAppInner({ services }: { readonly services: AdminWebServices })
           toasts={toasts}
           search={location.search}
           onNavigate={navigate}
+          initialCursors={saved?.scope === sessionScope && saved.search === location.search ? saved.cursors : undefined}
+          onSavePage={(cursors) => {
+            if (window.location.pathname !== location.pathname || window.location.search !== location.search) return;
+            window.history.replaceState(
+              { deviceGroups: { scope: sessionScope, search: location.search, cursors } } satisfies AppHistoryState,
+              '',
+            );
+          }}
+          onOpenContract={(path) => {
+            navigate(path, { state: { contractFromDeviceGroups: sessionScope } satisfies AppHistoryState });
+          }}
         />
       );
       break;
+    }
     case 'customers':
       page = <CustomersController api={services.api} session={session} toasts={toasts} />;
       break;
@@ -381,17 +406,24 @@ function AdminWebAppInner({ services }: { readonly services: AdminWebServices })
         <ContractNewController key={sessionScope} api={services.api} session={session} onNavigate={navigateWithinApp} />
       );
       break;
-    case 'contract-detail':
+    case 'contract-detail': {
+      const groupReturnPath = contractDetailGroupReturnPath(location.search);
       page = (
         <ContractDetailController
           key={`${sessionScope}:${location.search}`}
           api={services.api}
           session={session}
           search={location.search}
-          onNavigate={navigate}
+          fromDeviceGroups={groupReturnPath !== null}
+          onBack={() => {
+            if (groupReturnPath === null) navigate('/contracts');
+            else if (pageHistory?.contractFromDeviceGroups === sessionScope) window.history.back();
+            else navigate(groupReturnPath, { replace: true });
+          }}
         />
       );
       break;
+    }
     case 'device-consumable':
       page = <ConsumablesController api={services.api} session={session} />;
       break;

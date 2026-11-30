@@ -133,6 +133,7 @@ test('10 设备 Fixture：全部指标与卡片值一致', () => {
   assert.ok(card1.textContent?.includes('门店1号机'));
   assert.ok(card1.textContent?.includes('SN-2026-001'));
   assert.ok(card1.textContent?.includes('v2.3.1'));
+  assert.equal(card1.querySelector('[data-axis="license"]')?.getAttribute('data-value'), 'unknown');
   assert.ok(card1.textContent?.includes('4G · 信号 -61'));
   assert.equal(within(card1).getByTestId('consumable-value-CARBON_FILTER').textContent, '89%');
 

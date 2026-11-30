@@ -1,0 +1,128 @@
+{
+  "date": "2026-11-29",
+  "timezone": "Asia/Shanghai",
+  "sourceCommit": "ac77c45f6c1f7282811159f7bd169f84e4cb6e91",
+  "scope": {
+    "browser": "Local Chromium and intercepted fixture APIs",
+    "services": "Repository test databases and injected adapters",
+    "targetEnvironment": "NOT_RUN",
+    "physicalDevice": "NOT_RUN",
+    "productionWrites": "NOT_RUN"
+  },
+  "primaryVitest": {
+    "files": 62,
+    "passed": 709,
+    "failed": 0,
+    "skipped": 0
+  },
+  "primaryPlaywright": {
+    "startTimeUtc": "2026-11-29T12:35:49.047Z",
+    "passed": 77,
+    "failed": 0,
+    "skipped": 0,
+    "flaky": 0,
+    "testFiles": [
+      "admin-web.spec.ts",
+      "cmp-account-dashboard.spec.ts",
+      "cmp-business-detail-layout.spec.ts",
+      "cmp-consumable-esg.spec.ts",
+      "cmp-contract-customers.spec.ts",
+      "cmp-contract-device-access.spec.ts",
+      "cmp-device-readouts.spec.ts",
+      "cmp-device-workbenches.spec.ts",
+      "cmp-filter-layout.spec.ts",
+      "cmp-media-capture-sort.spec.ts",
+      "cmp-onboarding-sites.spec.ts",
+      "evidence-image.spec.ts",
+      "live-image-preview.spec.ts",
+      "live-image-recovery.spec.ts",
+      "live-image-shared-viewers.spec.ts",
+      "password-reset.spec.ts",
+      "qa05-workflows.spec.ts"
+    ]
+  },
+  "qa08": {
+    "startTimeUtc": "2026-11-29T12:38:41.081Z",
+    "passed": 20,
+    "failed": 0,
+    "skipped": 0,
+    "flaky": 0,
+    "testFiles": [
+      "qa08-prototype.spec.ts"
+    ],
+    "widths": [
+      375,
+      1440
+    ],
+    "pages": [
+      "dashboard",
+      "device-view",
+      "device-operate",
+      "device-group",
+      "device-manage",
+      "device-consumable",
+      "contract-modify",
+      "contract-new",
+      "contract-detail",
+      "settings"
+    ]
+  },
+  "supplementalVitest": {
+    "files": 7,
+    "passed": 113,
+    "failed": 1,
+    "skipped": 0,
+    "failure": "device-sync.test.ts:815 D/T11 R19 version-only history lookup",
+    "adminConfiguration": {
+      "passed": 13,
+      "failed": 0
+    }
+  },
+  "observations": {
+    "D01": {
+      "issue": "CustomerViewer sees an enabled contact button for an in-scope device",
+      "fixtureDevice": "dev-p0",
+      "endpoint": "GET /api/v1/admin/consumables/dev-p0/contact",
+      "testsPassed": 2,
+      "roles": [
+        {
+          "role": "CustomerViewer",
+          "contactButtonVisible": true,
+          "contactButtonEnabled": true,
+          "beforeClick": 0,
+          "calls": [
+            "GET"
+          ],
+          "status": 403,
+          "contactDisplayed": false
+        },
+        {
+          "role": "CustomerAdmin",
+          "contactButtonVisible": true,
+          "contactButtonEnabled": true,
+          "beforeClick": 0,
+          "calls": [
+            "GET"
+          ],
+          "status": 200,
+          "contactDisplayed": true
+        }
+      ]
+    },
+    "D05": {
+      "originalSuite": "FAIL_LOCAL",
+      "originalCaseIsolated": "PASS_LOCAL",
+      "expectedDeviceThresholdC": 72.5,
+      "observedModelThresholdC": 80,
+      "sameVersionDeterministicDiagnostic": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 18,
+        "versionOnlyLookup": "MODEL",
+        "configurationIdAndVersionLookup": "DEVICE"
+      },
+      "standardBrowserRestore": 1,
+      "browserRestoreWithBothV1Rows": 1
+    }
+  }
+}

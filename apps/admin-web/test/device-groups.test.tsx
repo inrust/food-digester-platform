@@ -114,7 +114,7 @@ test('列表字段覆盖矩阵：序号/区域/子区域/ID/别名/合约/租期
   assert.ok(badges?.textContent?.includes('授权：授权有效'));
 });
 
-test('缺失值显示“—”（无合约/无别名/无固件/无站点）', () => {
+test('无关联合约显示静态说明，其余缺失字段显示“—”', () => {
   renderPage({
     list: {
       rows: [makeDevice({ alias: null, firmwareVersion: null, contract: null, site: null, license: null })],
@@ -122,8 +122,30 @@ test('缺失值显示“—”（无合约/无别名/无固件/无站点）', ()
     },
   });
   const table = screen.getByRole('table', { name: '设备群列表' });
+  assert.ok(screen.getByText('未关联合约'));
   const dashCount = (table.textContent?.match(/—/g) ?? []).length;
   assert.ok(dashCount >= 4, `应至少 4 处“—”，实际 ${dashCount}`);
+});
+
+test('合约服务期按上海业务日展示，旧摘要只展示已知结束日', () => {
+  const device = makeDevice();
+  const contract = device.contract!;
+  renderPage({
+    list: {
+      rows: [
+        { ...device, contract: { ...contract, startAt: '2028-02-28T16:00:00Z', endAt: '2028-02-29T04:30:00Z' } },
+        {
+          ...device,
+          id: 'legacy',
+          contract: { ...contract, endAt: '2028-02-29T18:30:00Z' },
+        },
+      ],
+      nextCursor: null,
+    },
+  });
+  assert.ok(screen.getByText('2028-02-29 ~ 2028-02-29'));
+  assert.ok(screen.getByText('至 2028-03-01'));
+  assert.equal(screen.queryByText(/2026-01-01/), null, 'License 开始日不补到合约摘要');
 });
 
 test('筛选：搜索应用草稿（关键字+四轴+授权），重置清空', async () => {

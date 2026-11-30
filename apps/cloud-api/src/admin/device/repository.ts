@@ -4,7 +4,7 @@
  * 数据来源（原型设备群表格字段映射）：
  * - 序列号/型号/硬件版本/厂商/生产日期/别名/固件/生命周期：devices 台账行；
  * - Customer/Site/Region/Subregion：customer/site 关系（Region/Subregion 只取 Site，DEC-011）；
- * - Operational 状态/最新 Heartbeat：device_latest_state；连接状态由 lastHeartbeatAt 与
+ * - 固件读数/Operational 状态/最新 Heartbeat：device_latest_state；连接状态由 lastHeartbeatAt 与
  *   明确阈值派生（ONLINE/OFFLINE），不写回任何状态字段；
  * - 证书摘要：device_certificates 当前证书（ACTIVE 优先，否则最新）的 certificateId +
  *   fingerprint（摘要）；绝不返回 certificatePem/packageCiphertext/私钥；
@@ -51,8 +51,10 @@ export interface DeviceRow {
     readonly subregion: string | null;
   } | null;
   readonly latestState: {
+    readonly customerId: string | null;
     readonly lastHeartbeatAt: Date | null;
     readonly operationalStatus: string | null;
+    readonly firmwareVersion: string | null;
   } | null;
   readonly certificates: readonly {
     readonly id: string;
@@ -67,6 +69,7 @@ export interface DeviceRow {
   }[];
   readonly licenses: readonly {
     readonly id: string;
+    readonly customerId: string;
     readonly status: string;
     readonly validFrom: Date;
     readonly validTo: Date;
@@ -92,6 +95,7 @@ interface ContractDeviceRow {
     readonly contractNumber: string;
     readonly name: string;
     readonly status: string;
+    readonly startAt: Date;
     readonly endAt: Date;
   };
 }
@@ -117,7 +121,7 @@ function contractDevices(client: DbClient): ContractDeviceDelegate {
 export const DEVICE_INCLUDE = {
   customer: { select: { id: true, name: true } },
   site: { select: { id: true, name: true, region: true, subregion: true } },
-  latestState: { select: { lastHeartbeatAt: true, operationalStatus: true } },
+  latestState: { select: { customerId: true, lastHeartbeatAt: true, operationalStatus: true, firmwareVersion: true } },
   certificates: {
     select: {
       id: true,
@@ -134,13 +138,14 @@ export const DEVICE_INCLUDE = {
   licenses: {
     select: {
       id: true,
+      customerId: true,
       status: true,
       validFrom: true,
       validTo: true,
       createdAt: true,
       entitlements: { select: { code: true, enabled: true } },
     },
-    orderBy: { createdAt: 'desc' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
   },
   retirement: {
     select: {
@@ -158,6 +163,23 @@ export const DEVICE_INCLUDE = {
 
 // ---------- DTO ----------
 
+export interface FirmwareReadout {
+  readonly version: string;
+  readonly source: 'HEARTBEAT' | 'INVENTORY';
+}
+
+type FirmwareRecord = { readonly customerId: string | null; readonly firmwareVersion: string | null };
+
+export function firmwareReadout(
+  state: FirmwareRecord | null | undefined,
+  device: FirmwareRecord,
+): FirmwareReadout | null {
+  const reported = state?.customerId === device.customerId ? state.firmwareVersion : null;
+  if (reported?.trim()) return { version: reported, source: 'HEARTBEAT' };
+  if (device.firmwareVersion?.trim()) return { version: device.firmwareVersion, source: 'INVENTORY' };
+  return null;
+}
+
 export interface DeviceDto {
   readonly id: string;
   readonly serialNumber: string;
@@ -167,6 +189,7 @@ export interface DeviceDto {
   readonly manufactureDate: string;
   readonly alias: string | null;
   readonly firmwareVersion: string | null;
+  readonly firmware: FirmwareReadout | null;
   readonly customer: { readonly id: string; readonly name: string } | null;
   readonly site: {
     readonly id: string;
@@ -199,6 +222,7 @@ export interface DeviceDto {
     readonly contractNumber: string;
     readonly name: string;
     readonly status: string;
+    readonly startAt: string;
     readonly endAt: string;
   } | null;
   readonly retirement: {
@@ -227,11 +251,14 @@ function pickCurrentCertificate(row: DeviceRow): DeviceRow['certificates'][numbe
 }
 
 /** 有效 License 状态取自 admin/customer 模块（DOM-02 isLicenseEffective 的状态集合；台账展示按状态判定）。 */
-function pickCurrentLicense(row: DeviceRow): DeviceRow['licenses'][number] | null {
-  if (row.licenses.length === 0) return null;
+export function pickCurrentLicense<T extends { readonly customerId: string; readonly status: string }>(
+  licenses: readonly T[],
+  customerId: string | null,
+): T | null {
+  const matching = licenses.filter((license) => license.customerId === customerId);
   return (
-    row.licenses.find((l) => (EFFECTIVE_LICENSE_STATUSES as readonly string[]).includes(l.status)) ??
-    row.licenses[0] ??
+    matching.find((license) => (EFFECTIVE_LICENSE_STATUSES as readonly string[]).includes(license.status)) ??
+    matching[0] ??
     null
   );
 }
@@ -243,7 +270,7 @@ export function toDeviceDto(
   thresholdMs: number,
 ): DeviceDto {
   const certificate = pickCurrentCertificate(row);
-  const license = pickCurrentLicense(row);
+  const license = pickCurrentLicense(row.licenses, row.customerId);
   return {
     id: row.id,
     serialNumber: row.serialNumber,
@@ -253,6 +280,7 @@ export function toDeviceDto(
     manufactureDate: row.manufactureDate.toISOString().slice(0, 10),
     alias: row.alias,
     firmwareVersion: row.firmwareVersion,
+    firmware: firmwareReadout(row.latestState, row),
     customer: row.customer,
     site: row.site,
     lifecycleStatus: row.lifecycleStatus,
@@ -285,6 +313,7 @@ export function toDeviceDto(
           contractNumber: contract.contractNumber,
           name: contract.name,
           status: contract.status,
+          startAt: contract.startAt.toISOString(),
           endAt: contract.endAt.toISOString(),
         }
       : null,
@@ -328,7 +357,9 @@ async function loadActiveContracts(
         },
       ],
     },
-    include: { contract: { select: { id: true, contractNumber: true, name: true, status: true, endAt: true } } },
+    include: {
+      contract: { select: { id: true, contractNumber: true, name: true, status: true, startAt: true, endAt: true } },
+    },
   });
   for (const row of rows) if (!map.has(row.deviceId)) map.set(row.deviceId, row.contract);
   return map;

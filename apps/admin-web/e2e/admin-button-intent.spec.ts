@@ -1,0 +1,261 @@
+import { expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { test } from './qa05-fixture.js';
+import { dashboard, json, layoutViolations, routeFe11To15Apis, routeP0Apis, seedSession } from './qa05-api-fixtures.js';
+
+async function setup(page: Page, language: string, width: number) {
+  await page.setViewportSize({ width, height: 900 });
+  await seedSession(page, 'PlatformSuperAdmin');
+  await page.addInitScript((lang) => localStorage.setItem('fdp.admin.lang.v1', lang), language);
+}
+
+for (const language of ['zh-CN', 'en']) {
+  for (const width of [375, 1440]) {
+    test(`设备群筛选布局 ${language} ${width}px`, async ({ page }, info) => {
+      await setup(page, language, width);
+      await routeP0Apis(page);
+      await page.route('**/api/v1/admin/onboarding/requests**', (route) =>
+        json(route, { data: [], meta: { nextCursor: null } }),
+      );
+      await page.goto('/devices/groups');
+      const table = page.getByRole('table', { name: language === 'zh-CN' ? '设备群列表' : 'Device group list' });
+      await expect(table.getByText('SN-P0', { exact: true })).toBeVisible();
+      const measurements = await page.evaluate(() => ({
+        tableTop: Math.round(document.querySelector('table')!.getBoundingClientRect().top + window.scrollY),
+        keywordTop: Math.round(document.querySelector('#device-keyword')!.getBoundingClientRect().top + window.scrollY),
+        searchTop: Math.round(
+          document.querySelector('[data-testid="device-search"]')!.getBoundingClientRect().top + window.scrollY,
+        ),
+        filterHeight: Math.round(
+          document.querySelector('[data-testid="device-filter-bar"]')!.getBoundingClientRect().height,
+        ),
+      }));
+      await info.attach('filter-positions', { body: JSON.stringify(measurements), contentType: 'application/json' });
+      await page.screenshot({ path: info.outputPath('device-groups.png') });
+      console.log(JSON.stringify({ language, width, ...measurements }));
+
+      expect(measurements.tableTop).toBeLessThan(900);
+      const narrow = width === 375;
+      const keyword = page.getByTestId('device-keyword');
+      const search = page.getByTestId('device-search');
+      const reset = page.getByTestId('device-reset');
+      const toggle = page.getByTestId('device-filter-toggle');
+      const summary = page.getByTestId('device-applied-filters');
+      const region = page.locator('#scope-region');
+      const longSiteName = (language === 'en' ? 'Long site name for device operations ' : '设备运营超长站点名称')
+        .repeat(6)
+        .trim();
+      await page.route('**/api/v1/admin/sites**', (route) =>
+        json(route, {
+          data: [{ id: 'site-a', name: longSiteName, customerId: 'cust-a', region: 'CN', subregion: 'SH' }],
+          meta: { nextCursor: null },
+        }),
+      );
+      const listQueries: URLSearchParams[] = [];
+      page.on('request', (request) => {
+        const url = new URL(request.url());
+        if (request.method() === 'GET' && url.pathname === '/api/v1/admin/devices') listQueries.push(url.searchParams);
+      });
+      await page.reload();
+      await expect(table.getByText('SN-P0', { exact: true })).toBeVisible();
+      await keyword.focus();
+      await page.keyboard.press('Tab');
+      await expect(search).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(reset).toBeFocused();
+      await page.keyboard.press('Tab');
+      if (narrow) {
+        await expect(toggle).toBeFocused();
+        await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        await expect(region).toBeHidden();
+        await page.keyboard.press('Space');
+        await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        await expect(toggle).toBeFocused();
+        await page.keyboard.press('Tab');
+      } else {
+        await expect(toggle).toBeHidden();
+      }
+      await expect(region).toBeFocused();
+      await region.selectOption('CN');
+      await page.locator('#scope-subregion').selectOption('SH');
+      await page.locator('#scope-site').selectOption('site-a');
+      await expect(page.locator('#scope-site option:checked')).toHaveText(longSiteName);
+      await page.locator('#filter-lifecycle').selectOption('Active');
+      await keyword.fill(' SN ');
+      expect(listQueries.every((params) => !params.has('serialNumber') && !params.has('siteId'))).toBe(true);
+      await keyword.press('Enter');
+      await expect
+        .poll(() => Object.fromEntries(listQueries.at(-1) ?? []))
+        .toMatchObject({
+          serialNumber: 'SN',
+          region: 'CN',
+          subregion: 'SH',
+          siteId: 'site-a',
+          lifecycleStatus: 'Active',
+        });
+      await expect(table.getByText('SN-P0', { exact: true })).toBeVisible();
+      expect(await layoutViolations(page)).toEqual([]);
+
+      if (narrow) {
+        await toggle.press('Enter');
+        await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        await expect(toggle).toBeFocused();
+        await expect(region).toBeHidden();
+        await expect(summary).toContainText(longSiteName);
+        await keyword.fill('different draft');
+        await expect(summary).toContainText('SN');
+        await expect(summary).not.toContainText('different draft');
+        expect(await layoutViolations(page)).toEqual([]);
+      }
+      await reset.press('Space');
+      await expect(keyword).toHaveValue('');
+      await expect(region).toHaveValue('');
+      await expect(summary).toHaveCount(0);
+      await expect(page).toHaveURL(/\/devices\/groups$/);
+      await expect.poll(() => listQueries.at(-1)?.has('siteId')).toBe(false);
+    });
+
+    test(`按钮文案、键盘导航和写入门槛 ${language} ${width}px`, async ({ page }) => {
+      const zh = language === 'zh-CN';
+      const localized = (cn: string, en: string) => (zh ? cn : en);
+      await setup(page, language, width);
+      await routeFe11To15Apis(page);
+      const card = dashboard.deviceCards[0]!;
+      await page.route('**/api/v1/admin/dashboard/overview**', (route) =>
+        json(route, {
+          data: {
+            ...dashboard,
+            deviceCards: [
+              card,
+              {
+                ...card,
+                deviceId: 'dev-p0',
+                serialNumber: 'SN-P0',
+                connectivity: 'ONLINE',
+                capabilities: { ...card.capabilities, ota: { allowed: true, denyReason: null } },
+              },
+            ],
+          },
+        }),
+      );
+      const contract = {
+        contractId: 'ct-intent',
+        contractNumber: 'CT-INTENT',
+        name: 'Contract intent',
+        customerId: 'cust-a',
+        startAt: '2026-01-01T00:00:00Z',
+        endAt: '2027-01-01T00:00:00Z',
+        status: 'EFFECTIVE',
+        derivedStatus: 'EFFECTIVE',
+        version: 1,
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+      };
+      await page.route('**/api/v1/admin/contracts**', (route) => {
+        const path = new URL(route.request().url()).pathname;
+        const data = path.endsWith('/contracts') ? [contract] : path.endsWith('/ct-intent') ? contract : [];
+        return json(route, { data, meta: { nextCursor: null } });
+      });
+      const writes: string[] = [];
+      page.on('request', (request) => {
+        const { pathname } = new URL(request.url());
+        if (pathname.startsWith('/api/v1/') && !['GET', 'HEAD'].includes(request.method()))
+          writes.push(`${request.method()} ${pathname}`);
+      });
+      const navigate = async (id: string, label: string, path: string, destination: string) => {
+        const action = page.getByTestId(id);
+        await expect(action).toHaveAccessibleName(label);
+        expect(await layoutViolations(page)).toEqual([]);
+        await action.press('Enter');
+        await expect(page).toHaveURL(path);
+        await expect(page.getByTestId(destination)).toBeVisible();
+      };
+
+      await page.goto('/dashboard');
+      const denied = page.getByTestId('action-upgrade-dev-offline');
+      await expect(denied).toBeDisabled();
+      await expect(denied).toHaveAccessibleDescription(/\S/);
+      const tasksLabel = localized('查看升级任务', 'View upgrade tasks');
+      await navigate('action-upgrade-dev-p0', tasksLabel, '/ota/campaigns', 'ota-campaigns-page');
+
+      const managePath = '/devices/manage?deviceId=dev-p0';
+      for (const [id, label, path, destination] of [
+        [
+          'goto-ota-packages',
+          localized('管理固件包', 'Manage firmware packages'),
+          '/ota/packages',
+          'ota-packages-page',
+        ],
+        ['goto-ota-campaigns', tasksLabel, '/ota/campaigns', 'ota-campaigns-page'],
+        [
+          'goto-current-config',
+          localized('查看当前配置', 'View current configuration'),
+          '/configurations?deviceId=dev-p0',
+          'config-json',
+        ],
+        [
+          'goto-publish-config',
+          localized('打开配置工作台', 'Open configuration workspace'),
+          '/configurations?deviceId=dev-p0',
+          'config-json',
+        ],
+        [
+          'manage-media',
+          localized('查看归档媒体', 'View archived media'),
+          '/media?deviceId=dev-p0',
+          'media-device-scope',
+        ],
+      ] as const) {
+        await page.goto(managePath);
+        await navigate(id, label, path, destination);
+      }
+
+      for (const path of ['/devices/view', '/devices/operate']) {
+        await page.goto(`${path}?deviceId=dev-p0`);
+        await expect(page.getByTestId('live-image-preview').getByRole('heading')).toHaveText(
+          localized('设备图片预览', 'Device image preview'),
+        );
+        await expect(
+          page.getByRole('heading', { name: localized('最近归档媒体', 'Recent archived media') }),
+        ).toBeVisible();
+        const refresh = page.getByTestId('media-refresh');
+        await expect(refresh).toHaveAccessibleName(localized('刷新归档记录', 'Refresh archived records'));
+        expect(await layoutViolations(page)).toEqual([]);
+        await Promise.all([
+          page.waitForRequest(
+            (request) =>
+              request.method() === 'GET' && new URL(request.url()).pathname === '/api/v1/admin/devices/dev-p0/console',
+          ),
+          refresh.press('Space'),
+        ]);
+      }
+
+      const heating = page.getByTestId('quick-heating');
+      await expect(heating).toContainText(localized('高风险', 'High risk'));
+      await expect(page.getByTestId('quick-modeSwitch')).toContainText(
+        localized('含高风险命令', 'Includes high-risk commands'),
+      );
+      await expect(page.getByTestId('quick-reboot')).not.toContainText(localized('高风险', 'High risk'));
+      await heating.press('Enter');
+      await expect(page.getByTestId('command-select')).toHaveValue('HEATING_ON');
+      await expect(page.getByTestId('command-submit')).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('command-submit')).toHaveCount(0);
+      await navigate(
+        'goto-config-threshold',
+        localized('打开温度阈值配置', 'Open temperature threshold settings'),
+        '/configurations?deviceId=dev-p0',
+        'config-json',
+      );
+      await page.goto('/contracts');
+      await navigate(
+        'contract-open-ct-intent',
+        localized('查看合约详情', 'View contract details'),
+        '/contracts/detail?contractId=ct-intent',
+        'contract-summary',
+      );
+      await expect(page.getByTestId('contract-summary')).toContainText('CT-INTENT');
+      expect(writes).toEqual([]);
+    });
+  }
+}

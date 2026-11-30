@@ -249,10 +249,15 @@
             "type": ["string", "null"],
             "description": "License 轴（device_latest_state 快照；无状态行为 null）"
           },
+          "cloudLicenseStatus": {
+            "type": ["string", "null"],
+            "description": "与设备台账一致的云端授权摘要状态。查询成功而该设备无授权记录时为 null；权限不足或无法读取时省略。"
+          },
           "firmwareVersion": {
             "type": ["string", "null"],
             "description": "固件版本：设备最近上报值（device_latest_state），缺失时回退台账值"
           },
+          "firmware": { "$ref": "openapi-base.json#/components/schemas/FirmwareReadout" },
           "signalStrength": { "type": ["integer", "null"], "description": "连接质量：信号强度（设备最近上报）" },
           "networkType": { "type": ["string", "null"], "description": "连接质量：网络类型（设备最近上报）" },
           "consumables": { "type": "array", "items": { "$ref": "#/components/schemas/ConsumableSummary" } },

@@ -399,6 +399,7 @@ for (const language of ['zh-CN', 'en']) {
 }
 
 test('CMP-09 one device-group reset returns to scoped page one and clears every editable filter', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 900 });
   await seedSession(page, 'CustomerAdmin', { customerId: 'cust-a' });
   await mockFilters(page);
   const received: Record<string, string>[] = [];
@@ -414,6 +415,8 @@ test('CMP-09 one device-group reset returns to scoped page one and clears every 
   const layout = page.getByTestId('device-filter-bar');
   const reset = layout.getByRole('button', { name: '重置' });
   await expect(reset).toHaveCount(1);
+  await expect(layout.locator('#scope-region')).toBeHidden();
+  await layout.getByTestId('device-filter-toggle').press('Enter');
   await layout.locator('#scope-region').selectOption(p0Device.site.region);
   await layout.locator('#scope-subregion').selectOption(p0Device.site.subregion);
   await layout.locator('#scope-site').selectOption(p0Device.site.id);

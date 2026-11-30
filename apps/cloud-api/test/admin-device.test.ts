@@ -178,7 +178,8 @@ async function plantContract(customerId: string, deviceId: string) {
       contractId: contract.id,
       deviceId,
       customerId,
-      validFrom: new Date('2026-01-01T00:00:00Z'),
+      validFrom: new Date('2026-03-01T00:00:00Z'),
+      validTo: new Date('2026-11-30T00:00:00Z'),
       status: 'ACTIVE',
     },
   });
@@ -239,6 +240,12 @@ describe('GET /admin/devices/{deviceId}（详情：字段来源与敏感材料�
     assert.deepEqual(d.license.entitlements, ['REMOTE_CONTROL'], '仅启用中的 Entitlement');
     assert.equal(d.contract.contractId, contract.id);
     assert.equal(d.contract.contractNumber, contract.contractNumber);
+    assert.equal(d.contract.startAt, contract.startAt.toISOString());
+    assert.equal(d.contract.endAt, contract.endAt.toISOString());
+    const list = await handlers().list(req(operator, { query: { serialNumber: device.serialNumber } }));
+    assert.equal(list.status, 200);
+    assertOpenApiResponse('listDevices', list.status, list.body);
+    assert.deepEqual((list.body as ListBody).data[0]?.contract, d.contract);
 
     const raw = JSON.stringify(res.body);
     assert.ok(

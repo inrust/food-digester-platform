@@ -1,6 +1,10 @@
+import { DeviceFirmwareValue } from './DeviceFirmwareValue.js';
+import { deviceLicenseBadge } from './device-readout.js';
 import { FilterBar } from '../../components/FilterBar.js';
 import { Button, Input } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
+import { displayContractDate } from '@fdp/contracts/domain/contract-business-date.js';
+import { formatServicePeriod } from '../contracts/contract-state.js';
 /**
  * FE-06 设备群管理页（/devices/groups）：设备台账列表 + 新增设备请求（FE-04 面板嵌入）。
  *
@@ -45,6 +49,38 @@ export const EMPTY_DEVICE_FILTERS: DeviceListFilters = {
   connectivity: null,
   licenseStatus: null,
 };
+
+const STATUS_FILTERS = [
+  {
+    field: 'lifecycleStatus',
+    id: 'filter-lifecycle',
+    label: 'page.009200773b02',
+    options: LIFECYCLE_FILTER_OPTIONS,
+    display: (value: string) => axisValueLabel('lifecycle', value),
+  },
+  {
+    field: 'operationalStatus',
+    id: 'filter-operational',
+    label: 'page.2a4080ad9f60',
+    options: OPERATIONAL_FILTER_OPTIONS,
+    display: (value: string) => axisValueLabel('operational', value),
+  },
+  {
+    field: 'connectivity',
+    id: 'filter-connectivity',
+    label: 'page.b639d60c4140',
+    options: CONNECTIVITY_FILTER_OPTIONS,
+    display: (value: string) => axisValueLabel('connectivity', value),
+  },
+  {
+    field: 'licenseStatus',
+    id: 'filter-license',
+    label: 'page.ac3cc79f9199',
+    options: LICENSE_FILTER_OPTIONS,
+    display: (value: string) => LICENSE_FILTER_LABELS[value] ?? value,
+  },
+] as const;
+
 export interface DeviceGroupsPageProps {
   readonly list: {
     readonly rows: readonly DeviceView[] | null;
@@ -72,6 +108,10 @@ export interface DeviceGroupsPageProps {
     })[];
   };
   readonly onNavigate: (path: string) => void;
+  readonly contractLink?: {
+    readonly href: (contractId: string) => string;
+    readonly open: (href: string) => void;
+  };
   readonly onOpenConfigurations?: () => void;
   readonly onOpenSites?: () => void;
   /** FE-04 审批面板（嵌入本页“新增设备请求”区域）。 */
@@ -113,12 +153,14 @@ export function DeviceGroupsPage({
   onRefresh,
   filterOptions,
   onNavigate,
+  contractLink,
   onOpenConfigurations,
   onOpenSites,
   onboarding,
 }: DeviceGroupsPageProps) {
   // 草稿筛选：应用后才生效（device-group.button.search 语义）
   const [draft, setDraft] = useState<DeviceListFilters>(filters);
+  const [expanded, setExpanded] = useState(false);
   useEffect(() => setDraft(filters), [filters]);
   const scopeValue: ScopeFilterValue = {
     region: draft.region,
@@ -126,6 +168,19 @@ export function DeviceGroupsPage({
     siteId: draft.siteId,
     deviceId: null,
   };
+  const appliedFilters = [
+    [translate('device.hardwareId'), filters.keyword.trim()],
+    [translate('page.406e0f8c6852'), filters.region],
+    [translate('page.ff0beacd69e2'), filters.subregion],
+    [
+      translate('page.619bc67325a4'),
+      filterOptions.sites.find(({ value }) => value === filters.siteId)?.label ?? filters.siteId,
+    ],
+    ...STATUS_FILTERS.map(({ field, label, display }) => [
+      translate(label),
+      filters[field] === null ? null : display(filters[field]),
+    ]),
+  ].filter(([, value]) => value);
   return (
     <div className="device-groups-page" data-testid="device-groups-page">
       <header className="page-header">
@@ -143,82 +198,74 @@ export function DeviceGroupsPage({
           ) : null}
         </div>
       </header>
-      <FilterBar
-        testId="device-filter-bar"
-        actions={
-          <>
-            <Button
-              type="button"
-              className="primary-button"
-              data-testid="device-search"
-              onClick={() => onApplyFilters(draft)}
-            >
-              {translate('page.f04090805c6e')}
-            </Button>
-            <Button
-              type="button"
-              data-testid="device-reset"
-              onClick={() => {
-                setDraft(EMPTY_DEVICE_FILTERS);
-                onApplyFilters(EMPTY_DEVICE_FILTERS);
-              }}
-            >
-              {translate('page.3d81345303ab')}
-            </Button>
-          </>
-        }
-      >
-        <span className="filter-field">
-          <label htmlFor="device-keyword">{translate('device.hardwareId')}</label>
-          <Input
-            id="device-keyword"
-            data-testid="device-keyword"
-            value={draft.keyword}
-            onChange={(e) => setDraft({ ...draft, keyword: e.target.value })}
-          />
-        </span>
-        <ScopeFilter
-          showReset={false}
-          regions={filterOptions.regions}
-          subregions={filterOptions.subregions}
-          sites={filterOptions.sites}
-          value={scopeValue}
-          onChange={(next) =>
-            setDraft({ ...draft, region: next.region, subregion: next.subregion, siteId: next.siteId })
-          }
-        />
-        {axisSelect(
-          'filter-lifecycle',
-          translate('page.009200773b02'),
-          draft.lifecycleStatus,
-          LIFECYCLE_FILTER_OPTIONS,
-          (v) => axisValueLabel('lifecycle', v),
-          (v) => setDraft({ ...draft, lifecycleStatus: v }),
-        )}
-        {axisSelect(
-          'filter-operational',
-          translate('page.2a4080ad9f60'),
-          draft.operationalStatus,
-          OPERATIONAL_FILTER_OPTIONS,
-          (v) => axisValueLabel('operational', v),
-          (v) => setDraft({ ...draft, operationalStatus: v }),
-        )}
-        {axisSelect(
-          'filter-connectivity',
-          translate('page.b639d60c4140'),
-          draft.connectivity,
-          CONNECTIVITY_FILTER_OPTIONS,
-          (v) => axisValueLabel('connectivity', v),
-          (v) => setDraft({ ...draft, connectivity: v }),
-        )}
-        {axisSelect(
-          'filter-license',
-          translate('page.ac3cc79f9199'),
-          draft.licenseStatus,
-          LICENSE_FILTER_OPTIONS,
-          (v) => LICENSE_FILTER_LABELS[v] ?? v,
-          (v) => setDraft({ ...draft, licenseStatus: v }),
-        )}
+      <FilterBar testId="device-filter-bar">
+        <form
+          className="device-group-filters"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onApplyFilters(draft);
+          }}
+        >
+          <div className="device-filter-primary">
+            <span className="filter-field">
+              <label htmlFor="device-keyword">{translate('device.hardwareId')}</label>
+              <Input
+                id="device-keyword"
+                data-testid="device-keyword"
+                value={draft.keyword}
+                onChange={(event) => setDraft({ ...draft, keyword: event.target.value })}
+              />
+            </span>
+            <div className="device-filter-actions">
+              <Button type="submit" className="primary-button" data-testid="device-search">
+                {translate('page.f04090805c6e')}
+              </Button>
+              <Button
+                type="button"
+                data-testid="device-reset"
+                onClick={() => {
+                  setDraft(EMPTY_DEVICE_FILTERS);
+                  onApplyFilters(EMPTY_DEVICE_FILTERS);
+                }}
+              >
+                {translate('page.3d81345303ab')}
+              </Button>
+            </div>
+          </div>
+          <Button
+            type="button"
+            className="device-filter-toggle"
+            data-testid="device-filter-toggle"
+            aria-expanded={expanded}
+            aria-controls="device-advanced-filters"
+            onClick={() => setExpanded(!expanded)}
+          >
+            {translate('deviceGroups.filters.more')}
+          </Button>
+          {appliedFilters.length > 0 ? (
+            <p className="device-filter-summary" data-testid="device-applied-filters" role="status">
+              <strong>{translate('deviceGroups.filters.applied')}</strong>{' '}
+              {appliedFilters.map(([label, value]) => `${label} ${value}`).join(' · ')}
+            </p>
+          ) : null}
+          <div id="device-advanced-filters" className="filter-fields device-filter-advanced" data-expanded={expanded}>
+            <ScopeFilter
+              showReset={false}
+              regions={filterOptions.regions}
+              subregions={filterOptions.subregions}
+              sites={filterOptions.sites}
+              value={scopeValue}
+              onChange={(next) =>
+                setDraft({ ...draft, region: next.region, subregion: next.subregion, siteId: next.siteId })
+              }
+            />
+            {STATUS_FILTERS.map(({ field, id, label, options, display }) =>
+              axisSelect(id, translate(label), draft[field], options, display, (value) =>
+                setDraft({ ...draft, [field]: value }),
+              ),
+            )}
+          </div>
+        </form>
       </FilterBar>
 
       <CursorTable
@@ -237,14 +284,51 @@ export function DeviceGroupsPage({
           { key: 'subregion', header: translate('page.ff0beacd69e2'), render: (d) => d.site?.subregion ?? '—' },
           { key: 'deviceId', header: translate('device.hardwareId'), render: (d) => d.serialNumber },
           { key: 'alias', header: translate('page.270ec5a97320'), render: (d) => d.alias ?? '—' },
-          { key: 'contractName', header: translate('page.0bb94d970554'), render: (d) => d.contract?.name ?? '—' },
+          {
+            key: 'contractName',
+            header: translate('page.0bb94d970554'),
+            render: ({ contract }) => {
+              if (contract === null) return translate('deviceGroups.noAssociatedContract');
+              if (contractLink === undefined)
+                return <span title={translate('deviceGroups.contractReadDenied')}>{contract.name}</span>;
+              if (list.loading) return contract.name;
+              const href = contractLink.href(contract.contractId);
+              return (
+                <a
+                  href={href}
+                  onClick={(event) => {
+                    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                    event.preventDefault();
+                    contractLink.open(href);
+                  }}
+                >
+                  {contract.name}
+                </a>
+              );
+            },
+          },
           {
             key: 'leaseTerm',
             header: translate('page.b40bd0ccd7cd'),
-            render: (d) =>
-              d.contract !== null ? translate('page.43401e739ef4') + ' ' + d.contract.endAt.slice(0, 10) : '—',
+            render: ({ contract }) => {
+              if (contract === null) return '—';
+              if (contract.startAt !== undefined) return formatServicePeriod(contract.startAt, contract.endAt);
+              const endDate = displayContractDate(contract.endAt, 'end');
+              return endDate === '—' ? endDate : `${translate('page.43401e739ef4')} ${endDate}`;
+            },
           },
-          { key: 'firmware', header: translate('page.d6ee5acd60f7'), render: (d) => d.firmwareVersion ?? '—' },
+          {
+            key: 'firmware',
+            header: translate('page.d6ee5acd60f7'),
+            render: (d) => (
+              <DeviceFirmwareValue
+                firmware={d.firmware}
+                legacyVersion={d.firmwareVersion}
+                legacySource="INVENTORY"
+                connectivity={d.connectivity}
+              />
+            ),
+          },
           {
             key: 'fourAxis',
             header: translate('page.62e951a692ff'),
@@ -254,7 +338,7 @@ export function DeviceGroupsPage({
                   connectivity: d.connectivity,
                   lifecycle: d.lifecycleStatus,
                   operational: d.operationalStatus,
-                  license: d.license?.status ?? null,
+                  license: deviceLicenseBadge(d.license),
                 }}
               />
             ),

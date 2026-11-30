@@ -16,6 +16,7 @@ import { ErrorNotice } from '../../components/ErrorNotice.js';
 import { NumberText } from '../../components/LocaleValue.js';
 import type { FilterOption } from '../../components/ScopeFilter.js';
 import { ExportPanel } from '../../components/ExportPanel.js';
+import { EsgTrendChart } from './EsgTrendChart.js';
 import type { EsgQueryFilter } from './esg-api.js';
 import {
   ESG_PERIODS,
@@ -246,6 +247,14 @@ export function EsgOverviewPage({
       />
 
       {listError !== undefined ? <ErrorNotice error={listError} onRefresh={onRefresh} /> : null}
+      {aggregated !== null && !loading && listError === undefined ? (
+        <EsgTrendChart
+          label={translate('esg.trend.carbonReduction')}
+          period={period}
+          buckets={aggregated.map(({ bucket, carbonReductionKg }) => ({ bucket, value: carbonReductionKg }))}
+          testId="esg-overview-trend"
+        />
+      ) : null}
       {aggregated === null || loading ? (
         <div role="status" data-testid="esg-loading">
           {translate('page.300ee3dee4dc')}
@@ -255,7 +264,12 @@ export function EsgOverviewPage({
           {translate('page.b240ae6fc532')}
         </p>
       ) : (
-        <div className="cursor-table">
+        <div
+          className="cursor-table table-scroll"
+          tabIndex={0}
+          role="region"
+          aria-label={translate('page.df73354a1658')}
+        >
           <table aria-label={translate('page.df73354a1658')} data-testid="esg-summary-table">
             <thead>
               <tr>

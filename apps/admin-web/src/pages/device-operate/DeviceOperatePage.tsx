@@ -1,4 +1,6 @@
 import { deviceLabel } from '../devices/device-identity.js';
+import { DeviceFirmwareValue } from '../devices/DeviceFirmwareValue.js';
+import { deviceLicenseBadge } from '../devices/device-readout.js';
 import type { ReactNode } from 'react';
 import { Button, Input, TextArea } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
@@ -116,7 +118,7 @@ export interface DeviceOperatePageProps {
     readonly captureTime: string;
   } | null;
   readonly onRefreshMedia: () => void;
-  readonly onNavigate: (path: string) => void;
+  readonly onOpenConfiguration?: (deviceId: string) => void;
   readonly onRefresh: () => void;
 }
 export function DeviceOperatePage({
@@ -145,7 +147,7 @@ export function DeviceOperatePage({
   onLoadMoreActivities,
   latestMedia,
   onRefreshMedia,
-  onNavigate,
+  onOpenConfiguration,
   onRefresh,
 }: DeviceOperatePageProps) {
   const [commandForm, setForm] = useState<{
@@ -169,11 +171,11 @@ export function DeviceOperatePage({
   const [busy, setBusy] = useState(false);
   const appliedDevice = selectedDevice?.id === selectedDeviceId ? selectedDevice : null;
   const draftChanged = unapplied || (draftScope.deviceId ?? null) !== selectedDeviceId;
-  const commandDevice =
+  const readyDevice =
     !draftChanged && !targetLoading && targetError === undefined && (pickerState?.status ?? 'ready') === 'ready'
       ? appliedDevice
       : null;
-  const commandTarget = commandDevice?.id ?? null;
+  const commandTarget = readyDevice?.id ?? null;
   const form = commandTarget !== null && commandForm?.deviceId === commandTarget ? commandForm : null;
   const currentTarget = useRef(commandTarget);
   currentTarget.current = commandTarget;
@@ -239,7 +241,7 @@ export function DeviceOperatePage({
       setBusy(false);
     }
   };
-  const gateFor = (command: CommandName) => gateCommand(command, commandDevice, role);
+  const gateFor = (command: CommandName) => gateCommand(command, readyDevice, role);
   const groupGate = (group: readonly CommandName[]) => {
     const gates = group.map((c) => gateFor(c));
     return gates.some((g) => g.allowed)
@@ -250,7 +252,14 @@ export function DeviceOperatePage({
     const command = action.command ?? action.commandGroup?.[0];
     if (command === undefined) return [];
     const gate = action.commandGroup === undefined ? gateFor(command) : groupGate(action.commandGroup);
-    return [{ action, command, category: commandSpecOf(command).category, gate }];
+    const risks = (action.commandGroup ?? [command]).map((entry) => commandSpecOf(entry).highRisk);
+    const allHighRisk = risks.every(Boolean);
+    const riskLabel = allHighRisk
+      ? translate('page.7a83b6c0e346')
+      : risks.some(Boolean)
+        ? translate('deviceOperate.quick.containsHighRisk')
+        : null;
+    return [{ action, command, category: commandSpecOf(command).category, gate, allHighRisk, riskLabel }];
   });
   const quickCategories = [...new Set(COMMAND_CATALOG.map(({ category }) => category))].filter((category) =>
     quickActions.some((entry) => entry.category === category),
@@ -288,7 +297,11 @@ export function DeviceOperatePage({
           actionLabel={translate('deviceOperate.query')}
           actionId="operate-apply"
         />
-        {draftChanged ? <p role="status">{translate('deviceOperate.applyDraft')}</p> : null}
+        {draftChanged ? (
+          <p id="operate-apply-draft" role="status">
+            {translate('deviceOperate.applyDraft')}
+          </p>
+        ) : null}
         {targetLoading ? (
           <p role="status" data-testid="operate-target-loading">
             {translate('deviceOperate.loadingTarget')}
@@ -313,12 +326,21 @@ export function DeviceOperatePage({
           <p className="field-hint" data-testid="operate-target">
             {translate('device.hardwareId')} · {appliedDevice.serialNumber}
           </p>
+          <p className="field-hint">
+            {translate('detail.device.firmware')} ·{' '}
+            <DeviceFirmwareValue
+              firmware={appliedDevice.firmware}
+              legacyVersion={appliedDevice.firmwareVersion}
+              legacySource="INVENTORY"
+              connectivity={appliedDevice.connectivity}
+            />
+          </p>
           <FourAxisBadges
             status={{
               connectivity: appliedDevice.connectivity,
               lifecycle: appliedDevice.lifecycleStatus,
               operational: appliedDevice.operationalStatus,
-              license: appliedDevice.license?.status ?? null,
+              license: deviceLicenseBadge(appliedDevice.license),
             }}
           />
         </section>
@@ -333,10 +355,11 @@ export function DeviceOperatePage({
               <div className="quick-action-buttons">
                 {quickActions
                   .filter((entry) => entry.category === category)
-                  .map(({ action, command, gate }) => (
+                  .map(({ action, command, gate, allHighRisk, riskLabel }) => (
                     <Button
                       key={action.key}
                       type="button"
+                      className={allHighRisk ? 'danger-button' : undefined}
                       data-testid={`quick-${action.key}`}
                       aria-describedby={gate.reason !== null ? unavailable.get(gate.reason)?.id : undefined}
                       disabled={!gate.allowed || busy}
@@ -344,27 +367,34 @@ export function DeviceOperatePage({
                     >
                       {action.label}
                       {action.command !== undefined ? `（${action.command}）` : ''}
+                      {riskLabel === null ? null : <span className="quick-risk-label">{` · ${riskLabel}`}</span>}
                     </Button>
                   ))}
               </div>
             </section>
           ))}
-          <section className="quick-action-group" aria-labelledby="quick-category-config">
-            <h5 id="quick-category-config">{translate('deviceOperate.quick.configuration')}</h5>
-            <div className="quick-action-buttons">
-              {CONFIG_REDIRECTS.map((redirect) => (
-                <Button
-                  key={redirect.key}
-                  type="button"
-                  data-testid="goto-config-threshold"
-                  title={redirect.hint}
-                  onClick={() => onNavigate('/configurations')}
-                >
-                  {redirect.label}
-                </Button>
-              ))}
-            </div>
-          </section>
+          {onOpenConfiguration !== undefined ? (
+            <section className="quick-action-group" aria-labelledby="quick-category-config">
+              <h5 id="quick-category-config">{translate('deviceOperate.quick.configuration')}</h5>
+              <div className="quick-action-buttons">
+                {CONFIG_REDIRECTS.map((redirect) => (
+                  <Button
+                    key={redirect.key}
+                    type="button"
+                    data-testid="goto-config-threshold"
+                    title={redirect.hint}
+                    aria-describedby={draftChanged ? 'operate-apply-draft' : 'operate-apply-hint'}
+                    disabled={readyDevice === null}
+                    onClick={() => {
+                      if (readyDevice !== null) onOpenConfiguration(readyDevice.id);
+                    }}
+                  >
+                    {redirect.label}
+                  </Button>
+                ))}
+              </div>
+            </section>
+          ) : null}
         </div>
         {unavailable.size > 0 ? (
           <div className="quick-action-reasons" data-testid="quick-action-reasons">
@@ -395,10 +425,10 @@ export function DeviceOperatePage({
         testid="command-form"
         onClose={() => setForm(null)}
       >
-        {form !== null && commandDevice !== null ? (
+        {form !== null && readyDevice !== null ? (
           <div>
             <p className="device-identity-text" data-testid="command-target">
-              {translate('deviceOperate.target')} · {deviceLabel(commandDevice)}
+              {translate('deviceOperate.target')} · {deviceLabel(readyDevice)}
             </p>
             <div className="dialog-field">
               <label htmlFor="command-select">{translate('page.a9870f07ca2d')}</label>
@@ -414,6 +444,7 @@ export function DeviceOperatePage({
                 {(form.group ?? SUBMITTABLE_COMMAND_CATALOG.map((c) => c.command)).map((command) => (
                   <option key={command} value={command}>
                     {COMMAND_LABELS[command]}（{command}）
+                    {commandSpecOf(command).highRisk ? ` · ${translate('page.7a83b6c0e346')}` : ''}
                   </option>
                 ))}
               </select>
@@ -462,7 +493,7 @@ export function DeviceOperatePage({
             <div className="dialog-actions">
               <Button
                 type="button"
-                className="primary-button"
+                className={commandSpecOf(form.command).highRisk ? 'primary-button danger-button' : 'primary-button'}
                 data-testid="command-submit"
                 disabled={
                   busy ||
@@ -692,6 +723,7 @@ export function DeviceOperatePage({
 
       <section data-testid="media-panel" aria-label={translate('page.da3f0b21a6c2')}>
         <h4>{translate('page.da3f0b21a6c2')}</h4>
+        <p className="field-hint">{translate('media.archive.description')}</p>
         {latestMedia !== null ? (
           <div data-testid="media-latest">
             <span>{latestMedia.mediaId}</span>
@@ -707,7 +739,7 @@ export function DeviceOperatePage({
           </p>
         )}
         <Button type="button" data-testid="media-refresh" onClick={onRefreshMedia}>
-          {translate('page.7ea1129990c3')}
+          {translate('media.archive.refresh')}
         </Button>
       </section>
 

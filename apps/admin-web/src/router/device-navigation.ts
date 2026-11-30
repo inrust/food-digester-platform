@@ -60,6 +60,15 @@ export function withGroupFilters(href: string, groupSearch: string): string {
   return `${path}?${params}`;
 }
 
+export function deviceGroupContractPath(contractId: string, groupSearch: string): string {
+  const params = new URLSearchParams({ contractId, from: 'device-groups' });
+  return withGroupFilters(`/contracts/detail?${params}`, groupSearch);
+}
+
+export function contractDetailGroupReturnPath(search: string): string | null {
+  return new URLSearchParams(search).get('from') === 'device-groups' ? deviceGroupsReturnPath(search) : null;
+}
+
 export function deviceWorkbenchPath(path: DeviceWorkbench, deviceId: string): string {
   const params = new URLSearchParams({ [path === '/alarms' ? 'scopeDeviceId' : 'deviceId']: deviceId });
   return `${path}?${params}`;

@@ -309,8 +309,9 @@
                 "enum": ["ONLINE", "OFFLINE"],
                 "description": "连接状态轴（DEC-024：lastHeartbeatAt 距 generatedAt ≤ 10 分钟，包含边界）"
               },
-              "licenseStatus": { "type": ["string", "null"], "description": "授权状态轴" },
-              "firmwareVersion": { "type": ["string", "null"], "description": "固件（最近上报优先，回退台账）" }
+              "licenseStatus": { "type": ["string", "null"], "description": "设备上报的授权状态快照" },
+              "firmwareVersion": { "type": ["string", "null"], "description": "固件（最近上报优先，回退台账）" },
+              "firmware": { "$ref": "openapi-base.json#/components/schemas/FirmwareReadout" }
             }
           },
           "components": {

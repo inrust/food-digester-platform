@@ -288,12 +288,14 @@ export function ContractDetailController({
   api,
   session,
   search,
-  onNavigate,
+  fromDeviceGroups,
+  onBack,
 }: {
   readonly api: ApiClient;
   readonly session: SessionSnapshot;
   readonly search: string;
-  readonly onNavigate: Navigate;
+  readonly fromDeviceGroups: boolean;
+  readonly onBack: () => void;
 }) {
   const contractId = queryId(search, 'contractId');
   const [contract, setContract] = useState<ContractView | null>(null);
@@ -410,7 +412,8 @@ export function ContractDetailController({
       onTerminate={(reason, version) => terminateContract(api, requireId(), reason, version)}
       onBind={(deviceIds, reason, scope) => bindContractDevices(api, requireId(), deviceIds, reason, scope)}
       onUnbind={(ids, reason, scoped) => unbindContractDevices(api, requireId(), ids, reason, scoped)}
-      onBack={() => onNavigate('/contracts')}
+      fromDeviceGroups={fromDeviceGroups}
+      onBack={onBack}
       onRefresh={() => void load()}
     />
   );
@@ -526,6 +529,9 @@ export function ConsumablesController({
         });
       }}
       status={{ ...status, hasPrevPage: statusPrevious.length > 0 }}
+      canReadContact={session.roles.some(
+        (entry) => entry === 'PlatformSuperAdmin' || entry === 'PlatformOperator' || entry === 'CustomerAdmin',
+      )}
       onLoadContact={(deviceId) => getConsumableContact(api, deviceId)}
       requests={requests}
       legacyCreationOffered={requests.legacyCreationOffered}

@@ -22,6 +22,7 @@ export interface DeviceContractSummaryView {
   readonly contractNumber: string;
   readonly name: string;
   readonly status: 'DRAFT' | 'EFFECTIVE' | 'EXPIRING_SOON' | 'EXPIRED' | 'TERMINATED';
+  readonly startAt?: string;
   readonly endAt: string;
 }
 
@@ -46,6 +47,11 @@ export interface DeviceLicenseSummaryView {
   readonly entitlements: readonly string[];
 }
 
+export interface FirmwareReadout {
+  readonly version: string;
+  readonly source: 'HEARTBEAT' | 'INVENTORY';
+}
+
 export interface DeviceView {
   readonly id: string;
   readonly serialNumber: string;
@@ -55,6 +61,7 @@ export interface DeviceView {
   readonly manufactureDate: string;
   readonly alias: string | null;
   readonly firmwareVersion: string | null;
+  readonly firmware?: FirmwareReadout | null;
   readonly customer: CustomerRef | null;
   readonly site: SiteRef | null;
   readonly lifecycleStatus: string;
@@ -152,6 +159,7 @@ export interface ConsoleDeviceBrief {
   readonly connectivity: Connectivity;
   readonly licenseStatus: string | null;
   readonly firmwareVersion: string | null;
+  readonly firmware?: FirmwareReadout | null;
 }
 
 export interface DeviceConsoleView {

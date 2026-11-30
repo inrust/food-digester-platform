@@ -89,6 +89,21 @@
         "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?Z$",
         "description": "UTC ISO 8601，以 Z 结尾"
       },
+      "FirmwareReadout": {
+        "description": "优先当前设备归属范围内最近一次保留的上报固件，其次台账。两者均无值时为 null。心跳、响应和台账更新时间均不能证明具体固件字段采样时间。",
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["version", "source"],
+            "additionalProperties": false,
+            "properties": {
+              "version": { "type": "string", "minLength": 1 },
+              "source": { "type": "string", "enum": ["HEARTBEAT", "INVENTORY"] }
+            }
+          },
+          { "type": "null" }
+        ]
+      },
       "ResponseMeta": {
         "type": "object",
         "required": ["requestId", "timestamp"],

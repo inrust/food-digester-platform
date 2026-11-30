@@ -60,6 +60,7 @@ export interface ConsumablesPageProps {
   readonly onApplyStatusFilter: (filter: ConsumableStatusFilter) => void;
   readonly onNextStatusPage: (cursor: string) => void;
   readonly onPrevStatusPage: () => void;
+  readonly canReadContact: boolean;
   readonly onLoadContact: (deviceId: string) => Promise<ConsumableContactView>;
   readonly requests: {
     readonly rows: readonly ConsumableRequestView[] | null;
@@ -210,6 +211,7 @@ export function ConsumablesPage({
   onApplyStatusFilter,
   onNextStatusPage,
   onPrevStatusPage,
+  canReadContact,
   onLoadContact,
   requests,
   legacyCreationOffered = true,
@@ -585,6 +587,9 @@ export function ConsumablesPage({
                 key: 'contact',
                 header: translate('page.60beedc8f22b'),
                 render: (row) => {
+                  if (!canReadContact) {
+                    return <span className="field-hint">{translate('page.d64bbf53c8c5')}</span>;
+                  }
                   const contact = contacts[row.deviceId];
                   return contact?.kind === 'ready' ? (
                     <span data-testid={`consumable-contact-info-${row.deviceId}`}>

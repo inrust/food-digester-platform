@@ -3,7 +3,7 @@
  * FE-18 耗材状态与更换申请页测试：
  * - 列表：Region/Subregion/Site/连接/关键字/阈值筛选；标准耗材名称；unknown 仅文本不画进度条；
  *   stale 徽标；阈值颜色（暂定阈值 prop 驱动）；
- * - 联系方式：点击后按权限展示；无权限（contact=null）页面与响应均不含号码；
+ * - 联系方式：有权时按需请求；无权时展示静态说明；
  * - 申请：三段状态流程（PENDING→PROCESSING→COMPLETED/CANCELLED）；操作携带 version + 备注
  *   （complete/cancel 强制）；跳级不渲染按钮；重复创建幂等（replayed 提示）。
  */
@@ -96,6 +96,7 @@ function renderPage(overrides: Partial<ConsumablesPageProps> = {}) {
     onApplyStatusFilter: (f) => calls.statusFilters.push(f),
     onNextStatusPage: () => undefined,
     onPrevStatusPage: () => undefined,
+    canReadContact: true,
     onLoadContact: async () => ({ name: '张经理', phone: '138****0000', email: 'zhang@example.com' }),
     requests: {
       rows: [
@@ -218,7 +219,7 @@ test('联系方式：列表零 PII，点击后才请求独立端点；403 不显
   unmount();
 
   renderPage({
-    role: 'CustomerViewer',
+    role: 'PlatformOperator',
     onLoadContact: async () => {
       throw new ApiClientError(403, 'FORBIDDEN', 'forbidden', 'req-contact');
     },
@@ -226,6 +227,23 @@ test('联系方式：列表零 PII，点击后才请求独立端点；403 不显
   await user.click(screen.getByTestId('consumable-contact-dev-001'));
   assert.ok(await screen.findByTestId('error-forbidden'));
   assert.ok(!(document.body.textContent ?? '').includes('138****0000'));
+});
+
+test('无联系方式读取权限时显示静态说明且不请求', () => {
+  const requested: string[] = [];
+  renderPage({
+    role: 'CustomerViewer',
+    canReadContact: false,
+    onLoadContact: async (deviceId) => {
+      requested.push(deviceId);
+      return { name: 'Fixture contact', phone: null, email: null };
+    },
+  });
+  const row = within(screen.getByTestId('consumable-table')).getByRole('row', { name: /SN-001/ });
+  assert.ok(within(row).getByText('无权限查看联系方式'));
+  assert.equal(within(row).queryByRole('button', { name: '联系方式' }), null);
+  assert.equal(within(row).queryByTestId('consumable-contact-info-dev-001'), null);
+  assert.deepEqual(requested, []);
 });
 
 test('阈值来源显示设置版本或明确回退原因', () => {
