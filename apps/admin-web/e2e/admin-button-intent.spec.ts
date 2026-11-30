@@ -220,6 +220,14 @@ for (const language of ['zh-CN', 'en']) {
         ).toBeVisible();
         const refresh = page.getByTestId('media-refresh');
         await expect(refresh).toHaveAccessibleName(localized('刷新归档记录', 'Refresh archived records'));
+        if (path === '/devices/view' && width === 375 && !zh) {
+          await page.setViewportSize({ width: 320, height: 900 });
+          await expect.poll(() => layoutViolations(page)).toEqual([]);
+          const esgTableScroll = page.getByRole('region', { name: 'ESG in the past 7 days' });
+          await esgTableScroll.focus();
+          await expect(esgTableScroll).toBeFocused();
+          await page.setViewportSize({ width, height: 900 });
+        }
         expect(await layoutViolations(page)).toEqual([]);
         await Promise.all([
           page.waitForRequest(

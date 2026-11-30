@@ -135,6 +135,7 @@ function ConsoleContent({
   const hasComponentStatus = Object.values(view.components.status).some((value) => value != null);
   const historicalComponents =
     view.device.connectivity === 'OFFLINE' || view.components.stale || lastHeartbeatAt === null;
+  const esgTableLabel = translate('page.4489236d2197');
   return (
     <div className="device-console" key={view.device.deviceId} data-testid="device-console">
       <div className="console-header">
@@ -269,34 +270,38 @@ function ConsoleContent({
           }))}
           testId="console-esg-trend"
         />
-        <table aria-label={translate('page.4489236d2197')}>
-          <thead>
-            <tr>
-              <th scope="col">{translate('page.310d525906dc')}</th>
-              <th scope="col">{translate('page.bc29ef1306a5')}</th>
-              <th scope="col">{translate('page.d309c902a7bb')}</th>
-              <th scope="col">{translate('page.e7e6464f1eab')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {view.esgLast7Days.map((day) => (
-              <tr key={day.summaryDate} data-testid={`esg-${day.summaryDate}`}>
-                <td>{day.summaryDate}</td>
-                <td>
-                  {day.carbonReductionKg === null ? '—' : <UnitValueText value={day.carbonReductionKg} unit="kg" />}
-                </td>
-                <td>
-                  {day.powerConsumptionKwh === null ? (
-                    '—'
-                  ) : (
-                    <UnitValueText value={day.powerConsumptionKwh} unit="kWh" />
-                  )}
-                </td>
-                <td>{day.feedingWeightKg === null ? '—' : <UnitValueText value={day.feedingWeightKg} unit="kg" />}</td>
+        <div className="table-scroll" role="region" aria-label={esgTableLabel} tabIndex={0}>
+          <table aria-label={esgTableLabel}>
+            <thead>
+              <tr>
+                <th scope="col">{translate('page.310d525906dc')}</th>
+                <th scope="col">{translate('page.bc29ef1306a5')}</th>
+                <th scope="col">{translate('page.d309c902a7bb')}</th>
+                <th scope="col">{translate('page.e7e6464f1eab')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {view.esgLast7Days.map((day) => (
+                <tr key={day.summaryDate} data-testid={`esg-${day.summaryDate}`}>
+                  <td>{day.summaryDate}</td>
+                  <td>
+                    {day.carbonReductionKg === null ? '—' : <UnitValueText value={day.carbonReductionKg} unit="kg" />}
+                  </td>
+                  <td>
+                    {day.powerConsumptionKwh === null ? (
+                      '—'
+                    ) : (
+                      <UnitValueText value={day.powerConsumptionKwh} unit="kWh" />
+                    )}
+                  </td>
+                  <td>
+                    {day.feedingWeightKg === null ? '—' : <UnitValueText value={day.feedingWeightKg} unit="kg" />}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section data-testid="console-static">
