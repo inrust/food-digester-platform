@@ -24,10 +24,7 @@ const REQUIRED_P0_ROUTES = new Map([
     { pageState: 'device-manage', controller: 'DeviceManageController', testId: 'device-manage-page' },
   ],
   ['/licenses', { pageState: 'licenses', controller: 'LicensesController', testId: 'licenses-page' }],
-  [
-    '/configurations',
-    { pageState: 'configurations', controller: 'ConfigurationsPage', testId: 'configurations-page' },
-  ],
+  ['/configurations', { pageState: 'configurations', controller: 'ConfigurationsPage', testId: 'configurations-page' }],
   ['/device-users', { pageState: 'device-users', controller: 'DeviceUsersController', testId: 'device-users-page' }],
   ['/alarms', { pageState: 'alarms', controller: 'AlarmsController', testId: 'alarms-page' }],
   ['/esg/overview', { pageState: 'esg-overview', controller: 'EsgOverviewController', testId: 'esg-overview-page' }],

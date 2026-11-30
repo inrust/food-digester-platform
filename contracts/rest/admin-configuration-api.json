@@ -20,9 +20,7 @@
   "paths": {
     "/api/v1/admin/devices/{deviceId}/configuration": {
       "get": {
-        "tags": [
-          "admin"
-        ],
+        "tags": ["admin"],
         "operationId": "getDeviceConfigurationEditor",
         "summary": "读取单设备 JSON 配置、入网默认值与设备定向版本历史",
         "security": [
@@ -70,9 +68,7 @@
     },
     "/api/v1/admin/devices/{deviceId}/configuration/versions": {
       "post": {
-        "tags": [
-          "admin"
-        ],
+        "tags": ["admin"],
         "operationId": "createDeviceConfigurationVersion",
         "summary": "为单台已入网设备保存不可变 JSON 草稿",
         "security": [
@@ -136,9 +132,7 @@
     },
     "/api/v1/admin/devices/{deviceId}/configuration/versions/{versionId}/publish": {
       "post": {
-        "tags": [
-          "admin"
-        ],
+        "tags": ["admin"],
         "operationId": "publishDeviceConfigurationVersion",
         "summary": "下发属于该设备的特定草稿版本",
         "security": [
@@ -476,14 +470,7 @@
     "schemas": {
       "DeviceConfigurationEditor": {
         "type": "object",
-        "required": [
-          "deviceId",
-          "canEdit",
-          "initial",
-          "effective",
-          "versions",
-          "derivedContext"
-        ],
+        "required": ["deviceId", "canEdit", "initial", "effective", "versions", "derivedContext"],
         "additionalProperties": false,
         "properties": {
           "deviceId": {
@@ -495,18 +482,12 @@
           },
           "initial": {
             "type": "object",
-            "required": [
-              "source",
-              "payload"
-            ],
+            "required": ["source", "payload"],
             "additionalProperties": false,
             "properties": {
               "source": {
                 "type": "string",
-                "enum": [
-                  "ONBOARDING",
-                  "POLICY_DEFAULT"
-                ]
+                "enum": ["ONBOARDING", "POLICY_DEFAULT"]
               },
               "payload": {
                 "$ref": "#/components/schemas/ConfigurationPayload"
@@ -569,28 +550,19 @@
             "const": "PUBLISHED"
           },
           "effectiveAt": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "format": "date-time",
             "description": "RFC 3339 UTC 时间戳"
           },
           "changeNote": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "createdAt": {
             "$ref": "openapi-base.json#/components/schemas/UtcTimestamp"
           },
           "source": {
             "type": "string",
-            "enum": [
-              "DEVICE",
-              "MODEL"
-            ]
+            "enum": ["DEVICE", "MODEL"]
           }
         }
       },
@@ -626,43 +598,28 @@
           },
           "status": {
             "type": "string",
-            "enum": [
-              "DRAFT",
-              "PUBLISHED"
-            ]
+            "enum": ["DRAFT", "PUBLISHED"]
           },
           "effectiveAt": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "format": "date-time",
             "description": "RFC 3339 UTC 时间戳"
           },
           "changeNote": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "createdAt": {
             "$ref": "openapi-base.json#/components/schemas/UtcTimestamp"
           },
           "source": {
             "type": "string",
-            "enum": [
-              "DEVICE",
-              "MODEL"
-            ]
+            "enum": ["DEVICE", "MODEL"]
           }
         }
       },
       "DeviceConfigurationEditorSuccess": {
         "type": "object",
-        "required": [
-          "data",
-          "meta"
-        ],
+        "required": ["data", "meta"],
         "additionalProperties": false,
         "properties": {
           "data": {
