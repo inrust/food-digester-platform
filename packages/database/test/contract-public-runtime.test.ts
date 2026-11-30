@@ -22,6 +22,7 @@ const columns = [
   'name',
   'customer_id',
   'contact',
+  'site_scoped',
   'start_at',
   'end_at',
   'status',
@@ -36,6 +37,7 @@ const values = [
   'offline',
   'offline-customer',
   null,
+  false,
   '2026-01-01T00:00:00.000Z',
   '2027-01-01T00:00:00.000Z',
   'DRAFT',
@@ -102,7 +104,7 @@ for (const name of cases)
           if (stage === 'load' && delayMs) await new Promise((r) => setTimeout(r, delayMs));
           const row = [...values];
           if (stage === 'readback') {
-            row[8] = 2;
+            row[9] = 2;
             row[2] = 'updated';
           }
 
@@ -117,7 +119,7 @@ for (const name of cases)
               }
               return fields.map((field, i) => ({
                 name: field,
-                dataTypeID: i === 8 ? 23 : [5, 6, 10, 11].includes(i) ? 1184 : 25,
+                dataTypeID: i === 5 ? 16 : i === 9 ? 23 : [6, 7, 11, 12].includes(i) ? 1184 : 25,
               }));
             },
           };

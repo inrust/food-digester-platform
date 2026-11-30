@@ -198,7 +198,8 @@ test('a valid pre-migration in-flight session can finish registration after upgr
       VALUES ('before-session','before-d','before-c','IMAGE','capture.jpg',1,$1,'ISSUED',$2)`,
       [oldRequest.sha256.toUpperCase(), new Date(now.getTime() + 900000)],
     );
-    await fresh.exec(migration);
+    // Upgrade the historical row through the current schema before exercising the current client.
+    await fresh.exec(sql.slice(offset));
     client = new PrismaClient({ adapter: new PrismaPGlite(fresh) });
     const key = 'media/before-c/before-d/before-session/capture.jpg';
     objects.set(key, image);

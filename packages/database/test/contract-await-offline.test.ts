@@ -32,6 +32,7 @@ const columns = [
   'name',
   'customer_id',
   'contact',
+  'site_scoped',
   'start_at',
   'end_at',
   'status',
@@ -46,6 +47,7 @@ const aliases = [
   'name',
   'customerId',
   'contact',
+  'siteScoped',
   'startAt',
   'endAt',
   'status',
@@ -60,6 +62,7 @@ const values = [
   'offline',
   'offline-customer',
   null,
+  false,
   '2026-01-01T00:00:00.000Z',
   '2027-01-01T00:00:00.000Z',
   'DRAFT',
@@ -120,10 +123,10 @@ for (const name of cases)
         }
         const row = [...values];
         if (stage === 'readback') {
-          row[8] = 2;
+          row[9] = 2;
           row[2] = 'updated';
         }
-        if (name === 'native-invalid') row[8] = 0;
+        if (name === 'native-invalid') row[9] = 0;
         const fields = native && stage === 'load' ? aliases : columns;
         return {
           rows: [row],
@@ -135,7 +138,7 @@ for (const name of cases)
             }
             return fields.map((field, i) => ({
               name: field,
-              dataTypeID: i === 8 ? 23 : [5, 6, 10, 11].includes(i) ? 1184 : 25,
+              dataTypeID: i === 5 ? 16 : i === 9 ? 23 : [6, 7, 11, 12].includes(i) ? 1184 : 25,
             }));
           },
         };
@@ -191,6 +194,7 @@ for (const name of cases)
                   observeContractLoad(() => readContractForUpdate(tx as never, id, native)),
                 );
                 assert.equal(row?.version, 1);
+                assert.isFalse(row?.siteScoped);
                 assert.instanceOf(row?.startAt, Date);
                 assert.isNull(row?.contact);
                 const updated = await measure('update', () =>

@@ -28,6 +28,7 @@ const names = [
   'name',
   'customer_id',
   'contact',
+  'site_scoped',
   'start_at',
   'end_at',
   'status',
@@ -42,6 +43,7 @@ const values = [
   'offline',
   id,
   null,
+  false,
   '2026-01-01T00:00:00.000Z',
   '2027-01-01T00:00:00.000Z',
   'DRAFT',
@@ -93,7 +95,7 @@ for (const detailed of selected ? [false] : [false, true])
               active!.fieldsReady = performance.now();
               return names.map((column, i) => ({
                 name: column,
-                dataTypeID: i === 8 ? 23 : [5, 6, 10, 11].includes(i) ? 1184 : 25,
+                dataTypeID: i === 5 ? 16 : i === 9 ? 23 : [6, 7, 11, 12].includes(i) ? 1184 : 25,
               }));
             },
           };

@@ -346,7 +346,11 @@ describe('IMG-09 registration and association are separate states', () => {
   test('device reassignment cannot move old trigger/evidence to the new customer', async () => {
     const { t, e } = await registered();
     const a = await target(t);
-    await prisma.device.update({ where: { id: 'history-d1' }, data: { customerId: 'history-c2' } });
+    await prisma.device.update({
+      where: { id: 'history-d1' },
+      data: { customerId: 'history-c2' },
+      select: { id: true },
+    });
     try {
       const linked = await prisma.mediaEvidence.update({
         where: { id: e.id },
@@ -359,7 +363,11 @@ describe('IMG-09 registration and association are separate states', () => {
       });
       await rejected("UPDATE media_evidence SET customer_id='history-c2' WHERE id=$1", [e.id]);
     } finally {
-      await prisma.device.update({ where: { id: 'history-d1' }, data: { customerId: 'history-c1' } });
+      await prisma.device.update({
+        where: { id: 'history-d1' },
+        data: { customerId: 'history-c1' },
+        select: { id: true },
+      });
     }
   });
   test('PENDING can be created before its source exists and no target is guessed', async () => {
