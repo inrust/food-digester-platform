@@ -9,10 +9,15 @@ import { translate } from '../i18n/i18n.js';
  * - denyReason（服务端状态门/权限）必须展示在按钮旁。
  */
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { ApiClientError } from '../api/errors.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
+import { Icon } from './Icon.js';
 import { DENY_REASON_LABELS, QUICK_COMMANDS, quickActionsOf } from '../pages/dashboard/dashboard-state.js';
 import type { CommandActionView } from '../pages/dashboard/types.js';
+
+const COMMAND_ICONS = { START: 'play', STOP: 'stop', REBOOT: 'power' } as const;
+
 export interface CommandSubmitResult {
   readonly commandId: string;
   /** 服务端命令记录状态（创建即 AUTHORIZED）；页面统一按 Pending 语义展示。 */
@@ -23,8 +28,15 @@ export interface DeviceCommandActionsProps {
   readonly serialNumber: string;
   readonly actions: readonly CommandActionView[];
   readonly onSubmit: (deviceId: string, command: string) => Promise<CommandSubmitResult>;
+  readonly trailingAction?: ReactNode;
 }
-export function DeviceCommandActions({ deviceId, serialNumber, actions, onSubmit }: DeviceCommandActionsProps) {
+export function DeviceCommandActions({
+  deviceId,
+  serialNumber,
+  actions,
+  onSubmit,
+  trailingAction,
+}: DeviceCommandActionsProps) {
   const [pendingCommand, setPendingCommand] = useState<{
     command: string;
     label: string;
@@ -68,10 +80,12 @@ export function DeviceCommandActions({ deviceId, serialNumber, actions, onSubmit
           <span key={model.command} className="action-item">
             <Button
               type="button"
+              className={model.command === 'REBOOT' ? 'device-card-reboot' : undefined}
               data-testid={`action-${model.command}-${deviceId}`}
               disabled={!model.allowed || submitting}
               onClick={() => setPendingCommand({ command: model.command, label: model.label })}
             >
+              <Icon name={COMMAND_ICONS[model.command]} />
               {model.label}
             </Button>
             {!model.allowed && model.denyReason !== null ? (
@@ -81,6 +95,7 @@ export function DeviceCommandActions({ deviceId, serialNumber, actions, onSubmit
             ) : null}
           </span>
         ))}
+        {trailingAction}
       </div>
 
       {result !== null ? (

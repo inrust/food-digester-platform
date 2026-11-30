@@ -109,11 +109,20 @@ export function axisValueLabel(axis: StatusAxis, value: string): string {
 /** 轴值 → 展示名映射表（FE-06 筛选项复用）。 */
 export const AXIS_VALUE_LABEL_MAPS = AXIS_VALUE_LABELS;
 /** 单轴徽标：未知/空值显示“—”。 */
-export function AxisBadge({ axis, value }: { axis: StatusAxis; value: string | null | undefined }) {
+export function AxisBadge({
+  axis,
+  value,
+  showAxisLabel = true,
+}: {
+  axis: StatusAxis;
+  value: string | null | undefined;
+  showAxisLabel?: boolean;
+}) {
   const label = value !== null && value !== undefined ? AXIS_VALUE_LABELS[axis][value] : undefined;
   return (
     <Tag className={`axis-badge axis-${axis}`} data-axis={axis} data-value={value ?? 'unknown'}>
-      {AXIS_LABELS[axis]}：{label ?? '—'}
+      {showAxisLabel ? `${AXIS_LABELS[axis]}：` : null}
+      {label ?? '—'}
     </Tag>
   );
 }

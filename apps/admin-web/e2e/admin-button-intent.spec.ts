@@ -115,7 +115,7 @@ for (const language of ['zh-CN', 'en']) {
       await expect.poll(() => listQueries.at(-1)?.has('siteId')).toBe(false);
     });
 
-    test(`按钮文案、键盘导航和写入门槛 ${language} ${width}px`, async ({ page }) => {
+    test(`按钮文案、键盘导航和写入门槛 ${language} ${width}px`, async ({ page }, info) => {
       const zh = language === 'zh-CN';
       const localized = (cn: string, en: string) => (zh ? cn : en);
       await setup(page, language, width);
@@ -131,8 +131,24 @@ for (const language of ['zh-CN', 'en']) {
                 ...card,
                 deviceId: 'dev-p0',
                 serialNumber: 'SN-P0',
+                alias: localized('餐厅厨余机', 'Kitchen digester'),
                 connectivity: 'ONLINE',
-                capabilities: { ...card.capabilities, ota: { allowed: true, denyReason: null } },
+                firmware: { version: '2.3.1', source: 'HEARTBEAT' },
+                networkType: '4G',
+                signalStrength: -65,
+                consumables: [
+                  { consumableType: 'CARBON_FILTER', remainingPercent: 78, stale: false },
+                  { consumableType: 'BIO_ADDITIVE', remainingPercent: 34, stale: false },
+                ],
+                capabilities: {
+                  ...card.capabilities,
+                  commands: card.capabilities.commands.map(({ command }) => ({
+                    command,
+                    allowed: true,
+                    denyReason: null,
+                  })),
+                  ota: { allowed: true, denyReason: null },
+                },
               },
             ],
           },
@@ -172,9 +188,27 @@ for (const language of ['zh-CN', 'en']) {
       };
 
       await page.goto('/dashboard');
+      const offlineCard = page.getByTestId('device-card-dev-offline');
+      await expect(offlineCard.locator('[data-axis="connectivity"]')).toHaveText(localized('离线', 'Offline'));
+      await expect(offlineCard.getByRole('progressbar')).toHaveCount(0);
+      await expect(offlineCard.getByTestId('consumable-value-CARBON_FILTER')).toHaveText('—');
       const denied = page.getByTestId('action-upgrade-dev-offline');
       await expect(denied).toBeDisabled();
       await expect(denied).toHaveAccessibleDescription(/\S/);
+      const activeCard = page.getByTestId('device-card-dev-p0');
+      await expect(activeCard.locator('[data-axis="connectivity"]')).toHaveText(localized('在线', 'Online'));
+      await expect(activeCard.getByTestId('consumable-value-CARBON_FILTER')).toHaveText('78%');
+      await expect(activeCard.getByTestId('consumable-value-BIO_ADDITIVE')).toHaveText('34%');
+      const buttonRows = await activeCard
+        .getByRole('button')
+        .evaluateAll((buttons) => [...new Set(buttons.map((button) => button.getBoundingClientRect().top))].length);
+      expect(buttonRows).toBe(width === 375 ? 2 : 1);
+      await activeCard.screenshot({ path: info.outputPath('dashboard-device-card.png') });
+
+      await activeCard.getByTestId('action-START-dev-p0').press('Enter');
+      await expect(page.getByRole('dialog')).toContainText('SN-P0');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
       const tasksLabel = localized('查看升级任务', 'View upgrade tasks');
       await navigate('action-upgrade-dev-p0', tasksLabel, '/ota/campaigns', 'ota-campaigns-page');
 

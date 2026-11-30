@@ -6,9 +6,9 @@ import { translate } from '../i18n/i18n.js';
  */
 import type { ConsumableDisplayModel } from '../pages/dashboard/dashboard-state.js';
 import { PercentText } from './LocaleValue.js';
-export function ConsumableGauge({ model }: { model: ConsumableDisplayModel }) {
+export function ConsumableGauge({ model, compact = false }: { model: ConsumableDisplayModel; compact?: boolean }) {
   return (
-    <div className="consumable" data-testid={`consumable-${model.consumableType}`}>
+    <div className="consumable" data-testid={`consumable-${model.consumableType}`} data-low={model.low || undefined}>
       <span className="consumable-name">{model.name}</span>
       {model.percent === null ? (
         <span className="consumable-value" data-testid={`consumable-value-${model.consumableType}`}>
@@ -27,7 +27,8 @@ export function ConsumableGauge({ model }: { model: ConsumableDisplayModel }) {
             <Progress
               percent={model.percent}
               showInfo={false}
-              strokeColor={model.low ? '#b76b08' : '#087f73'}
+              strokeColor={model.low ? '#b76b08' : compact ? '#278753' : '#087f73'}
+              {...(compact ? { trailColor: '#e3e4e8' } : {})}
               size="small"
             />
           </div>

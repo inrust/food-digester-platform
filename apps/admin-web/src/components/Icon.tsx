@@ -12,6 +12,15 @@ const paths: Record<string, string> = {
   menu: 'M4 6h16 M4 12h16 M4 18h16',
   arrow: 'M5 12h14 M13 6l6 6-6 6',
   cloud: 'M6 18a5 5 0 0 1-1-10 7 7 0 0 1 13-1 5.5 5.5 0 0 1 0 11Z',
+  chip: 'M5 5h14v14H5z M9 9h6v6H9z M8 2v3 M12 2v3 M16 2v3 M8 19v3 M12 19v3 M16 19v3 M2 8h3 M2 12h3 M2 16h3 M19 8h3 M19 12h3 M19 16h3',
+  identity: 'M2 5h20v14H2z M2 8h20 M15 11h4 M15 15h4 M7 13a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0 M5 17a4 4 0 0 1 7 0',
+  branch:
+    'M6 6v12 M18 6v2a4 4 0 0 1-4 4H6 M4 4a2 2 0 1 0 4 0 2 2 0 0 0-4 0 M16 4a2 2 0 1 0 4 0 2 2 0 0 0-4 0 M4 20a2 2 0 1 0 4 0 2 2 0 0 0-4 0',
+  wifi: 'M2 8a16 16 0 0 1 20 0 M5 12a11 11 0 0 1 14 0 M8 16a6 6 0 0 1 8 0 M12 20h.01',
+  play: 'M7 4l13 8-13 8z',
+  stop: 'M5 5h14v14H5z',
+  refresh: 'M20 4v5h-5 M4 20v-5h5 M4 10a8 8 0 0 1 14-4l2 3 M20 14a8 8 0 0 1-14 4l-2-3',
+  power: 'M12 2v10 M7 5a9 9 0 1 0 10 0',
 };
 export function Icon({ name, className = '' }: { name: string; className?: string }) {
   return (

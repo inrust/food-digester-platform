@@ -11,11 +11,12 @@ import { translate } from '../../i18n/i18n.js';
  * 指标显示单位、统计日（UTC）与数据基准时间（generatedAt）。
  * OTA“升级”入口跳转 /ota/campaigns（FE-13），不直接推送单设备。
  */
-import { AxisBadge, FourAxisBadges } from '../../components/FourAxisBadge.js';
+import { AxisBadge } from '../../components/FourAxisBadge.js';
 import { ConsumableGauge } from '../../components/ConsumableGauge.js';
 import { DeviceCommandActions } from '../../components/DeviceCommandActions.js';
 import type { CommandSubmitResult } from '../../components/DeviceCommandActions.js';
 import { ErrorNotice } from '../../components/ErrorNotice.js';
+import { Icon } from '../../components/Icon.js';
 import { TimeText } from '../../components/TimeText.js';
 import { formatLocaleNumber, formatLocalePercent, formatLocaleUnit } from '../../components/LocaleValue.js';
 import { useI18n } from '../../i18n/i18n.js';
@@ -96,18 +97,41 @@ function DeviceCard({
   const { language } = useI18n();
   const ota = card.capabilities.ota;
   const otaReason = ota.allowed ? null : ota.denyReason;
+  const upgradeAction = (
+    <span className="action-item">
+      <Button
+        type="button"
+        data-testid={`action-upgrade-${card.deviceId}`}
+        disabled={!ota.allowed}
+        aria-describedby={otaReason === null ? undefined : `ota-reason-${card.deviceId}`}
+        onClick={() => onNavigate('/ota/campaigns')}
+      >
+        <Icon name="refresh" />
+        {translate('page.51e6d9eba498')}
+      </Button>
+      {otaReason === null ? null : (
+        <span className="deny-reason" id={`ota-reason-${card.deviceId}`}>
+          {translate(OTA_DENY_LABELS[otaReason])}
+        </span>
+      )}
+    </span>
+  );
   return (
     <div className="device-card" data-testid={`device-card-${card.deviceId}`}>
       <div className="header">
-        <span className="name">{card.alias ?? card.serialNumber}</span>
-        <AxisBadge axis="connectivity" value={card.connectivity} />
+        <span className="name">
+          <Icon name="chip" />
+          <span>{card.alias ?? card.serialNumber}</span>
+        </span>
+        <AxisBadge axis="connectivity" value={card.connectivity} showAxisLabel={false} />
       </div>
       <div className="info">
-        <span>
-          {translate('device.hardwareId')} · {card.serialNumber}
+        <span title={translate('device.hardwareId')}>
+          <Icon name="identity" />
+          <span>SN: {card.serialNumber}</span>
         </span>
-        <span>
-          {translate('page.882b33c96f60')}
+        <span title={translate('page.882b33c96f60')}>
+          <Icon name="branch" />
           <DeviceFirmwareValue
             firmware={card.firmware}
             legacyVersion={card.firmwareVersion}
@@ -115,43 +139,26 @@ function DeviceCard({
           />
         </span>
         <span data-testid={`signal-${card.deviceId}`}>
-          {signalText(card.networkType, card.signalStrength, language)}
+          <Icon name="wifi" />
+          <span>{signalText(card.networkType, card.signalStrength, language)}</span>
         </span>
       </div>
-      <FourAxisBadges
-        status={{
-          connectivity: card.connectivity,
-          lifecycle: card.lifecycleStatus,
-          operational: card.operationalStatus,
-          license: cloudLicenseBadge(card.cloudLicenseStatus),
-        }}
+      <div className="device-card-consumables">
+        {consumablesOf(card.consumables).map((model) => (
+          <ConsumableGauge key={model.consumableType} model={model} compact />
+        ))}
+      </div>
+      <DeviceCommandActions
+        deviceId={card.deviceId}
+        serialNumber={card.serialNumber}
+        actions={card.capabilities.commands}
+        onSubmit={onSubmitCommand}
+        trailingAction={upgradeAction}
       />
-      {consumablesOf(card.consumables).map((model) => (
-        <ConsumableGauge key={model.consumableType} model={model} />
-      ))}
-      <div className="actions">
-        <DeviceCommandActions
-          deviceId={card.deviceId}
-          serialNumber={card.serialNumber}
-          actions={card.capabilities.commands}
-          onSubmit={onSubmitCommand}
-        />
-        <span className="action-item">
-          <Button
-            type="button"
-            data-testid={`action-upgrade-${card.deviceId}`}
-            disabled={!ota.allowed}
-            aria-describedby={otaReason === null ? undefined : `ota-reason-${card.deviceId}`}
-            onClick={() => onNavigate('/ota/campaigns')}
-          >
-            {translate('page.51e6d9eba498')}
-          </Button>
-          {otaReason === null ? null : (
-            <span className="deny-reason" id={`ota-reason-${card.deviceId}`}>
-              {translate(OTA_DENY_LABELS[otaReason])}
-            </span>
-          )}
-        </span>
+      <div className="four-axis-badges device-card-statuses">
+        <AxisBadge axis="lifecycle" value={card.lifecycleStatus} />
+        <AxisBadge axis="operational" value={card.operationalStatus} />
+        <AxisBadge axis="license" value={cloudLicenseBadge(card.cloudLicenseStatus)} />
       </div>
     </div>
   );

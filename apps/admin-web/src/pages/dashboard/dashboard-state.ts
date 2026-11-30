@@ -53,7 +53,7 @@ export const DENY_REASON_LABELS: Readonly<Record<DenyReason, string>> = {
   },
 };
 export interface QuickActionModel {
-  readonly command: string;
+  readonly command: (typeof QUICK_COMMANDS)[number]['command'];
   readonly label: string;
   readonly allowed: boolean;
   readonly denyReason: DenyReason | null;
