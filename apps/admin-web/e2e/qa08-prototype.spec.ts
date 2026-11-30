@@ -547,6 +547,38 @@ for (const width of VIEWPORTS)
       q.guards.responsiveSidebar = true;
       await expect.poll(() => layoutViolations(page)).toEqual([]);
       q.guards.noClipping = true;
+      if (p.pageState === 'device-view' || p.pageState === 'device-operate') {
+        const picker = page.getByTestId(p.pageState === 'device-view' ? 'view-filter-bar' : 'device-picker');
+        const stage = page.getByTestId('live-image-stage');
+        await expect(stage).toBeVisible();
+        await expect(page.getByTestId('live-image-frame')).toHaveCount(0);
+        expect(q.calls.some((call) => call.method === 'PUT' && call.path.includes('/live-image/viewers/'))).toBe(false);
+        const pickerBox = (await picker.boundingBox())!;
+        const previewBox = (await page.getByTestId('live-image-preview').boundingBox())!;
+        if (width === 375) {
+          expect(previewBox.x).toBeCloseTo(pickerBox.x, 0);
+          expect(previewBox.y).toBeGreaterThan(pickerBox.y + pickerBox.height);
+        } else {
+          expect(previewBox.x).toBeGreaterThan(pickerBox.x + pickerBox.width);
+          expect(previewBox.y).toBeCloseTo(pickerBox.y, 0);
+        }
+      }
+      if (p.pageState === 'device-group' || p.pageState === 'device-consumable') {
+        const panels = page.getByTestId(roots[p.pageState]!).locator('section.device-list-panel');
+        await expect(panels).toHaveCount(2);
+        const filter = panels
+          .first()
+          .getByTestId(p.pageState === 'device-group' ? 'device-filter-bar' : 'consumable-status-filter');
+        const table = panels.first().getByRole('table');
+        await expect(filter).toBeVisible();
+        await expect(table).toBeVisible();
+        await expect(panels.last().getByRole('table')).toBeVisible();
+        expect((await table.boundingBox())!.y).toBeGreaterThan((await filter.boundingBox())!.y);
+        expect((await panels.last().boundingBox())!.y).toBeGreaterThan((await table.boundingBox())!.y);
+      }
+      if (process.env.QA08_LAYOUT_SCREENSHOTS === '1') {
+        await page.getByTestId(roots[p.pageState]!).screenshot({ path: test.info().outputPath('layout.png') });
+      }
       await q.snapshot(page, p.pageState, width);
       for (const [id, original] of Object.entries(ABSENCE).filter(([id]) => id.startsWith(p.pageState + '.'))) {
         if (id === 'settings.modal.passwordInput') {

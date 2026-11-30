@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/http-client.js';
 import { Button } from '../../components/ui.js';
 import { ApiClientError } from '../../api/errors.js';
+import { Icon } from '../../components/Icon.js';
 import { TimeText } from '../../components/TimeText.js';
 import { useI18n } from '../../i18n/i18n.js';
 import { imageErrorReason, startImagePreview } from './live-image-session.js';
@@ -81,14 +82,37 @@ function PreviewInstance({
   return (
     <section className="live-image-preview" data-testid="live-image-preview" aria-label={t('liveImage.title')}>
       <header className="live-image-heading">
-        <div>
-          <h3>{t('liveImage.title')}</h3>
-          <p>
-            {label} · {t('liveImage.description')}
-          </p>
+        <h3>
+          <Icon name="camera" />
+          {t('liveImage.title')}
+        </h3>
+        <p>
+          {label} · {t('liveImage.description')}
+        </p>
+      </header>
+      <div className="live-image-body">
+        <div className="live-image-stage" data-testid="live-image-stage">
+          {open && visible && state.status === 'ready' ? (
+            <img
+              src={`data:image/jpeg;base64,${state.frame.imageBase64}`}
+              onError={() => {
+                stopRef.current?.();
+                blockedRef.current = true;
+                setState({ status: 'error', error: new Error('IMAGE_DECODE_FAILED') });
+              }}
+              alt={t('liveImage.alt', { device: label })}
+              data-testid="live-image-frame"
+            />
+          ) : (
+            <div className="live-image-placeholder" aria-hidden={open ? true : undefined}>
+              <Icon name="camera" />
+              <span>{t(`liveImage.${status}`)}</span>
+            </div>
+          )}
         </div>
         <Button
           type="button"
+          className={open ? undefined : 'primary-button'}
           onClick={() => {
             stopRef.current?.();
             blockedRef.current = false;
@@ -98,30 +122,15 @@ function PreviewInstance({
           }}
           data-testid="live-image-toggle"
         >
+          <Icon name={open ? 'stop' : 'play'} />
           {t(open ? 'liveImage.close' : 'liveImage.open')}
         </Button>
-      </header>
+      </div>
       {open ? (
         <>
           <p role="status" className="live-image-status">
             {t(`liveImage.${status}`)}
           </p>
-          <div className="live-image-stage">
-            {visible && state.status === 'ready' ? (
-              <img
-                src={`data:image/jpeg;base64,${state.frame.imageBase64}`}
-                onError={() => {
-                  stopRef.current?.();
-                  blockedRef.current = true;
-                  setState({ status: 'error', error: new Error('IMAGE_DECODE_FAILED') });
-                }}
-                alt={t('liveImage.alt', { device: label })}
-                data-testid="live-image-frame"
-              />
-            ) : (
-              <p>{t(`liveImage.${status}`)}</p>
-            )}
-          </div>
           {visible && state.status === 'ready' ? (
             <p>
               {t('liveImage.captured')} <TimeText iso={state.frame.capturedAt} />

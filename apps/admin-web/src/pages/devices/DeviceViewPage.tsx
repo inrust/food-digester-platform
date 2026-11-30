@@ -17,6 +17,7 @@ import type { ReactNode } from 'react';
 import { ConsumableGauge } from '../../components/ConsumableGauge.js';
 import { ErrorNotice } from '../../components/ErrorNotice.js';
 import { FourAxisBadges } from '../../components/FourAxisBadge.js';
+import { Icon } from '../../components/Icon.js';
 import { DeviceScopePicker } from '../../components/DeviceScopePicker.js';
 import type { DevicePickerOptions, DevicePickerState } from '../../components/DeviceScopePicker.js';
 import { EMPTY_SCOPE_FILTER } from '../../components/filter-state.js';
@@ -113,84 +114,74 @@ function ObservedAt({ block }: { block: ObservedBlockView }) {
     </span>
   );
 }
-function ConsoleContent({
-  console: view,
-  device,
-  onRefresh,
-  mediaState = { status: 'idle' },
-  activityState = { status: 'idle' },
-  deviceEvents,
-  onLoadMoreActivities = () => {},
-}: {
-  console: DeviceConsoleView;
-  device: DeviceView | null;
-  onRefresh: () => void;
-  mediaState: MediaState;
-  activityState: ActivityState;
-  deviceEvents?: ReactNode;
-  onLoadMoreActivities: (cursor: string) => void;
-}) {
+function ConsoleTelemetry({ console: view, device }: { console: DeviceConsoleView; device: DeviceView | null }) {
   // BE-DEV-05 binds the component observation timestamp to the same heartbeat as connectivity.
   const lastHeartbeatAt = view.components.observedAt;
   const hasComponentStatus = Object.values(view.components.status).some((value) => value != null);
   const historicalComponents =
     view.device.connectivity === 'OFFLINE' || view.components.stale || lastHeartbeatAt === null;
-  const esgTableLabel = translate('page.4489236d2197');
   return (
-    <div className="device-console" key={view.device.deviceId} data-testid="device-console">
-      <div className="console-header">
-        <h4>{deviceLabel(view.device)}</h4>
-        <FourAxisBadges
-          status={{
-            connectivity: view.device.connectivity,
-            lifecycle: view.device.lifecycleStatus,
-            operational: view.device.operationalStatus,
-            license: deviceLicenseBadge(device?.license),
-          }}
-        />
-        <span className="data-baseline" data-testid="console-last-heartbeat">
-          {translate('deviceConsole.lastHeartbeat')}
-          {' · '}
-          {lastHeartbeatAt === null ? translate('deviceConsole.noHeartbeat') : <TimeText iso={lastHeartbeatAt} />}
-        </span>
-        <span className="data-baseline">
-          {translate('page.7d0639497c7e')}
-          <TimeText iso={view.generatedAt} />
-        </span>
+    <>
+      <div className="device-panel">
+        <div className="console-header">
+          <h4>{deviceLabel(view.device)}</h4>
+          <FourAxisBadges
+            status={{
+              connectivity: view.device.connectivity,
+              lifecycle: view.device.lifecycleStatus,
+              operational: view.device.operationalStatus,
+              license: deviceLicenseBadge(device?.license),
+            }}
+          />
+          <span className="data-baseline" data-testid="console-last-heartbeat">
+            {translate('deviceConsole.lastHeartbeat')}
+            {' · '}
+            {lastHeartbeatAt === null ? translate('deviceConsole.noHeartbeat') : <TimeText iso={lastHeartbeatAt} />}
+          </span>
+          <span className="data-baseline">
+            {translate('page.7d0639497c7e')}
+            <TimeText iso={view.generatedAt} />
+          </span>
+        </div>
+
+        <section data-testid="console-components">
+          <h4>
+            <Icon name="activity" />
+            {translate('page.73d4f3b8c647')}
+          </h4>
+          {hasComponentStatus ? (
+            <>
+              <StaleTag block={view.components} /> <ObservedAt block={view.components} />
+              <div className="status-grid">
+                {(Object.keys(COMPONENT_LABELS) as (keyof typeof COMPONENT_LABELS)[]).map((key) => {
+                  const value = view.components.status[key] ?? null;
+                  const label = value === null ? '—' : COMPONENT_HEALTH_LABELS[value];
+                  const historical = value !== null && historicalComponents;
+                  return (
+                    <div className="status-item" key={key} data-testid={`component-${key}`}>
+                      <span className="label">{COMPONENT_LABELS[key]}</span>{' '}
+                      <span
+                        className={
+                          historical ? 'value observed-at' : `value health-${(value ?? 'unknown').toLowerCase()}`
+                        }
+                      >
+                        {historical ? translate('deviceConsole.historicalStatus', { status: label }) : label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            <p className="empty-state">{translate('deviceConsole.noComponents')}</p>
+          )}
+        </section>
       </div>
-
-      <section data-testid="console-components">
-        <h5>{translate('page.73d4f3b8c647')}</h5>
-        {hasComponentStatus ? (
-          <>
-            <StaleTag block={view.components} /> <ObservedAt block={view.components} />
-            <div className="status-grid">
-              {(Object.keys(COMPONENT_LABELS) as (keyof typeof COMPONENT_LABELS)[]).map((key) => {
-                const value = view.components.status[key] ?? null;
-                const label = value === null ? '—' : COMPONENT_HEALTH_LABELS[value];
-                const historical = value !== null && historicalComponents;
-                return (
-                  <div className="status-item" key={key} data-testid={`component-${key}`}>
-                    <span className="label">{COMPONENT_LABELS[key]}</span>{' '}
-                    <span
-                      className={
-                        historical ? 'value observed-at' : `value health-${(value ?? 'unknown').toLowerCase()}`
-                      }
-                    >
-                      {historical ? translate('deviceConsole.historicalStatus', { status: label }) : label}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </>
-        ) : (
-          <p className="empty-state">{translate('deviceConsole.noComponents')}</p>
-        )}
-      </section>
-
-      <section data-testid="console-sensors">
-        <h5>{translate('page.6884d266470b')}</h5>
+      <section className="device-panel" data-testid="console-sensors">
+        <h4>
+          <Icon name="chip" />
+          {translate('page.6884d266470b')}
+        </h4>
         <StaleTag block={view.metrics} />
         <ObservedAt block={view.metrics} />
         <div className="sensor-grid">
@@ -220,26 +211,60 @@ function ConsoleContent({
         </div>
       </section>
 
-      <section data-testid="console-network">
-        <h5>{translate('page.0cbda6b52442')}</h5>
-        <StaleTag block={view.network} />
-        <ObservedAt block={view.network} />
-        <span data-testid="network-summary">
-          {view.network.networkType ?? '—'}
-          {' ' + translate('page.494fc2b1f3b7') + ' '}
-          {view.network.signalStrength ?? '—'} · {view.network.networkStatus ?? '—'}
-        </span>
-      </section>
+      <div className="device-panel device-panel-readouts">
+        <section data-testid="console-network">
+          <h4>
+            <Icon name="wifi" />
+            {translate('page.0cbda6b52442')}
+          </h4>
+          <StaleTag block={view.network} />
+          <ObservedAt block={view.network} />
+          <span data-testid="network-summary">
+            {view.network.networkType ?? '—'}
+            {' ' + translate('page.494fc2b1f3b7') + ' '}
+            {view.network.signalStrength ?? '—'} · {view.network.networkStatus ?? '—'}
+          </span>
+        </section>
 
-      <section data-testid="console-consumables">
-        <h5>{translate('page.6c9da0502120')}</h5>
-        {consumablesOf(view.consumables).map((model) => (
-          <ConsumableGauge key={model.consumableType} model={model} />
-        ))}
-      </section>
+        <section data-testid="console-consumables">
+          <h4>
+            <Icon name="box" />
+            {translate('page.6c9da0502120')}
+          </h4>
+          {consumablesOf(view.consumables).map((model) => (
+            <ConsumableGauge key={model.consumableType} model={model} />
+          ))}
+        </section>
+      </div>
+    </>
+  );
+}
 
-      <section data-testid="console-alarms">
-        <h5>{translate('page.fbce4cc6eeb8')}</h5>
+function ConsoleDetails({
+  console: view,
+  device,
+  onRefresh,
+  mediaState,
+  activityState,
+  deviceEvents,
+  onLoadMoreActivities,
+}: {
+  console: DeviceConsoleView;
+  device: DeviceView | null;
+  onRefresh: () => void;
+  mediaState: MediaState;
+  activityState: ActivityState;
+  deviceEvents?: ReactNode;
+  onLoadMoreActivities: (cursor: string) => void;
+}) {
+  const esgTableLabel = translate('page.4489236d2197');
+  return (
+    <>
+      <section className="device-panel" data-testid="console-alarms">
+        <h4>
+          <Icon name="alert" />
+          {translate('page.fbce4cc6eeb8')}
+        </h4>
         {view.recentAlarms.length === 0 ? (
           <p className="empty-state">{translate('page.187b55b399e6')}</p>
         ) : (
@@ -257,10 +282,66 @@ function ConsoleContent({
         )}
       </section>
 
-      {deviceEvents}
+      <div className="device-panel device-static-information">
+        <section data-testid="console-static">
+          <h4>
+            <Icon name="identity" />
+            {translate('page.d142ca3ba571')}
+          </h4>
+          {device !== null ? (
+            <dl>
+              <dt>{translate('page.4433eb13beca')}</dt>
+              <dd>{device.alias ?? '—'}</dd>
+              <dt>{translate('device.hardwareId')}</dt>
+              <dd>{device.serialNumber}</dd>
+              <dt>{translate('page.0132ce7298ec')}</dt>
+              <dd>{device.model}</dd>
+              <dt>{translate('page.ebc803567778')}</dt>
+              <dd>{device.hardwareVersion}</dd>
+              <dt>{translate('detail.device.firmware')}</dt>
+              <dd>
+                <DeviceFirmwareValue
+                  firmware={view.device.firmware}
+                  legacyVersion={view.device.firmwareVersion}
+                  connectivity={view.device.connectivity}
+                />
+              </dd>
+              <dt>{translate('page.0c131e3964eb')}</dt>
+              <dd>{device.manufacturer}</dd>
+              <dt>{translate('page.8579e19406d9')}</dt>
+              <dd>{device.manufactureDate}</dd>
+              <dt>{translate('page.467c1137f479')}</dt>
+              <dd>{device.customer?.name ?? '—'}</dd>
+              <dt>{translate('page.416457bd629b')}</dt>
+              <dd>{device.site?.name ?? '—'}</dd>
+            </dl>
+          ) : (
+            <p className="empty-state">{translate('page.e6259fad3409')}</p>
+          )}
+        </section>
 
-      <section data-testid="console-esg7d">
-        <h5>{translate('page.c30e41414b6d')}</h5>
+        <section data-testid="console-contract">
+          <h4>
+            <Icon name="file" />
+            {translate('page.f91182052930')}
+          </h4>
+          {view.contract !== null ? (
+            <span data-testid="contract-brief">
+              {view.contract.name}（{view.contract.contractNumber}
+              {translate('page.a0c7992ea07a') + ' '}
+              {view.contract.endAt.slice(0, 10)}
+            </span>
+          ) : (
+            <span className="empty-state">{translate('page.b6a3cc05b4ac')}</span>
+          )}
+        </section>
+      </div>
+
+      <section className="device-panel" data-testid="console-esg7d">
+        <h4>
+          <Icon name="leaf" />
+          {translate('page.c30e41414b6d')}
+        </h4>
         <EsgTrendChart
           label={translate('esg.trend.carbonReduction')}
           period="day"
@@ -304,55 +385,13 @@ function ConsoleContent({
         </div>
       </section>
 
-      <section data-testid="console-static">
-        <h5>{translate('page.d142ca3ba571')}</h5>
-        {device !== null ? (
-          <dl>
-            <dt>{translate('page.4433eb13beca')}</dt>
-            <dd>{device.alias ?? '—'}</dd>
-            <dt>{translate('device.hardwareId')}</dt>
-            <dd>{device.serialNumber}</dd>
-            <dt>{translate('page.0132ce7298ec')}</dt>
-            <dd>{device.model}</dd>
-            <dt>{translate('page.ebc803567778')}</dt>
-            <dd>{device.hardwareVersion}</dd>
-            <dt>{translate('detail.device.firmware')}</dt>
-            <dd>
-              <DeviceFirmwareValue
-                firmware={view.device.firmware}
-                legacyVersion={view.device.firmwareVersion}
-                connectivity={view.device.connectivity}
-              />
-            </dd>
-            <dt>{translate('page.0c131e3964eb')}</dt>
-            <dd>{device.manufacturer}</dd>
-            <dt>{translate('page.8579e19406d9')}</dt>
-            <dd>{device.manufactureDate}</dd>
-            <dt>{translate('page.467c1137f479')}</dt>
-            <dd>{device.customer?.name ?? '—'}</dd>
-            <dt>{translate('page.416457bd629b')}</dt>
-            <dd>{device.site?.name ?? '—'}</dd>
-          </dl>
-        ) : (
-          <p className="empty-state">{translate('page.e6259fad3409')}</p>
-        )}
-      </section>
+      {deviceEvents == null ? null : <div className="device-panel device-events-panel">{deviceEvents}</div>}
 
-      <section data-testid="console-contract">
-        <h5>{translate('page.f91182052930')}</h5>
-        {view.contract !== null ? (
-          <span data-testid="contract-brief">
-            {view.contract.name}（{view.contract.contractNumber}
-            {translate('page.a0c7992ea07a') + ' '}
-            {view.contract.endAt.slice(0, 10)}
-          </span>
-        ) : (
-          <span className="empty-state">{translate('page.b6a3cc05b4ac')}</span>
-        )}
-      </section>
-
-      <section data-testid="console-media">
-        <h5>{translate('page.da3f0b21a6c2')}</h5>
+      <section className="device-panel" data-testid="console-media">
+        <h4>
+          <Icon name="camera" />
+          {translate('page.da3f0b21a6c2')}
+        </h4>
         <p className="field-hint">{translate('media.archive.description')}</p>
         {view.latestMedia !== null ? (
           <div data-testid="media-latest">
@@ -380,8 +419,11 @@ function ConsoleContent({
         </Button>
       </section>
 
-      <section data-testid="console-activities">
-        <h5>{translate('page.4843fb4e490f')}</h5>
+      <section className="device-panel" data-testid="console-activities">
+        <h4>
+          <Icon name="history" />
+          {translate('page.4843fb4e490f')}
+        </h4>
         {activityState.status === 'loading' ? <p role="status">{translate('page.9f4aabe409fa')}</p> : null}
         {activityState.status === 'error' ? <ErrorNotice error={activityState.error} onRefresh={onRefresh} /> : null}
         {activityState.status === 'ready' && activityState.items.length === 0 ? (
@@ -403,7 +445,7 @@ function ConsoleContent({
           </Button>
         ) : null}
       </section>
-    </div>
+    </>
   );
 }
 export function DeviceViewPage({
@@ -422,8 +464,9 @@ export function DeviceViewPage({
   onLoadMoreActivities = () => {},
 }: DeviceViewPageProps) {
   const [scope, setScope] = useState<ScopeFilterValue>(EMPTY_SCOPE_FILTER);
+  const view = consoleState.status === 'ready' ? consoleState.console : null;
   return (
-    <div className="device-view-page" data-testid="device-view-page">
+    <div className="device-view-page device-management-page" data-testid="device-view-page">
       <header className="page-header">
         <h1>{translate('design.page.device-view')}</h1>
         <div className="action-row">
@@ -439,38 +482,49 @@ export function DeviceViewPage({
           ) : null}
         </div>
       </header>
-      <div data-testid="view-filter-bar">
-        <DeviceScopePicker
-          options={filterOptions}
-          {...(pickerState !== undefined ? { state: pickerState } : {})}
-          {...(onRetryPicker !== undefined ? { onRetry: onRetryPicker } : {})}
-          value={scope}
-          onChange={setScope}
-          onApply={onApply}
-          actionLabel={translate('page.4562024ddec7')}
-          actionId="view-apply"
-        />
-      </div>
-
-      {liveImagePreview}
-      {consoleState.status === 'idle' ? <p className="empty-state">{translate('page.4bca659f8ed9')}</p> : null}
-      {consoleState.status === 'loading' ? (
-        <div role="status" data-testid="console-loading">
-          {translate('page.300ee3dee4dc')}
+      <div className="device-workspace device-view-workspace">
+        <div className="device-panel device-picker-panel" data-testid="view-filter-bar">
+          <DeviceScopePicker
+            options={filterOptions}
+            {...(pickerState !== undefined ? { state: pickerState } : {})}
+            {...(onRetryPicker !== undefined ? { onRetry: onRetryPicker } : {})}
+            value={scope}
+            onChange={setScope}
+            onApply={onApply}
+            actionLabel={translate('page.4562024ddec7')}
+            actionId="view-apply"
+          />
         </div>
-      ) : null}
-      {consoleState.status === 'error' ? <ErrorNotice error={consoleState.error} onRefresh={onRefreshConsole} /> : null}
-      {consoleState.status === 'ready' ? (
-        <ConsoleContent
-          console={consoleState.console}
-          device={device}
-          onRefresh={onRefreshConsole}
-          mediaState={mediaState}
-          activityState={activityState}
-          deviceEvents={deviceEvents}
-          onLoadMoreActivities={onLoadMoreActivities}
-        />
-      ) : null}
+        <div className="device-view-console" data-testid={view === null ? undefined : 'device-console'}>
+          <div className="device-workspace-controls">
+            {consoleState.status === 'idle' ? <p className="empty-state">{translate('page.4bca659f8ed9')}</p> : null}
+            {consoleState.status === 'loading' ? (
+              <div role="status" data-testid="console-loading">
+                {translate('page.300ee3dee4dc')}
+              </div>
+            ) : null}
+            {consoleState.status === 'error' ? (
+              <ErrorNotice error={consoleState.error} onRefresh={onRefreshConsole} />
+            ) : null}
+            {view === null ? null : <ConsoleTelemetry key={view.device.deviceId} console={view} device={device} />}
+          </div>
+          {liveImagePreview == null ? null : <div className="device-workspace-preview">{liveImagePreview}</div>}
+          {view === null ? null : (
+            <div className="device-page-content device-view-details">
+              <ConsoleDetails
+                key={view.device.deviceId}
+                console={view}
+                device={device}
+                onRefresh={onRefreshConsole}
+                mediaState={mediaState}
+                activityState={activityState}
+                deviceEvents={deviceEvents}
+                onLoadMoreActivities={onLoadMoreActivities}
+              />
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

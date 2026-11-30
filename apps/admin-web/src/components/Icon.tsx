@@ -21,6 +21,12 @@ const paths: Record<string, string> = {
   stop: 'M5 5h14v14H5z',
   refresh: 'M20 4v5h-5 M4 20v-5h5 M4 10a8 8 0 0 1 14-4l2 3 M20 14a8 8 0 0 1-14 4l-2-3',
   power: 'M12 2v10 M7 5a9 9 0 1 0 10 0',
+  camera: 'M3 6h12v12H3z M15 10l6-4v12l-6-4',
+  activity: 'M2 12h5l3-8 4 16 3-8h5',
+  alert: 'M12 3 2 21h20z M12 9v5 M12 17h.01',
+  box: 'M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10 M8 5l9 4',
+  search: 'M3 10a7 7 0 1 0 14 0 7 7 0 0 0-14 0 M15 15l6 6',
+  history: 'M3 12a9 9 0 1 1 2.6 6.4 M3 5v7h7 M12 7v5l3 2',
 };
 export function Icon({ name, className = '' }: { name: string; className?: string }) {
   return (

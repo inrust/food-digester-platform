@@ -1,4 +1,5 @@
 import { useDeviceIdentities } from '../devices/device-identity.js';
+import { Icon } from '../../components/Icon.js';
 import { FilterBar } from '../../components/FilterBar.js';
 import { Button, Input, TextArea } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
@@ -184,7 +185,7 @@ function ConsumableCell({
 }) {
   if (value === null || value.remainingPercent === null || value.remainingDisplay === 'unknown') {
     return (
-      <span data-testid={testid}>
+      <span className="consumable-readout" data-testid={testid}>
         {translate('page.6f3e8d799474')}
         {value?.stale === true ? <span className="stale-badge">{translate('page.e7ebfebaaa0f')}</span> : null}
       </span>
@@ -192,9 +193,15 @@ function ConsumableCell({
   }
   const level = thresholdLevel(value.remainingPercent, thresholds);
   return (
-    <span data-testid={testid}>
-      <span className="consumable-bar" data-level={level ?? 'ok'} style={{ width: `${value.remainingPercent}%` }} />
-      <PercentText value={value.remainingPercent} />
+    <span className="consumable-readout" data-testid={testid}>
+      <span className="consumable-readout-meter">
+        <span className="consumable-readout-track" aria-hidden="true">
+          <span className="consumable-bar" data-level={level ?? 'ok'} style={{ width: `${value.remainingPercent}%` }} />
+        </span>
+        <strong>
+          <PercentText value={value.remainingPercent} />
+        </strong>
+      </span>
       {value.stale ? <span className="stale-badge">{translate('page.e7ebfebaaa0f')}</span> : null}
       {value.observedAt !== null ? (
         <span className="field-hint">
@@ -383,11 +390,10 @@ export function ConsumablesPage({
     );
   };
   return (
-    <div className="consumables-page" data-testid="consumables-page">
-      <div className="page-header">
-        <h3>{translate('page.737c0b5f942e')}</h3>
-      </div>
-      <p className="field-hint">{translate('page.a381c267e0da')}</p>
+    <div className="consumables-page device-management-page" data-testid="consumables-page">
+      <header className="page-header">
+        <h1>{translate('page.737c0b5f942e')}</h1>
+      </header>
 
       {notice !== null ? (
         <p className="action-notice" role="status" data-testid="action-notice">
@@ -396,7 +402,16 @@ export function ConsumablesPage({
       ) : null}
       {actionError !== null && action === null ? <ErrorNotice error={actionError} onRefresh={onRefresh} /> : null}
 
-      <section data-testid="consumable-status-section" aria-label={translate('page.93b5ce3195e0')}>
+      <section
+        className="device-panel device-list-panel"
+        data-testid="consumable-status-section"
+        aria-labelledby="consumable-status-heading"
+      >
+        <h2 id="consumable-status-heading">
+          <Icon name="box" />
+          {translate('page.93b5ce3195e0')}
+        </h2>
+        <p className="field-hint">{translate('page.a381c267e0da')}</p>
         <p className="field-hint" data-testid="consumable-threshold-source">
           {thresholdSource.kind === 'loading'
             ? translate('ui.consumableThresholdLoading')
@@ -405,6 +420,7 @@ export function ConsumablesPage({
               : translate('ui.consumableThresholdFallback', { reason: thresholdSource.reason })}
         </p>
         <FilterBar
+          inlineActions
           testId="consumable-status-filter"
           actions={
             <>
@@ -427,6 +443,7 @@ export function ConsumablesPage({
                   })
                 }
               >
+                <Icon name="search" />
                 {translate('page.f04090805c6e')}
               </Button>
               <Button
@@ -551,7 +568,11 @@ export function ConsumablesPage({
                 header: translate('page.406e0f8c6852'),
                 render: (row: ConsumableStatusView) => row.site?.region ?? '—',
               },
-              { key: 'subregion', header: translate('page.ff0beacd69e2'), render: (row) => row.site?.subregion ?? '—' },
+              {
+                key: 'subregion',
+                header: translate('page.ff0beacd69e2'),
+                render: (row) => row.site?.subregion ?? '—',
+              },
               { key: 'site', header: translate('page.619bc67325a4'), render: (row) => row.site?.name ?? '—' },
               { key: 'deviceId', header: translate('device.hardwareId'), render: (row) => row.serialNumber },
               { key: 'alias', header: translate('page.270ec5a97320'), render: (row) => row.alias ?? '—' },
@@ -625,9 +646,16 @@ export function ConsumablesPage({
         </section>
       </section>
 
-      <section data-testid="consumable-requests-section" aria-label={translate('page.07c43eb2dde1')}>
-        <div className="page-header">
-          <h4>{translate('page.07c43eb2dde1')}</h4>
+      <section
+        className="device-panel device-list-panel"
+        data-testid="consumable-requests-section"
+        aria-labelledby="consumable-requests-heading"
+      >
+        <div className="device-panel-heading">
+          <h2 id="consumable-requests-heading">
+            <Icon name="refresh" />
+            {translate('page.07c43eb2dde1')}
+          </h2>
           {legacyCreationOffered ? (
             <Button
               type="button"
@@ -648,6 +676,7 @@ export function ConsumablesPage({
           ) : null}
         </div>
         <FilterBar
+          inlineActions
           testId="consumable-request-filter"
           actions={
             <Button

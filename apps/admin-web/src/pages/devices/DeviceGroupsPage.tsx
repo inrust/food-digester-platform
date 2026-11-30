@@ -1,5 +1,6 @@
 import { DeviceFirmwareValue } from './DeviceFirmwareValue.js';
 import { deviceLicenseBadge } from './device-readout.js';
+import { Icon } from '../../components/Icon.js';
 import { FilterBar } from '../../components/FilterBar.js';
 import { Button, Input } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
@@ -182,7 +183,7 @@ export function DeviceGroupsPage({
     ]),
   ].filter(([, value]) => value);
   return (
-    <div className="device-groups-page" data-testid="device-groups-page">
+    <div className="device-groups-page device-management-page" data-testid="device-groups-page">
       <header className="page-header">
         <h1>{translate('design.page.device-group')}</h1>
         <div className="action-row">
@@ -198,181 +199,192 @@ export function DeviceGroupsPage({
           ) : null}
         </div>
       </header>
-      <FilterBar testId="device-filter-bar">
-        <form
-          className="device-group-filters"
-          onSubmit={(event) => {
-            event.preventDefault();
-            onApplyFilters(draft);
-          }}
-        >
-          <div className="device-filter-primary">
-            <span className="filter-field">
-              <label htmlFor="device-keyword">{translate('device.hardwareId')}</label>
-              <Input
-                id="device-keyword"
-                data-testid="device-keyword"
-                value={draft.keyword}
-                onChange={(event) => setDraft({ ...draft, keyword: event.target.value })}
-              />
-            </span>
-            <div className="device-filter-actions">
-              <Button type="submit" className="primary-button" data-testid="device-search">
-                {translate('page.f04090805c6e')}
-              </Button>
-              <Button
-                type="button"
-                data-testid="device-reset"
-                onClick={() => {
-                  setDraft(EMPTY_DEVICE_FILTERS);
-                  onApplyFilters(EMPTY_DEVICE_FILTERS);
-                }}
-              >
-                {translate('page.3d81345303ab')}
-              </Button>
-            </div>
-          </div>
-          <Button
-            type="button"
-            className="device-filter-toggle"
-            data-testid="device-filter-toggle"
-            aria-expanded={expanded}
-            aria-controls="device-advanced-filters"
-            onClick={() => setExpanded(!expanded)}
+      <section className="device-panel device-list-panel" aria-labelledby="device-group-list-heading">
+        <h2 id="device-group-list-heading">
+          <Icon name="device" />
+          {translate('page.5a1abe45b505')}
+        </h2>
+        <FilterBar testId="device-filter-bar">
+          <form
+            className="device-group-filters"
+            onSubmit={(event) => {
+              event.preventDefault();
+              onApplyFilters(draft);
+            }}
           >
-            {translate('deviceGroups.filters.more')}
-          </Button>
-          {appliedFilters.length > 0 ? (
-            <p className="device-filter-summary" data-testid="device-applied-filters" role="status">
-              <strong>{translate('deviceGroups.filters.applied')}</strong>{' '}
-              {appliedFilters.map(([label, value]) => `${label} ${value}`).join(' · ')}
-            </p>
-          ) : null}
-          <div id="device-advanced-filters" className="filter-fields device-filter-advanced" data-expanded={expanded}>
-            <ScopeFilter
-              showReset={false}
-              regions={filterOptions.regions}
-              subregions={filterOptions.subregions}
-              sites={filterOptions.sites}
-              value={scopeValue}
-              onChange={(next) =>
-                setDraft({ ...draft, region: next.region, subregion: next.subregion, siteId: next.siteId })
-              }
-            />
-            {STATUS_FILTERS.map(({ field, id, label, options, display }) =>
-              axisSelect(id, translate(label), draft[field], options, display, (value) =>
-                setDraft({ ...draft, [field]: value }),
-              ),
-            )}
-          </div>
-        </form>
-      </FilterBar>
-
-      <CursorTable
-        ariaLabel={translate('page.5a1abe45b505')}
-        columns={[
-          {
-            key: 'seq',
-            header: translate('page.6cd7c92cbd69'),
-            render: (d) => (
-              <span data-testid={`seq-${d.id}`}>
-                <NumberText value={(list.rows?.indexOf(d) ?? 0) + 1} />
+            <div className="device-filter-primary">
+              <span className="filter-field">
+                <label htmlFor="device-keyword">{translate('device.hardwareId')}</label>
+                <Input
+                  id="device-keyword"
+                  data-testid="device-keyword"
+                  value={draft.keyword}
+                  onChange={(event) => setDraft({ ...draft, keyword: event.target.value })}
+                />
               </span>
-            ),
-          },
-          { key: 'region', header: translate('page.406e0f8c6852'), render: (d) => d.site?.region ?? '—' },
-          { key: 'subregion', header: translate('page.ff0beacd69e2'), render: (d) => d.site?.subregion ?? '—' },
-          { key: 'deviceId', header: translate('device.hardwareId'), render: (d) => d.serialNumber },
-          { key: 'alias', header: translate('page.270ec5a97320'), render: (d) => d.alias ?? '—' },
-          {
-            key: 'contractName',
-            header: translate('page.0bb94d970554'),
-            render: ({ contract }) => {
-              if (contract === null) return translate('deviceGroups.noAssociatedContract');
-              if (contractLink === undefined)
-                return <span title={translate('deviceGroups.contractReadDenied')}>{contract.name}</span>;
-              if (list.loading) return contract.name;
-              const href = contractLink.href(contract.contractId);
-              return (
-                <a
-                  href={href}
-                  onClick={(event) => {
-                    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-                    event.preventDefault();
-                    contractLink.open(href);
+              <div className="device-filter-actions">
+                <Button type="submit" className="primary-button" data-testid="device-search">
+                  <Icon name="search" />
+                  {translate('page.f04090805c6e')}
+                </Button>
+                <Button
+                  type="button"
+                  data-testid="device-reset"
+                  onClick={() => {
+                    setDraft(EMPTY_DEVICE_FILTERS);
+                    onApplyFilters(EMPTY_DEVICE_FILTERS);
                   }}
                 >
-                  {contract.name}
-                </a>
-              );
-            },
-          },
-          {
-            key: 'leaseTerm',
-            header: translate('page.b40bd0ccd7cd'),
-            render: ({ contract }) => {
-              if (contract === null) return '—';
-              if (contract.startAt !== undefined) return formatServicePeriod(contract.startAt, contract.endAt);
-              const endDate = displayContractDate(contract.endAt, 'end');
-              return endDate === '—' ? endDate : `${translate('page.43401e739ef4')} ${endDate}`;
-            },
-          },
-          {
-            key: 'firmware',
-            header: translate('page.d6ee5acd60f7'),
-            render: (d) => (
-              <DeviceFirmwareValue
-                firmware={d.firmware}
-                legacyVersion={d.firmwareVersion}
-                legacySource="INVENTORY"
-                connectivity={d.connectivity}
+                  {translate('page.3d81345303ab')}
+                </Button>
+              </div>
+            </div>
+            <Button
+              type="button"
+              className="device-filter-toggle"
+              data-testid="device-filter-toggle"
+              aria-expanded={expanded}
+              aria-controls="device-advanced-filters"
+              onClick={() => setExpanded(!expanded)}
+            >
+              {translate('deviceGroups.filters.more')}
+            </Button>
+            {appliedFilters.length > 0 ? (
+              <p className="device-filter-summary" data-testid="device-applied-filters" role="status">
+                <strong>{translate('deviceGroups.filters.applied')}</strong>{' '}
+                {appliedFilters.map(([label, value]) => `${label} ${value}`).join(' · ')}
+              </p>
+            ) : null}
+            <div id="device-advanced-filters" className="filter-fields device-filter-advanced" data-expanded={expanded}>
+              <ScopeFilter
+                showReset={false}
+                regions={filterOptions.regions}
+                subregions={filterOptions.subregions}
+                sites={filterOptions.sites}
+                value={scopeValue}
+                onChange={(next) =>
+                  setDraft({ ...draft, region: next.region, subregion: next.subregion, siteId: next.siteId })
+                }
               />
-            ),
-          },
-          {
-            key: 'fourAxis',
-            header: translate('page.62e951a692ff'),
-            render: (d) => (
-              <FourAxisBadges
-                status={{
-                  connectivity: d.connectivity,
-                  lifecycle: d.lifecycleStatus,
-                  operational: d.operationalStatus,
-                  license: deviceLicenseBadge(d.license),
-                }}
-              />
-            ),
-          },
-          {
-            key: 'actions',
-            header: translate('page.f3ea6d345e2a'),
-            render: (d) => (
-              <Button
-                type="button"
-                data-testid={`manage-${d.id}`}
-                onClick={() => onNavigate(`/devices/manage?deviceId=${encodeURIComponent(d.id)}`)}
-              >
-                {translate('page.4989b5cf9483')}
-              </Button>
-            ),
-          },
-        ]}
-        rows={list.rows === null ? null : [...list.rows]}
-        rowKey={(d) => d.id}
-        {...(list.loading !== undefined ? { loading: list.loading } : {})}
-        {...(list.error !== undefined ? { error: list.error } : {})}
-        {...(list.nextCursor !== undefined ? { nextCursor: list.nextCursor } : {})}
-        {...(list.stale !== undefined ? { stale: list.stale } : {})}
-        {...(list.dataUpdatedAt !== undefined ? { dataUpdatedAt: list.dataUpdatedAt } : {})}
-        {...(list.hasPrevPage !== undefined ? { hasPrevPage: list.hasPrevPage } : {})}
-        onNextPage={onLoadMore}
-        {...(onLoadPrevious !== undefined ? { onPrevPage: onLoadPrevious } : {})}
-        onRefresh={onRefresh}
-        emptyText={translate('page.2b9379b8f7b5')}
-      />
+              {STATUS_FILTERS.map(({ field, id, label, options, display }) =>
+                axisSelect(id, translate(label), draft[field], options, display, (value) =>
+                  setDraft({ ...draft, [field]: value }),
+                ),
+              )}
+            </div>
+          </form>
+        </FilterBar>
 
-      <h4>{translate('page.ac8962435f91')}</h4>
-      <OnboardingReviewPanel {...onboarding} />
+        <CursorTable
+          ariaLabel={translate('page.5a1abe45b505')}
+          columns={[
+            {
+              key: 'seq',
+              header: translate('page.6cd7c92cbd69'),
+              render: (d) => (
+                <span data-testid={`seq-${d.id}`}>
+                  <NumberText value={(list.rows?.indexOf(d) ?? 0) + 1} />
+                </span>
+              ),
+            },
+            { key: 'region', header: translate('page.406e0f8c6852'), render: (d) => d.site?.region ?? '—' },
+            { key: 'subregion', header: translate('page.ff0beacd69e2'), render: (d) => d.site?.subregion ?? '—' },
+            { key: 'deviceId', header: translate('device.hardwareId'), render: (d) => d.serialNumber },
+            { key: 'alias', header: translate('page.270ec5a97320'), render: (d) => d.alias ?? '—' },
+            {
+              key: 'contractName',
+              header: translate('page.0bb94d970554'),
+              render: ({ contract }) => {
+                if (contract === null) return translate('deviceGroups.noAssociatedContract');
+                if (contractLink === undefined)
+                  return <span title={translate('deviceGroups.contractReadDenied')}>{contract.name}</span>;
+                if (list.loading) return contract.name;
+                const href = contractLink.href(contract.contractId);
+                return (
+                  <a
+                    href={href}
+                    onClick={(event) => {
+                      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                      event.preventDefault();
+                      contractLink.open(href);
+                    }}
+                  >
+                    {contract.name}
+                  </a>
+                );
+              },
+            },
+            {
+              key: 'leaseTerm',
+              header: translate('page.b40bd0ccd7cd'),
+              render: ({ contract }) => {
+                if (contract === null) return '—';
+                if (contract.startAt !== undefined) return formatServicePeriod(contract.startAt, contract.endAt);
+                const endDate = displayContractDate(contract.endAt, 'end');
+                return endDate === '—' ? endDate : `${translate('page.43401e739ef4')} ${endDate}`;
+              },
+            },
+            {
+              key: 'firmware',
+              header: translate('page.d6ee5acd60f7'),
+              render: (d) => (
+                <DeviceFirmwareValue
+                  firmware={d.firmware}
+                  legacyVersion={d.firmwareVersion}
+                  legacySource="INVENTORY"
+                  connectivity={d.connectivity}
+                />
+              ),
+            },
+            {
+              key: 'fourAxis',
+              header: translate('page.62e951a692ff'),
+              render: (d) => (
+                <FourAxisBadges
+                  status={{
+                    connectivity: d.connectivity,
+                    lifecycle: d.lifecycleStatus,
+                    operational: d.operationalStatus,
+                    license: deviceLicenseBadge(d.license),
+                  }}
+                />
+              ),
+            },
+            {
+              key: 'actions',
+              header: translate('page.f3ea6d345e2a'),
+              render: (d) => (
+                <Button
+                  type="button"
+                  data-testid={`manage-${d.id}`}
+                  onClick={() => onNavigate(`/devices/manage?deviceId=${encodeURIComponent(d.id)}`)}
+                >
+                  {translate('page.4989b5cf9483')}
+                </Button>
+              ),
+            },
+          ]}
+          rows={list.rows === null ? null : [...list.rows]}
+          rowKey={(d) => d.id}
+          {...(list.loading !== undefined ? { loading: list.loading } : {})}
+          {...(list.error !== undefined ? { error: list.error } : {})}
+          {...(list.nextCursor !== undefined ? { nextCursor: list.nextCursor } : {})}
+          {...(list.stale !== undefined ? { stale: list.stale } : {})}
+          {...(list.dataUpdatedAt !== undefined ? { dataUpdatedAt: list.dataUpdatedAt } : {})}
+          {...(list.hasPrevPage !== undefined ? { hasPrevPage: list.hasPrevPage } : {})}
+          onNextPage={onLoadMore}
+          {...(onLoadPrevious !== undefined ? { onPrevPage: onLoadPrevious } : {})}
+          onRefresh={onRefresh}
+          emptyText={translate('page.2b9379b8f7b5')}
+        />
+      </section>
+      <section className="device-panel device-list-panel" aria-labelledby="device-group-onboarding-heading">
+        <h2 id="device-group-onboarding-heading">
+          <Icon name="file" />
+          {translate('page.ac8962435f91')}
+        </h2>
+        <OnboardingReviewPanel {...onboarding} />
+      </section>
     </div>
   );
 }

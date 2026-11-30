@@ -28,6 +28,7 @@ import { EMPTY_SCOPE_FILTER } from '../../components/filter-state.js';
 import type { ScopeFilterValue } from '../../components/filter-state.js';
 import { TimeText } from '../../components/TimeText.js';
 import { UnitValueText } from '../../components/LocaleValue.js';
+import { Icon } from '../../components/Icon.js';
 import { FourAxisBadges } from '../../components/FourAxisBadge.js';
 import type { DeviceView } from '../devices/types.js';
 import type { CommandCreateInput, CommandListFilter, ActivityListFilter } from './commands-api.js';
@@ -272,111 +273,149 @@ export function DeviceOperatePage({
     else unavailable.set(gate.reason, { id: `quick-reason-${action.key}`, labels: [action.label] });
   }
   return (
-    <div className="device-operate-page" data-testid="device-operate-page">
+    <div className="device-operate-page device-management-page" data-testid="device-operate-page">
       <header className="page-header">
         <h1>{translate('design.page.device-operate')}</h1>
       </header>
-      <section data-testid="device-picker" aria-label={translate('page.d1f8bd836068')}>
-        <h4>{translate('page.d1f8bd836068')}</h4>
-        <DeviceScopePicker
-          options={scopeOptions}
-          {...(pickerState !== undefined ? { state: pickerState } : {})}
-          {...(onRetryPicker !== undefined ? { onRetry: onRetryPicker } : {})}
-          value={draftScope}
-          onChange={(next) => {
-            setDraftScope(next);
-            setUnapplied(true);
-            setForm(null);
-            setNotice(null);
-            setActionError(null);
-          }}
-          onApply={(id) => {
-            setUnapplied(false);
-            onSelectDevice(id);
-          }}
-          actionLabel={translate('deviceOperate.query')}
-          actionId="operate-apply"
-        />
-        {draftChanged ? (
-          <p id="operate-apply-draft" role="status">
-            {translate('deviceOperate.applyDraft')}
-          </p>
-        ) : null}
-        {targetLoading ? (
-          <p role="status" data-testid="operate-target-loading">
-            {translate('deviceOperate.loadingTarget')}
-          </p>
-        ) : null}
-        {targetError !== undefined ? (
-          <div data-testid="operate-target-error">
-            <ErrorNotice error={targetError} />
-            <Button type="button" onClick={onRetryTarget ?? onRefresh}>
-              {translate('deviceOperate.retryTarget')}
-            </Button>
-          </div>
-        ) : null}
-      </section>
-
-      {appliedDevice !== null ? (
-        <section data-testid="device-status-panel" aria-label={translate('page.e8ba1e529354')}>
-          <h4 className="device-identity-text">
-            {translate('page.56bbe5daae4d')}
-            {deviceLabel(appliedDevice)}
-          </h4>
-          <p className="field-hint" data-testid="operate-target">
-            {translate('device.hardwareId')} · {appliedDevice.serialNumber}
-          </p>
-          <p className="field-hint">
-            {translate('detail.device.firmware')} ·{' '}
-            <DeviceFirmwareValue
-              firmware={appliedDevice.firmware}
-              legacyVersion={appliedDevice.firmwareVersion}
-              legacySource="INVENTORY"
-              connectivity={appliedDevice.connectivity}
+      <div className="device-workspace">
+        <div className="device-workspace-controls">
+          <section
+            className="device-panel device-picker-panel"
+            data-testid="device-picker"
+            aria-label={translate('page.d1f8bd836068')}
+          >
+            <h4>
+              <Icon name="device" />
+              {translate('page.d1f8bd836068')}
+            </h4>
+            <DeviceScopePicker
+              options={scopeOptions}
+              {...(pickerState !== undefined ? { state: pickerState } : {})}
+              {...(onRetryPicker !== undefined ? { onRetry: onRetryPicker } : {})}
+              value={draftScope}
+              onChange={(next) => {
+                setDraftScope(next);
+                setUnapplied(true);
+                setForm(null);
+                setNotice(null);
+                setActionError(null);
+              }}
+              onApply={(id) => {
+                setUnapplied(false);
+                onSelectDevice(id);
+              }}
+              actionLabel={translate('deviceOperate.query')}
+              actionId="operate-apply"
             />
-          </p>
-          <FourAxisBadges
-            status={{
-              connectivity: appliedDevice.connectivity,
-              lifecycle: appliedDevice.lifecycleStatus,
-              operational: appliedDevice.operationalStatus,
-              license: deviceLicenseBadge(appliedDevice.license),
-            }}
-          />
-        </section>
-      ) : null}
-
-      <section data-testid="quick-actions" aria-label={translate('page.309c0a9e6282')}>
-        <h4>{translate('page.309c0a9e6282')}</h4>
-        <div className="quick-action-groups">
-          {quickCategories.map((category) => (
-            <section className="quick-action-group" key={category} aria-labelledby={`quick-category-${category}`}>
-              <h5 id={`quick-category-${category}`}>{translate(`deviceOperate.quick.category.${category}`)}</h5>
-              <div className="quick-action-buttons">
-                {quickActions
-                  .filter((entry) => entry.category === category)
-                  .map(({ action, command, gate, allHighRisk, riskLabel }) => (
-                    <Button
-                      key={action.key}
-                      type="button"
-                      className={allHighRisk ? 'danger-button' : undefined}
-                      data-testid={`quick-${action.key}`}
-                      aria-describedby={gate.reason !== null ? unavailable.get(gate.reason)?.id : undefined}
-                      disabled={!gate.allowed || busy}
-                      onClick={() => openForm(command, action.commandGroup ?? null)}
-                    >
-                      {action.label}
-                      {action.command !== undefined ? `（${action.command}）` : ''}
-                      {riskLabel === null ? null : <span className="quick-risk-label">{` · ${riskLabel}`}</span>}
-                    </Button>
-                  ))}
+            {draftChanged ? (
+              <p id="operate-apply-draft" role="status">
+                {translate('deviceOperate.applyDraft')}
+              </p>
+            ) : null}
+            {targetLoading ? (
+              <p role="status" data-testid="operate-target-loading">
+                {translate('deviceOperate.loadingTarget')}
+              </p>
+            ) : null}
+            {targetError !== undefined ? (
+              <div data-testid="operate-target-error">
+                <ErrorNotice error={targetError} />
+                <Button type="button" onClick={onRetryTarget ?? onRefresh}>
+                  {translate('deviceOperate.retryTarget')}
+                </Button>
               </div>
+            ) : null}
+          </section>
+
+          {appliedDevice !== null ? (
+            <section
+              className="device-panel"
+              data-testid="device-status-panel"
+              aria-label={translate('page.e8ba1e529354')}
+            >
+              <h4>
+                <Icon name="activity" />
+                {translate('page.e8ba1e529354')}
+              </h4>
+              <p className="device-identity-text device-identity-name">{deviceLabel(appliedDevice)}</p>
+              <p className="field-hint" data-testid="operate-target">
+                {translate('device.hardwareId')} · {appliedDevice.serialNumber}
+              </p>
+              <p className="field-hint">
+                {translate('detail.device.firmware')} ·{' '}
+                <DeviceFirmwareValue
+                  firmware={appliedDevice.firmware}
+                  legacyVersion={appliedDevice.firmwareVersion}
+                  legacySource="INVENTORY"
+                  connectivity={appliedDevice.connectivity}
+                />
+              </p>
+              <FourAxisBadges
+                status={{
+                  connectivity: appliedDevice.connectivity,
+                  lifecycle: appliedDevice.lifecycleStatus,
+                  operational: appliedDevice.operationalStatus,
+                  license: deviceLicenseBadge(appliedDevice.license),
+                }}
+              />
             </section>
-          ))}
+          ) : null}
+
+          <section className="device-panel" data-testid="quick-actions" aria-label={translate('page.309c0a9e6282')}>
+            <h4>
+              <Icon name="play" />
+              {translate('page.309c0a9e6282')}
+            </h4>
+            <div className="quick-action-groups">
+              {quickCategories.map((category) => (
+                <section className="quick-action-group" key={category} aria-labelledby={`quick-category-${category}`}>
+                  <h5 id={`quick-category-${category}`}>{translate(`deviceOperate.quick.category.${category}`)}</h5>
+                  <div className="quick-action-buttons">
+                    {quickActions
+                      .filter((entry) => entry.category === category)
+                      .map(({ action, command, gate, allHighRisk, riskLabel }) => (
+                        <Button
+                          key={action.key}
+                          type="button"
+                          className={allHighRisk ? 'danger-button' : undefined}
+                          data-testid={`quick-${action.key}`}
+                          aria-describedby={gate.reason !== null ? unavailable.get(gate.reason)?.id : undefined}
+                          disabled={!gate.allowed || busy}
+                          onClick={() => openForm(command, action.commandGroup ?? null)}
+                        >
+                          <span>
+                            {action.label}
+                            {action.command !== undefined ? `（${action.command}）` : ''}
+                            {riskLabel === null ? null : <span className="quick-risk-label">{` · ${riskLabel}`}</span>}
+                          </span>
+                        </Button>
+                      ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+            {unavailable.size > 0 ? (
+              <div className="quick-action-reasons" data-testid="quick-action-reasons">
+                <p>{translate('deviceOperate.quick.unavailable')}</p>
+                <ul>
+                  {[...unavailable].map(([reason, { id, labels }]) => (
+                    <li key={id} id={id}>
+                      {labels.length === quickActions.length ? reason : `${labels.join(' / ')} · ${reason}`}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            <p className="field-hint">{translate('page.3df4035f6d6e')}</p>
+          </section>
+
           {onOpenConfiguration !== undefined ? (
-            <section className="quick-action-group" aria-labelledby="quick-category-config">
-              <h5 id="quick-category-config">{translate('deviceOperate.quick.configuration')}</h5>
-              <div className="quick-action-buttons">
+            <section className="device-panel" aria-labelledby="quick-category-config">
+              <h4 id="quick-category-config">
+                <Icon name="settings" />
+                {translate('deviceOperate.quick.configuration')}
+              </h4>
+              <div className="action-row">
                 {CONFIG_REDIRECTS.map((redirect) => (
                   <Button
                     key={redirect.key}
@@ -395,29 +434,17 @@ export function DeviceOperatePage({
               </div>
             </section>
           ) : null}
+          {notice !== null ? (
+            <p className="action-notice" role="status" data-testid="action-notice">
+              {notice}
+            </p>
+          ) : null}
+          {actionError !== null ? <ErrorNotice error={actionError} onRefresh={onRefresh} /> : null}
         </div>
-        {unavailable.size > 0 ? (
-          <div className="quick-action-reasons" data-testid="quick-action-reasons">
-            <p>{translate('deviceOperate.quick.unavailable')}</p>
-            <ul>
-              {[...unavailable].map(([reason, { id, labels }]) => (
-                <li key={id} id={id}>
-                  {labels.length === quickActions.length ? reason : `${labels.join(' / ')} · ${reason}`}
-                </li>
-              ))}
-            </ul>
-          </div>
+        {!draftChanged && liveImagePreview != null ? (
+          <div className="device-workspace-preview">{liveImagePreview}</div>
         ) : null}
-        <p className="field-hint">{translate('page.3df4035f6d6e')}</p>
-      </section>
-
-      {!draftChanged ? liveImagePreview : null}
-      {notice !== null ? (
-        <p className="action-notice" role="status" data-testid="action-notice">
-          {notice}
-        </p>
-      ) : null}
-      {actionError !== null ? <ErrorNotice error={actionError} onRefresh={onRefresh} /> : null}
+      </div>
 
       <Modal
         open={form !== null}
@@ -510,9 +537,94 @@ export function DeviceOperatePage({
         ) : null}
       </Modal>
 
-      <section data-testid="command-list-section" aria-label={translate('page.d8ae01cf4ed7')}>
-        <h4>{translate('page.844c944e76d8')}</h4>
-        <div className="filter-bar filter-bar--query">
+      <section className="device-panel" data-testid="activity-table" aria-label={translate('page.f4bc877cd282')}>
+        <h4>
+          <Icon name="history" />
+          {translate('page.f4bc877cd282')}
+        </h4>
+        <div className="filter-bar device-panel-toolbar">
+          <div className="filter-field">
+            <label htmlFor="activity-level">{translate('page.2548499200e5')}</label>
+            <select
+              id="activity-level"
+              data-testid="activity-filter-level"
+              value={draftActivityFilter.level ?? ''}
+              onChange={(event) =>
+                setDraftActivityFilter({
+                  ...draftActivityFilter,
+                  level: event.target.value === '' ? null : (event.target.value as ActivityLevel),
+                })
+              }
+            >
+              <option value="">{translate('page.778fc8f99453')}</option>
+              {ACTIVITY_LEVEL_OPTIONS.map((l) => (
+                <option key={l} value={l}>
+                  {ACTIVITY_LEVEL_LABELS[l]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="filter-field">
+            <label htmlFor="activity-kind">{translate('page.e4e46c7235d1')}</label>
+            <select
+              id="activity-kind"
+              data-testid="activity-filter-kind"
+              value={draftActivityFilter.kind ?? ''}
+              onChange={(event) =>
+                setDraftActivityFilter({
+                  ...draftActivityFilter,
+                  kind: event.target.value === '' ? null : (event.target.value as ActivityKind),
+                })
+              }
+            >
+              <option value="">{translate('page.778fc8f99453')}</option>
+              <option value="EVENT">{translate('page.550e3280629d')}</option>
+              <option value="ALARM">{translate('page.5078424f7e0e')}</option>
+            </select>
+          </div>
+          <Button
+            type="button"
+            className="primary-button"
+            data-testid="activity-filter-search"
+            onClick={() => onApplyActivityFilter(draftActivityFilter)}
+          >
+            {translate('page.dcce9a144a40')}
+          </Button>
+        </div>
+        <CursorTable
+          ariaLabel={translate('page.f4bc877cd282')}
+          columns={[
+            {
+              key: 'occurredAt',
+              header: translate('page.89b4aa6364ce'),
+              render: (a) => <TimeText iso={a.occurredAt} />,
+            },
+            { key: 'level', header: translate('page.2548499200e5'), render: (a) => ACTIVITY_LEVEL_LABELS[a.level] },
+            { key: 'kind', header: translate('page.e4e46c7235d1'), render: (a) => ACTIVITY_KIND_LABELS[a.kind] },
+            { key: 'summary', header: translate('page.163aec9194a1'), render: (a) => a.summary },
+            {
+              key: 'detail',
+              header: translate('page.4f55ee1e687f'),
+              render: (a) => <code>{JSON.stringify(a.detail)}</code>,
+            },
+          ]}
+          rows={activities.rows === null ? null : [...activities.rows]}
+          rowKey={(a) => a.activityId}
+          {...(activities.loading !== undefined ? { loading: activities.loading } : {})}
+          {...(activities.error !== undefined ? { error: activities.error } : {})}
+          {...(activities.nextCursor !== undefined ? { nextCursor: activities.nextCursor } : {})}
+          onNextPage={onLoadMoreActivities}
+          onRefresh={onRefresh}
+          emptyText={translate('page.44060e77b11c')}
+        />
+      </section>
+
+      <section className="device-panel" data-testid="command-list-section" aria-label={translate('page.d8ae01cf4ed7')}>
+        <h4>
+          <Icon name="file" />
+          {translate('page.844c944e76d8')}
+        </h4>
+        <div className="filter-bar device-panel-toolbar">
           <div className="filter-field">
             <label htmlFor="cmd-filter-status">{translate('page.62e951a692ff')}</label>
             <select
@@ -721,11 +833,14 @@ export function DeviceOperatePage({
         </aside>
       ) : null}
 
-      <section data-testid="media-panel" aria-label={translate('page.da3f0b21a6c2')}>
-        <h4>{translate('page.da3f0b21a6c2')}</h4>
+      <section className="device-panel" data-testid="media-panel" aria-label={translate('page.da3f0b21a6c2')}>
+        <h4>
+          <Icon name="camera" />
+          {translate('page.da3f0b21a6c2')}
+        </h4>
         <p className="field-hint">{translate('media.archive.description')}</p>
         {latestMedia !== null ? (
-          <div data-testid="media-latest">
+          <div className="device-media-summary" data-testid="media-latest">
             <span>{latestMedia.mediaId}</span>
             <span>{latestMedia.mediaType}</span>
             <span>
@@ -741,85 +856,6 @@ export function DeviceOperatePage({
         <Button type="button" data-testid="media-refresh" onClick={onRefreshMedia}>
           {translate('media.archive.refresh')}
         </Button>
-      </section>
-
-      <section data-testid="activity-table" aria-label={translate('page.f4bc877cd282')}>
-        <h4>{translate('page.f4bc877cd282')}</h4>
-        <div className="filter-bar">
-          <div className="filter-field">
-            <label htmlFor="activity-level">{translate('page.2548499200e5')}</label>
-            <select
-              id="activity-level"
-              data-testid="activity-filter-level"
-              value={draftActivityFilter.level ?? ''}
-              onChange={(event) =>
-                setDraftActivityFilter({
-                  ...draftActivityFilter,
-                  level: event.target.value === '' ? null : (event.target.value as ActivityLevel),
-                })
-              }
-            >
-              <option value="">{translate('page.778fc8f99453')}</option>
-              {ACTIVITY_LEVEL_OPTIONS.map((l) => (
-                <option key={l} value={l}>
-                  {ACTIVITY_LEVEL_LABELS[l]}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="filter-field">
-            <label htmlFor="activity-kind">{translate('page.e4e46c7235d1')}</label>
-            <select
-              id="activity-kind"
-              data-testid="activity-filter-kind"
-              value={draftActivityFilter.kind ?? ''}
-              onChange={(event) =>
-                setDraftActivityFilter({
-                  ...draftActivityFilter,
-                  kind: event.target.value === '' ? null : (event.target.value as ActivityKind),
-                })
-              }
-            >
-              <option value="">{translate('page.778fc8f99453')}</option>
-              <option value="EVENT">{translate('page.550e3280629d')}</option>
-              <option value="ALARM">{translate('page.5078424f7e0e')}</option>
-            </select>
-          </div>
-          <Button
-            type="button"
-            className="primary-button"
-            data-testid="activity-filter-search"
-            onClick={() => onApplyActivityFilter(draftActivityFilter)}
-          >
-            {translate('page.dcce9a144a40')}
-          </Button>
-        </div>
-        <CursorTable
-          ariaLabel={translate('page.f4bc877cd282')}
-          columns={[
-            {
-              key: 'occurredAt',
-              header: translate('page.89b4aa6364ce'),
-              render: (a) => <TimeText iso={a.occurredAt} />,
-            },
-            { key: 'level', header: translate('page.2548499200e5'), render: (a) => ACTIVITY_LEVEL_LABELS[a.level] },
-            { key: 'kind', header: translate('page.e4e46c7235d1'), render: (a) => ACTIVITY_KIND_LABELS[a.kind] },
-            { key: 'summary', header: translate('page.163aec9194a1'), render: (a) => a.summary },
-            {
-              key: 'detail',
-              header: translate('page.4f55ee1e687f'),
-              render: (a) => <code>{JSON.stringify(a.detail)}</code>,
-            },
-          ]}
-          rows={activities.rows === null ? null : [...activities.rows]}
-          rowKey={(a) => a.activityId}
-          {...(activities.loading !== undefined ? { loading: activities.loading } : {})}
-          {...(activities.error !== undefined ? { error: activities.error } : {})}
-          {...(activities.nextCursor !== undefined ? { nextCursor: activities.nextCursor } : {})}
-          onNextPage={onLoadMoreActivities}
-          onRefresh={onRefresh}
-          emptyText={translate('page.44060e77b11c')}
-        />
       </section>
     </div>
   );
