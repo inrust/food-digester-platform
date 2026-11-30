@@ -144,13 +144,14 @@ async function plantUser(options: {
   roles: readonly string[];
   customerId?: string | undefined;
   cognitoSub?: string | undefined;
+  email?: string | undefined;
   status?: string | undefined;
 }): Promise<{ userId: string; cognitoSub: string }> {
   seq += 1;
   const cognitoSub = options.cognitoSub ?? `planted-sub-${seq}`;
   const user = await prisma.user.create({
     data: {
-      email: `planted-${seq}@example.com`,
+      email: options.email ?? `planted-${seq}@example.com`,
       displayName: `Planted ${seq}`,
       cognitoSub,
       status: options.status ?? 'ACTIVE',
@@ -1301,27 +1302,57 @@ describe('BE-RBAC-01 用户列表', () => {
     const { port } = fakeCognito();
     const h = createAdminUserHandlers(userDeps(port));
     const customerX = await plantCustomer();
-    const u1 = await plantUser({ roles: ['PlatformOperator'] });
-    const u2 = await plantUser({ roles: ['CustomerAdmin'], customerId: customerX });
-    await plantUser({ roles: ['CustomerViewer'], customerId: customerX, status: 'DISABLED' });
+    const domain = 'admin-user-list.example.test';
+    const platformUser = await plantUser({ roles: ['PlatformOperator'], email: `operator@${domain}` });
+    const customerAdmin = await plantUser({
+      roles: ['CustomerAdmin'],
+      customerId: customerX,
+      email: `admin@${domain}`,
+    });
+    const viewerEmail = `viewer@${domain}`;
+    const disabledViewer = await plantUser({
+      roles: ['CustomerViewer'],
+      customerId: customerX,
+      status: 'DISABLED',
+      email: viewerEmail,
+    });
 
-    const all = await h.listUsers(req(superAdmin, { query: {} }));
-    assert.ok((all.body as ListBody).data.length >= 3);
-    assert.ok(!('cognitoSub' in (all.body as ListBody).data[0]!));
+    // Scope list assertions to these fixtures before pagination over UUIDs.
+    const all = await h.listUsers(req(superAdmin, { query: { q: domain } }));
+    assert.equal(all.status, 200);
+    const allUsers = (all.body as ListBody).data;
+    assert.sameMembers(
+      allUsers.map((u) => u.userId),
+      [platformUser.userId, customerAdmin.userId, disabledViewer.userId],
+    );
+    assert.ok(allUsers.every((u) => !('cognitoSub' in u)));
 
-    const platform = await h.listUsers(req(superAdmin, { query: { roleType: 'platform' } }));
-    assert.ok((platform.body as ListBody).data.some((u) => u.userId === u1.userId));
-    assert.ok(!(platform.body as ListBody).data.some((u) => u.userId === u2.userId));
+    const platform = await h.listUsers(req(superAdmin, { query: { roleType: 'platform', q: domain } }));
+    assert.equal(platform.status, 200);
+    assert.deepEqual(
+      (platform.body as ListBody).data.map((u) => u.userId),
+      [platformUser.userId],
+    );
 
     const byCustomer = await h.listUsers(req(superAdmin, { query: { customerId: customerX } }));
     assert.ok((byCustomer.body as ListBody).data.length >= 2);
     assert.ok((byCustomer.body as ListBody).data.every((u) => u.customerId === customerX));
 
-    const disabledOnly = await h.listUsers(req(superAdmin, { query: { status: 'DISABLED', roleType: 'customer' } }));
-    assert.ok((disabledOnly.body as ListBody).data.every((u) => u.status === 'DISABLED'));
+    const disabledOnly = await h.listUsers(
+      req(superAdmin, { query: { status: 'DISABLED', roleType: 'customer', q: domain } }),
+    );
+    assert.equal(disabledOnly.status, 200);
+    assert.deepEqual(
+      (disabledOnly.body as ListBody).data.map((u) => ({ userId: u.userId, status: u.status })),
+      [{ userId: disabledViewer.userId, status: 'DISABLED' }],
+    );
 
-    const searched = await h.listUsers(req(superAdmin, { query: { q: `planted-${seq}` } }));
-    assert.equal((searched.body as ListBody).data.length, 1);
+    const searched = await h.listUsers(req(superAdmin, { query: { q: viewerEmail.toUpperCase() } }));
+    assert.equal(searched.status, 200);
+    assert.deepEqual(
+      (searched.body as ListBody).data.map((u) => u.userId),
+      [disabledViewer.userId],
+    );
 
     // 分页
     const page1 = await h.listUsers(req(superAdmin, { query: { customerId: customerX, limit: '1' } }));
