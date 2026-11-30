@@ -9,7 +9,7 @@ export function writePermission(operation) {
   if (p.includes('/activities/export') || p.includes('/esg/exports')) return 'export:create';
   if (p.includes('/device-users')) return 'device-user:write';
   if (p.includes('/consumable-requests')) return 'device:write';
-  if (p.includes('/configurations')) return 'config:publish';
+  if (p.includes('/configurations') || p.includes('/configuration/versions')) return 'config:publish';
   if (p.includes('/contracts')) return 'contract:write';
   if (p.includes('/licenses')) return 'license:write';
   if (p.includes('/alarms')) return 'alarm:write';

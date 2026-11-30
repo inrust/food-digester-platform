@@ -34,7 +34,7 @@ test('migration connection requires complete secret and verified TLS; special cr
 test('database verification derives every mapped Prisma table', () => {
   const schema = readFileSync('packages/database/prisma/schema.prisma', 'utf8');
   const tables = expectedTablesFromSchema(schema);
-  assert.equal(tables.length, 63);
+  assert.equal(tables.length, 65);
   assert.ok(tables.includes('device_public_keys'));
   assert.ok(tables.includes('onboarding_proof_nonces'));
   assert.ok(tables.includes('customers'));
@@ -46,6 +46,8 @@ test('database verification derives every mapped Prisma table', () => {
     'media_evidence',
     'configuration_deliveries',
     'consumable_device_submissions',
+    'contract_terms',
+    'contract_scope_migrations',
   ])
     assert.ok(tables.includes(table));
   assert.equal(new Set(tables).size, tables.length);

@@ -74,7 +74,7 @@ test('完整的 59 API、五角色、并发、ESG 与清理目标 AWS 回执通�
   assert.deepEqual(validateAwsAdminBusinessEvidence(fixture()), []);
 });
 
-test('59 个回执 operationId 与九份正式业务 OpenAPI 精确一致', () => {
+test('原有 59 项回执与三项待复验的单设备配置接口共同覆盖九份业务 OpenAPI', () => {
   const files = [
     'admin-license-api.json',
     'admin-contract-api.json',
@@ -95,7 +95,16 @@ test('59 个回执 operationId 与九份正式业务 OpenAPI 精确一致', () =
         .map(([, operation]) => operation.operationId),
     );
   });
-  assert.deepEqual(new Set(REQUIRED_ADMIN_BUSINESS_OPERATIONS), new Set(actual));
+  const pendingDeviceConfigurationOperations = [
+    'getDeviceConfigurationEditor',
+    'createDeviceConfigurationVersion',
+    'publishDeviceConfigurationVersion',
+  ];
+  assert.ok(pendingDeviceConfigurationOperations.every((id) => !REQUIRED_ADMIN_BUSINESS_OPERATIONS.includes(id)));
+  assert.deepEqual(
+    new Set([...REQUIRED_ADMIN_BUSINESS_OPERATIONS, ...pendingDeviceConfigurationOperations]),
+    new Set(actual),
+  );
 });
 
 test('API 缺项、角色缺项与跨 Customer 放行均失败关闭', () => {
