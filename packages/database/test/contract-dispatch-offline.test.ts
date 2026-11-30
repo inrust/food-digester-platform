@@ -443,6 +443,18 @@ for (const name of cases)
         const wrongRequest = structuredClone(receipt);
         (wrongRequest.samples[0]!.dispatch as { requestId: string }).requestId = 'foreign';
         assert.throws(() => validateDispatchReceipt(wrongRequest), /DISPATCH_REQUEST_OWNER/);
+        if (name === 'boundary-on') {
+          const widenedCapture = structuredClone(receipt);
+          const checkpoint = (widenedCapture.samples[0]!.dispatch as { marks: { lower: number; upper: number }[] })
+            .marks[0]!;
+          const afterQueue = samples[0]!.observations as { phase: string; durationMs: number }[];
+          const parent = afterQueue.find((row) => row.phase === 'contract-load-await-after-queue')!;
+          const pauseUs = parent.durationMs * 1000 + 6000;
+          checkpoint.lower -= pauseUs;
+          validateDispatchReceipt(widenedCapture);
+          checkpoint.upper -= pauseUs;
+          assert.throws(() => validateDispatchReceipt(widenedCapture), /DISPATCH_PARENT_BOUND/);
+        }
         assert.notInclude(JSON.stringify(receipt), 'postgresql://');
         assert.notInclude(JSON.stringify(receipt), 'SELECT');
         if (selected && process.env.QA09_DISPATCH_OUTPUT) {

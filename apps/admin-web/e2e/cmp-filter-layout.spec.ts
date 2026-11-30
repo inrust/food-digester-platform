@@ -33,6 +33,7 @@ async function verifyControls(page: Page, layout: Locator) {
     const issues = await layout.evaluate((node) => {
       const panel = node.getBoundingClientRect();
       const actionRow = node.querySelector('.filter-actions')?.getBoundingClientRect();
+      const inlineActions = node.classList.contains('filter-bar--inline-actions');
       const controls = [
         ...node.querySelectorAll<HTMLInputElement | HTMLSelectElement>('.filter-fields input, .filter-fields select'),
       ];
@@ -42,11 +43,14 @@ async function verifyControls(page: Page, layout: Locator) {
         const validLabel =
           label?.textContent?.trim() && label.closest('.filter-field') === control.closest('.filter-field');
         const withinPanel = rect.left >= panel.left && rect.right <= panel.right + 1 && rect.height >= 35;
-        const outsideActions = actionRow === undefined || rect.bottom <= actionRow.top;
+        const outsideActions =
+          actionRow === undefined ||
+          rect.bottom <= actionRow.top ||
+          (inlineActions && (rect.right <= actionRow.left || rect.left >= actionRow.right));
         return validLabel && withinPanel && outsideActions ? [] : [control.id];
       });
     });
-    expect(issues).toEqual([]);
+    expect(issues, `Filter controls at ${width}px`).toEqual([]);
   }
   await page.setViewportSize({ width: 375, height: 900 });
 }
@@ -155,7 +159,8 @@ for (const language of ['zh-CN', 'en']) {
 
     await page.goto('/devices/operate');
     const quick = page.getByTestId('quick-actions');
-    await expect(quick.locator('.quick-action-group')).toHaveCount(6);
+    await expect(quick.locator('.quick-action-group')).toHaveCount(5);
+    await expect(page.getByTestId('goto-config-threshold')).toBeVisible();
     await expect(quick.getByTestId('quick-action-reasons').locator('li')).toHaveCount(1);
     const reasonId = await quick.getByTestId('quick-reboot').getAttribute('aria-describedby');
     expect(reasonId).toBeTruthy();

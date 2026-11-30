@@ -237,12 +237,18 @@ export function validateDispatchReceipt(r) {
         s.dispatch.marks.every((m) => m.lower >= r.profile.startTime - 100 && m.upper <= r.profile.endTime + 100),
         'DISPATCH_PROFILE_COVERAGE',
       );
-    for (const [group, phase] of [
-      ['afterQueue', 'contract-load-await-after-queue'],
-      ['driverPrefix', 'contract-load-driver-before-pg'],
+    for (const [phase, start, end] of [
+      ['contract-load-await-after-queue', 0, 3],
+      ['contract-load-driver-before-pg', 3, 6],
     ]) {
       const parent = phases.find((p) => p.phase === phase);
-      demand(parent && proof[group].enclosingWallUs <= parent.durationMs * 1000 + 5000, 'DISPATCH_PARENT_BOUND');
+      // A pause during either endpoint capture widens its bracket. Only the minimum possible
+      // elapsed time can prove that the span exceeds the rounded parent duration.
+      const minimumUs = s.dispatch.marks[end].lower - s.dispatch.marks[start].upper;
+      demand(
+        parent && minimumUs <= parent.durationMs * 1000 + 5000,
+        `DISPATCH_PARENT_BOUND ${r.case}/${i} ${phase}: ${minimumUs}us minimum, parent ${parent?.durationMs}ms`,
+      );
     }
     demand(s.dispatch.controls.length === (config.control ? 1 : 0), 'DISPATCH_CONTROL_COUNT');
     for (const ctl of s.dispatch.controls) {
