@@ -101,7 +101,14 @@ for (const name of cases)
           if (stage === 'update') return { rows: [], fields: [], rowCount: 1 };
           if (stage === 'audit')
             return { rows: [['offline-audit']], fields: [{ name: 'id', dataTypeID: 25 }], rowCount: 1 };
-          if (stage === 'load' && delayMs) await new Promise((r) => setTimeout(r, delayMs));
+          if (stage === 'load' && delayMs) {
+            // Start the fixture's wait after the lease records the synchronous Promise return.
+            await new Promise<void>((resolve) => {
+              queueMicrotask(() => {
+                setTimeout(resolve, delayMs);
+              });
+            });
+          }
           const row = [...values];
           if (stage === 'readback') {
             row[9] = 2;
