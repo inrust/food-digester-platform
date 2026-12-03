@@ -40,6 +40,7 @@ import {
   fetchOnboardingRequest,
   fetchOnboardingRequests,
   rejectOnboardingRequest,
+  resetOnboardingRequest,
 } from '../pages/onboarding/onboarding-api.js';
 import type { OnboardingRequestView, OnboardingStatus } from '../pages/onboarding/types.js';
 import { SitesPage } from '../pages/sites/SitesPage.js';
@@ -529,6 +530,12 @@ export function DeviceGroupsController({
           onboarding.refresh();
           success(toasts, translate('ui.b419c31e7173'));
           return result;
+        },
+        onReset: async (request, reason, fingerprint) => {
+          await resetOnboardingRequest(api, request.requestId, request.version, reason, fingerprint);
+          if (selected.current?.requestId === request.requestId) closeDetail();
+          onboarding.refresh();
+          success(toasts, translate('onboarding.reset.success'));
         },
         onNavigate,
       }}

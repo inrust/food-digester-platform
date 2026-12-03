@@ -1,9 +1,9 @@
 /**
- * BE-ONB-02 管理端 Handler（框架无关）：待审批列表、详情、approve、reject。
+ * BE-ONB-02 管理端 Handler（框架无关）：待审批列表、详情、approve、reject、reset。
  *
  * 接线：AUTH-01 withAuthorization（Cognito actor 由适配层注入）→ Service。
  * - 列表/详情：onboarding:read（PlatformSuperAdmin/PlatformOperator/Auditor）；
- * - approve/reject：onboarding:approve（仅 PlatformSuperAdmin，权限矩阵唯一持有者）；
+ * - approve/reject/reset：onboarding:approve（仅 PlatformSuperAdmin，权限矩阵唯一持有者）；
  * - 写操作强制 If-Match（缺失/非法 → 400；版本不符 → 409 VERSION_CONFLICT）；
  * - 响应契约对齐 CT-05：data + meta{requestId,timestamp[,nextCursor]}；
  *   错误 {error{code,message,requestId}}，未知异常一律 500 通用消息。
@@ -15,7 +15,7 @@ import { mapDbErrorToHttp } from '@fdp/database';
 import { AdminOnboardingError, validationFailed } from './errors.js';
 import { ADMIN_ONBOARDING_STATUSES, findOnboardingRequestById, listOnboardingRequests, toDto } from './repository.js';
 import type { AdminOnboardingRequestDto, AdminOnboardingStatus } from './repository.js';
-import { reviewOnboardingRequest } from './service.js';
+import { resetOnboardingRequest, reviewOnboardingRequest } from './service.js';
 
 export interface AdminHttpRequest {
   /** Cognito 认证后的调用者（适配层注入）；缺失 → 401。 */
@@ -46,6 +46,7 @@ export interface AdminOnboardingHandlers {
   detail(req: AdminHttpRequest): Promise<AdminHttpResponse>;
   approve(req: AdminHttpRequest): Promise<AdminHttpResponse>;
   reject(req: AdminHttpRequest): Promise<AdminHttpResponse>;
+  reset(req: AdminHttpRequest): Promise<AdminHttpResponse>;
 }
 
 const SENSITIVE_LEAK_PATTERN = /(stack|sql|select |insert |update |delete from|aws|arn:aws|access ?key|secret)/i;
@@ -80,14 +81,14 @@ function parseStatus(value: string | undefined): AdminOnboardingStatus | undefin
   return value as AdminOnboardingStatus;
 }
 
-function parseRejectBody(raw: unknown): { reason: string | undefined } {
+function parseBody(raw: unknown, allowedFields: readonly string[]): Record<string, unknown> {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
     throw validationFailed('The request body must be a JSON object');
   }
   const body = raw as Record<string, unknown>;
-  const unknown = Object.keys(body).filter((field) => field !== 'reason');
+  const unknown = Object.keys(body).filter((field) => !allowedFields.includes(field));
   if (unknown.length > 0) throw validationFailed(`Unknown request field: ${unknown.sort().join(', ')}`);
-  return { reason: typeof body.reason === 'string' ? body.reason : undefined };
+  return body;
 }
 
 function meta(req: AdminHttpRequest, now: Date) {
@@ -145,7 +146,7 @@ export function createAdminOnboardingHandlers(deps: AdminOnboardingHandlerDeps):
 
   const review = (decision: 'approve' | 'reject') =>
     withAuthorization<AdminHttpRequest, AdminHttpResponse>({ permission: 'onboarding:approve' }, async (req) => {
-      const reason = decision === 'reject' ? parseRejectBody(req.body).reason : undefined;
+      const reason = decision === 'reject' ? parseBody(req.body, ['reason']).reason : undefined;
       const record = await reviewOnboardingRequest(
         deps.client,
         req.actor,
@@ -153,13 +154,30 @@ export function createAdminOnboardingHandlers(deps: AdminOnboardingHandlerDeps):
           requestId: requireRequestId(req),
           decision,
           ifMatchVersion: parseIfMatch(headerOf(req, 'If-Match')),
-          ...(reason !== undefined ? { reason } : {}),
+          ...(typeof reason === 'string' ? { reason } : {}),
         },
         { now: deps.now ?? (() => new Date()) },
       );
       const dto: AdminOnboardingRequestDto = toDto(record);
       return { status: 200, body: { data: dto, meta: meta(req, now()) } };
     });
+
+  const reset = withAuthorization<AdminHttpRequest, AdminHttpResponse>(
+    { permission: 'onboarding:approve' },
+    async (req) => {
+      const { reason, newPublicKeyFingerprint } = parseBody(req.body, ['reason', 'newPublicKeyFingerprint']);
+      if (typeof reason !== 'string' || typeof newPublicKeyFingerprint !== 'string') {
+        throw validationFailed('The reset reason and new CSR public key fingerprint are required');
+      }
+      const record = await resetOnboardingRequest(deps.client, req.actor, {
+        requestId: requireRequestId(req),
+        ifMatchVersion: parseIfMatch(headerOf(req, 'If-Match')),
+        reason,
+        newPublicKeyFingerprint,
+      });
+      return { status: 200, body: { data: toDto(record), meta: meta(req, now()) } };
+    },
+  );
 
   const wrap =
     (fn: (req: AdminHttpRequest) => Promise<AdminHttpResponse>) =>
@@ -171,5 +189,11 @@ export function createAdminOnboardingHandlers(deps: AdminOnboardingHandlerDeps):
       }
     };
 
-  return { list: wrap(list), detail: wrap(detail), approve: wrap(review('approve')), reject: wrap(review('reject')) };
+  return {
+    list: wrap(list),
+    detail: wrap(detail),
+    approve: wrap(review('approve')),
+    reject: wrap(review('reject')),
+    reset: wrap(reset),
+  };
 }

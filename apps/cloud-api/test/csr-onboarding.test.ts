@@ -11,7 +11,12 @@ import {
   SecurePackageService,
   SecurePackageError,
 } from '@fdp/auth';
-import { createOnboardingRequestHandler, createOnboardingStatusHandler } from '../src/index.js';
+import {
+  createAdminOnboardingHandlers,
+  createOnboardingRequestHandler,
+  createOnboardingStatusHandler,
+} from '../src/index.js';
+import { inspectCsr } from '../src/onboarding/csr-proof.js';
 import { createTestDb } from './helpers.js';
 
 const NOW = new Date('2026-09-29T08:00:00Z');
@@ -247,6 +252,154 @@ describe('无预置 Token 的 CSR Onboarding', () => {
     expect((await pollWith(newId, keys.privateKey)).status).toBe(401);
     expect(await pollWith(newId, otherKeys.privateKey)).toMatchObject({ status: 200, body: { status: 'PENDING' } });
   });
+  test('核验后的重置只接受指定的新公钥，保留旧申请且重新审批', async () => {
+    const actor = {
+      actorId: 'onboarding-reset-superadmin',
+      username: 'admin',
+      actorType: 'platform' as const,
+      roles: ['PlatformSuperAdmin'] as const,
+      customerId: null,
+      tokenUse: 'access' as const,
+    };
+    const serialNumber = 'SN-CSR-RESET';
+    const newKeys = forge.pki.rsa.generateKeyPair(2048);
+    const newCsr = csrFor(newKeys);
+    const { fingerprint } = inspectCsr(newCsr);
+    const request = checkedCreateOnboardingRequestHandler({ client: prisma, rateLimiter: limiter, now: () => NOW });
+    const submit = (csr: string) =>
+      request({ headers: {}, body: { ...body, serialNumber, csrPem: csr }, requestId: 'reset-flow' });
+    const initial = await submit(csrPem);
+    expect(initial.status).toBe(201);
+    const { requestId } = initial.body as { requestId: string };
+    const admin = createAdminOnboardingHandlers({ client: prisma, now: () => NOW });
+    const reset = {
+      actor,
+      headers: { 'If-Match': '1' },
+      params: { requestId },
+      body: { reason: '已核验实物和当前公钥，原私钥遗失', newPublicKeyFingerprint: fingerprint.toUpperCase() },
+      requestId: 'admin-reset',
+    };
+
+    expect((await submit(newCsr)).status).toBe(409);
+    expect((await admin.reset({ ...reset, actor: { ...actor, roles: ['PlatformOperator'] } })).status).toBe(403);
+    expect((await admin.reset({ ...reset, headers: {} })).status).toBe(400);
+    expect(
+      (
+        await admin.reset({
+          ...reset,
+          body: { ...reset.body, newPublicKeyFingerprint: inspectCsr(csrPem).fingerprint },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      await admin.reset({
+        ...reset,
+        body: { reason: '首次核验记录', newPublicKeyFingerprint: 'f'.repeat(64) },
+      }),
+    ).toMatchObject({
+      status: 200,
+      body: { data: { requestId, status: 'RESET', version: 2, resetAwaitingSubmission: true } },
+    });
+    expect((await submit(newCsr)).status).toBe(409);
+    expect(await admin.reset(reset)).toMatchObject({
+      status: 409,
+      body: { error: { code: 'VERSION_CONFLICT' } },
+    });
+    expect(await admin.reset({ ...reset, headers: { 'If-Match': '2' } })).toMatchObject({
+      status: 200,
+      body: {
+        data: {
+          requestId,
+          status: 'RESET',
+          version: 3,
+          resetAwaitingSubmission: true,
+          certificateProvisioningStatus: 'NOT_APPLICABLE',
+        },
+      },
+    });
+    expect((await admin.approve(reset)).status).toBe(409);
+    expect((await submit(csrPem)).status).toBe(409);
+    expect(await prisma.onboardingProvisioningJob.findUnique({ where: { requestId } })).toBeNull();
+    expect(await prisma.device.findUnique({ where: { serialNumber } })).toBeNull();
+
+    const attempts = await Promise.all([submit(newCsr), submit(newCsr), submit(csrPem)]);
+    expect(attempts.map(({ status }) => status).sort()).toEqual([201, 409, 409]);
+    const newRequest = await prisma.onboardingRequest.findFirstOrThrow({ where: { serialNumber, status: 'PENDING' } });
+    expect(newRequest.id).not.toBe(requestId);
+    expect(newRequest.publicKeyFingerprint).toBe(fingerprint);
+    expect(await prisma.onboardingRequest.findUnique({ where: { id: requestId } })).toMatchObject({
+      status: 'RESET',
+      csrPem,
+      resetPublicKeyFingerprint: null,
+      version: 4,
+    });
+    expect(await admin.reset({ ...reset, headers: { 'If-Match': '4' } })).toMatchObject({
+      status: 409,
+      body: { error: { code: 'CONFLICT' } },
+    });
+    expect(
+      await prisma.auditLog.findFirst({
+        where: {
+          objectId: requestId,
+          action: 'onboarding.request.reset',
+          result: 'SUCCESS',
+          reason: reset.body.reason,
+        },
+      }),
+    ).toMatchObject({
+      actorId: actor.actorId,
+      reason: reset.body.reason,
+      afterValue: { newPublicKeyFingerprint: fingerprint },
+    });
+    expect(
+      await prisma.auditLog.findFirst({
+        where: { objectId: requestId, action: 'onboarding.request.resubmit', result: 'SUCCESS' },
+      }),
+    ).toMatchObject({ afterValue: { requestId: newRequest.id } });
+
+    const status = checkedCreateOnboardingStatusHandler({
+      client: prisma,
+      securePackage: new SecurePackageService({
+        db: prisma,
+        keyProvider: createLocalTestKeyProvider('reset-csr-test'),
+        config: { retentionSeconds: CERTIFICATE_PACKAGE_RETENTION_SECONDS, maxClaims: 1, now: () => NOW },
+      }),
+      mqttEndpoint: 'example.iot',
+      restEndpoint: 'https://device-api.test',
+      rateLimiter: limiter,
+      now: () => NOW,
+      deliveryRecovery: {
+        recoverUnconfirmedDelivery: async () => {},
+        recoverExpiredPackage: async () => {},
+        convergeOnboardingTimeout: async () => {},
+      },
+    });
+    const pollWith = (id: string, signer: forge.pki.rsa.PrivateKey) =>
+      status({
+        headers: signedHeaders(id, randomBytes(24).toString('base64url'), signer),
+        query: { requestId: id },
+        requestId: 'poll-reset',
+      });
+    expect(await pollWith(requestId, keys.privateKey)).toMatchObject({
+      status: 200,
+      body: { status: 'REJECTED', reason: 'ONBOARDING_RESET' },
+    });
+    expect((await pollWith(newRequest.id, keys.privateKey)).status).toBe(401);
+    expect(await pollWith(newRequest.id, newKeys.privateKey)).toMatchObject({
+      status: 200,
+      body: { status: 'PENDING' },
+    });
+
+    const nextReview = { ...reset, params: { requestId: newRequest.id }, body: undefined };
+    expect((await admin.approve(nextReview)).status).toBe(200);
+    expect(await admin.reset({ ...nextReview, headers: { 'If-Match': '2' }, body: reset.body })).toMatchObject({
+      status: 409,
+      body: { error: { code: 'CONFLICT' } },
+    });
+    expect(await prisma.onboardingProvisioningJob.findUnique({ where: { requestId: newRequest.id } })).toMatchObject({
+      status: 'PENDING',
+    });
+  }, 30_000);
 });
 
 const checkedCreateOnboardingRequestHandler: typeof createOnboardingRequestHandler = (deps) =>

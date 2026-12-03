@@ -100,6 +100,12 @@ export const DELIVERED_OPERATIONS = [
     runtime: 'admin-api',
   },
   {
+    operationId: 'resetOnboardingRequest',
+    method: 'POST',
+    path: '/api/v1/admin/onboarding/requests/{requestId}/reset',
+    runtime: 'admin-api',
+  },
+  {
     operationId: 'createCertificateRotationRequest',
     method: 'POST',
     path: '/api/v1/admin/devices/{deviceId}/certificate-rotation-requests',

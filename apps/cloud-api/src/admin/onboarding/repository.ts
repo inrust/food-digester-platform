@@ -11,7 +11,7 @@ import type { DbClient } from '@fdp/database';
 import { decodeKeysetCursor, encodeKeysetCursor, normalizeLimit } from '@fdp/database';
 import { alreadyReviewed, requestNotFound, versionConflict } from './errors.js';
 
-export const ADMIN_ONBOARDING_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'TIMED_OUT'] as const;
+export const ADMIN_ONBOARDING_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'TIMED_OUT', 'RESET'] as const;
 export type AdminOnboardingStatus = (typeof ADMIN_ONBOARDING_STATUSES)[number];
 
 export interface AdminOnboardingRequestRecord {
@@ -19,6 +19,7 @@ export interface AdminOnboardingRequestRecord {
   readonly serialNumber: string;
   readonly csrPem?: string | null;
   readonly publicKeyFingerprint?: string | null;
+  readonly resetPublicKeyFingerprint?: string | null;
   readonly submittedBy: string;
   readonly model: string;
   readonly hardwareVersion: string;
@@ -38,6 +39,7 @@ export type CertificateProvisioningStatus =
 
 /** 对外 DTO：不含 CSR 原文与设备私钥。 */
 export interface AdminOnboardingRequestDto {
+  readonly resetAwaitingSubmission?: boolean;
   readonly requestId: string;
   readonly serialNumber: string;
   readonly publicKeyFingerprint?: string | null;
@@ -66,6 +68,7 @@ export function toDto(record: AdminOnboardingRequestRecord): AdminOnboardingRequ
     manufacturer: record.manufacturer,
     manufactureDate: record.manufactureDate.toISOString().slice(0, 10),
     status: record.status as AdminOnboardingStatus,
+    ...(record.status === 'RESET' ? { resetAwaitingSubmission: Boolean(record.resetPublicKeyFingerprint) } : {}),
     rejectReason: record.rejectReason,
     reviewedBy: record.reviewedBy,
     reviewedAt: record.reviewedAt?.toISOString() ?? null,
@@ -77,7 +80,7 @@ export function toDto(record: AdminOnboardingRequestRecord): AdminOnboardingRequ
 
 function certificateProvisioningStatus(record: AdminOnboardingRequestRecord): CertificateProvisioningStatus {
   if (record.status === 'PENDING') return 'NOT_STARTED';
-  if (record.status === 'REJECTED' || record.status === 'TIMED_OUT') return 'NOT_APPLICABLE';
+  if (record.status !== 'APPROVED') return 'NOT_APPLICABLE';
   const status = record.provisioningJob?.status;
   if (status === 'PROCESSING' || status === 'RETRY' || status === 'COMPLETED' || status === 'FAILED') return status;
   return 'QUEUED';

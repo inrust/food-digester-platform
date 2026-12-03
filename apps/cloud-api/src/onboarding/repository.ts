@@ -1,8 +1,8 @@
 /**
  * BE-ONB-01 Onboarding Request Repository。
  *
- * - serial_number 全状态唯一；查询不按审批状态过滤。
- * - 旧申请超时且撤证完成后，可原子替换为一条新的待审申请。
+ * - 同序列号仅一条当前记录。已完成重提的重置记录保留为历史。
+ * - 已重置的申请只接受核验过的公钥。超时后的撤证重提使用原流程。
  */
 import type { DbClient, Prisma } from '@fdp/database';
 import { recordAudit, withTransaction } from '@fdp/database';
@@ -39,36 +39,54 @@ export function isUniqueViolation(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'P2002';
 }
 
-/** 查询某序列号是否曾提交申请，包括已批准、拒绝和超时。 */
+/** 查询占用序列号的当前申请。 */
 export function findOnboardingRequestBySerial(
   client: DbClient,
   serialNumber: string,
 ): Promise<OnboardingRequestRecord | null> {
-  return requests(client).findFirst({ where: { serialNumber } });
+  return requests(client).findFirst({
+    where: {
+      serialNumber,
+      OR: [{ status: { not: 'RESET' } }, { resetPublicKeyFingerprint: { not: null } }],
+    },
+  });
 }
 
-export function createOrReplaceTimedOutRequest(
+export function submitOnboardingRequest(
   client: DbClient,
   data: Prisma.OnboardingRequestCreateInput,
 ): Promise<{ id: string }> {
   return withTransaction(client, async (tx) => {
     // 锁住旧申请，避免另一笔重提或状态轮询在清理期间写入关联记录。
-    const [previous] = await tx.$queryRaw<{ id: string; status: string; revocationCompletedAt: Date | null }[]>`
-      SELECT id, status, revocation_completed_at AS "revocationCompletedAt"
+    const [previous] = await tx.$queryRaw<
+      { id: string; status: string; revocationCompletedAt: Date | null; resetPublicKeyFingerprint: string | null }[]
+    >`
+      SELECT id, status, revocation_completed_at AS "revocationCompletedAt",
+        reset_public_key_fingerprint AS "resetPublicKeyFingerprint"
       FROM onboarding_requests
       WHERE serial_number = ${data.serialNumber}
+        AND (status <> 'RESET' OR reset_public_key_fingerprint IS NOT NULL)
       FOR UPDATE
     `;
     if (!previous) return tx.onboardingRequest.create({ data, select: { id: true } });
-    // 撤证重试依赖旧申请。云端撤证确认前保留记录，让超时任务继续收敛。
-    if (previous.status !== 'TIMED_OUT') throw alreadySubmitted();
-    if (!previous.revocationCompletedAt) {
-      throw new OnboardingApiError('CONFLICT', 'Certificate revocation is pending; try again later');
+    if (previous.status === 'RESET') {
+      if (previous.resetPublicKeyFingerprint !== data.publicKeyFingerprint) {
+        throw new OnboardingApiError('CONFLICT', 'Use the CSR public key verified by the administrator');
+      }
+      await tx.onboardingRequest.update({
+        where: { id: previous.id },
+        data: { resetPublicKeyFingerprint: null, version: { increment: 1 } },
+      });
+    } else {
+      // 撤证重试依赖旧申请，等云端确认撤证后再替换。
+      if (previous.status !== 'TIMED_OUT') throw alreadySubmitted();
+      if (!previous.revocationCompletedAt) {
+        throw new OnboardingApiError('CONFLICT', 'Certificate revocation is pending; try again later');
+      }
+      await tx.onboardingProofNonce.deleteMany({ where: { requestId: previous.id } });
+      await tx.onboardingProvisioningJob.deleteMany({ where: { requestId: previous.id } });
+      await tx.onboardingRequest.delete({ where: { id: previous.id } });
     }
-
-    await tx.onboardingProofNonce.deleteMany({ where: { requestId: previous.id } });
-    await tx.onboardingProvisioningJob.deleteMany({ where: { requestId: previous.id } });
-    await tx.onboardingRequest.delete({ where: { id: previous.id } });
     const created = await tx.onboardingRequest.create({ data, select: { id: true } });
     await recordAudit(tx, {
       objectType: 'onboarding_request',

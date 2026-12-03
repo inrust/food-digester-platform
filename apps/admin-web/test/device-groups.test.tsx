@@ -59,6 +59,7 @@ const ONBOARDING_STUB: OnboardingReviewPanelProps = {
   canReview: false,
   onApprove: async (r) => r,
   onReject: async (r) => r,
+  onReset: async () => {},
   onNavigate: () => {},
 };
 

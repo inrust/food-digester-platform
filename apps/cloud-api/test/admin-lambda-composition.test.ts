@@ -13,7 +13,7 @@ import { assertOpenApiResponse } from './openapi-response.js';
 const handler = () => vi.fn(async (_request: AdminHttpRequest) => ({ status: 200, body: {} }));
 
 const routeSet = (): AdminOnboardingRouteSet => ({
-  onboarding: { list: handler(), detail: handler(), approve: handler(), reject: handler() },
+  onboarding: { list: handler(), detail: handler(), approve: handler(), reject: handler(), reset: handler() },
   certificateRotation: handler(),
   replay: { create: handler(), list: handler(), detail: handler() },
   customers: {
@@ -285,13 +285,17 @@ describe('AUTH-01 管理 API Lambda 组合根', () => {
   }, 60_000);
 
   test('真实路由表把方法和路径映射到受保护业务 Handler', async () => {
-    const approve = vi.fn(async (_request: AdminHttpRequest) => ({ status: 200, body: {} }));
-    const route = createAdminRoute(
-      { httpMethod: 'POST', path: '/api/v1/admin/onboarding/requests/request-1/approve' },
-      { ...routeSet(), onboarding: { list: handler(), detail: handler(), approve, reject: handler() } },
-    );
-    await route({ headers: {}, requestId: 'trace-1' });
-    assert.equal(approve.mock.calls[0]?.[0].params?.requestId, 'request-1');
+    const routes = routeSet();
+    for (const action of ['approve', 'reset'] as const) {
+      const route = createAdminRoute(
+        { httpMethod: 'POST', path: `/api/v1/admin/onboarding/requests/request-1/${action}` },
+        routes,
+      );
+      await route({ headers: {}, requestId: 'trace-1' });
+      expect(routes.onboarding[action]).toHaveBeenCalledWith(
+        expect.objectContaining({ params: { requestId: 'request-1' } }),
+      );
+    }
   });
 
   test('T03 合约写路由沿用现有方法、路径、日期字段和 If-Match', async () => {

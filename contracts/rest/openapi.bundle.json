@@ -112,7 +112,7 @@
       },
       {
         "file": "admin-onboarding-api.json",
-        "sha256": "1311c1e7c8d5c43b49dcd56ea442687bfa3d816709fa79da8de33fd3d469e962",
+        "sha256": "2324575d0ed0558b998d8a0360c6447cd1938d826fc8b094c8f0617776fcf741",
         "status": "implemented"
       },
       {
@@ -162,7 +162,7 @@
       },
       {
         "file": "device-onboarding-api.json",
-        "sha256": "d1d950bceadc1d6f1197547c478ad72ccaead1912983371d1f7f3acbcccd7a1e",
+        "sha256": "00393d0bb2cc8bfb183996f08463cd83d7c71bd2852f15de4b3d1a9b25ab101c",
         "status": "implemented"
       },
       {
@@ -7302,7 +7302,8 @@
                 "PENDING",
                 "APPROVED",
                 "REJECTED",
-                "TIMED_OUT"
+                "TIMED_OUT",
+                "RESET"
               ],
               "default": "PENDING"
             }
@@ -7494,6 +7495,77 @@
         "responses": {
           "200": {
             "description": "拒绝成功，返回审批后的申请（含 rejectReason）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOnboardingApi__OnboardingRequestDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "x-source-document": "admin-onboarding-api.json",
+        "x-contract-status": "implemented"
+      }
+    },
+    "/api/v1/admin/onboarding/requests/{requestId}/reset": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "resetOnboardingRequest",
+        "summary": "重置接入申请（仅 PlatformSuperAdmin）",
+        "description": "管理员核验设备实物、序列号和当前 CSR 公钥指纹并填写原因。仅允许重置未开始发证的 PENDING 或 REJECTED 申请；已有设备台账须处于 PendingOnboarding 且没有在用、待领或待撤销证书。旧申请标记为 RESET，保留历史并写入审计。仅核验过的新 CSR 公钥可重提，新申请仍需审批。设备重提前，允许管理员重新核验并更正指纹。If-Match 防止与审批或重复重置并发。",
+        "security": [
+          {
+            "CognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminOnboardingApi__ResetOnboardingRequestInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "重置成功，返回状态为 RESET 的旧申请",
             "content": {
               "application/json": {
                 "schema": {
@@ -10252,7 +10324,7 @@
         ],
         "operationId": "submitOnboardingRequest",
         "summary": "提交设备 Onboarding 申请",
-        "description": "设备提交自签名 CSR 和资料即可首次申请，无需预先登记设备库存。首次提交创建 PENDING。旧申请超时且撤证完成后，同序列号可重新提交，旧申请与关联的轮询随机数和发证任务被原子替换，返回新的 PENDING 申请 ID。其他重复提交返回 409 CONFLICT。新申请仍需管理员审核，批准时创建或复用设备台账并绑定公钥。",
+        "description": "设备提交自签名 CSR 和资料即可首次申请，无需预先登记设备库存。首次提交创建 PENDING。旧申请超时且撤证完成后，同序列号可重新提交，旧申请与关联的轮询随机数和发证任务被原子替换，返回新的 PENDING 申请 ID。管理员重置未发证申请后，只有与现场核验指纹匹配的 CSR 可为同一序列号创建新的 PENDING 申请，原申请保留为 RESET 历史。其他重复提交返回 409 CONFLICT。新申请仍需管理员审核，批准时创建或复用设备台账并绑定公钥。",
         "security": [],
         "requestBody": {
           "required": true,
@@ -10286,7 +10358,7 @@
             }
           },
           "409": {
-            "description": "该序列号已有 PENDING、APPROVED、REJECTED 或撤证未完成的 TIMED_OUT 申请（CONFLICT）",
+            "description": "序列号已有不可重提的申请，或重提 CSR 与管理员核验的公钥不匹配（CONFLICT）",
             "content": {
               "application/json": {
                 "schema": {
@@ -19963,7 +20035,8 @@
               "PENDING",
               "APPROVED",
               "REJECTED",
-              "TIMED_OUT"
+              "TIMED_OUT",
+              "RESET"
             ]
           },
           "rejectReason": {
@@ -20009,6 +20082,10 @@
               "NOT_APPLICABLE"
             ],
             "description": "管理员可见的证书发放进度；永不包含私钥、Token 或证书包内容"
+          },
+          "resetAwaitingSubmission": {
+            "type": "boolean",
+            "description": "仅 RESET 申请返回。true 表示核验后的设备尚未重提"
           },
           "publicKeyFingerprint": {
             "type": "string",
@@ -20063,6 +20140,27 @@
             "type": "string",
             "minLength": 1,
             "description": "拒绝原因（必填）"
+          }
+        }
+      },
+      "AdminOnboardingApi__ResetOnboardingRequestInput": {
+        "type": "object",
+        "required": [
+          "reason",
+          "newPublicKeyFingerprint"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "设备核验情况及重置原因"
+          },
+          "newPublicKeyFingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{64}$",
+            "description": "设备当前 CSR 公钥的 SHA-256 指纹，必须与旧申请的指纹不同"
           }
         }
       },
@@ -22348,7 +22446,8 @@
           },
           "reason": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "管理员拒绝原因、ONBOARDING_TIMEOUT 或 ONBOARDING_RESET"
           }
         }
       },

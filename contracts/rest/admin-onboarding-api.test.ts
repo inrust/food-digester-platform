@@ -30,22 +30,24 @@ function collectRefs(node: unknown, out: string[] = []): string[] {
   return out;
 }
 
-test('四个审批端点存在且使用 Cognito JWT 认证', () => {
+test('管理端查询、审批与重置端点采用 Cognito JWT 认证', () => {
   assert.equal(doc.openapi, '3.1.0');
   const list = doc.paths['/api/v1/admin/onboarding/requests'].get;
   const detail = doc.paths['/api/v1/admin/onboarding/requests/{requestId}'].get;
   const approve = doc.paths['/api/v1/admin/onboarding/requests/{requestId}/approve'].post;
   const reject = doc.paths['/api/v1/admin/onboarding/requests/{requestId}/reject'].post;
-  for (const op of [list, detail, approve, reject]) {
+  const reset = doc.paths['/api/v1/admin/onboarding/requests/{requestId}/reset'].post;
+  for (const op of [list, detail, approve, reject, reset]) {
     assert.deepEqual(op.security, [{ CognitoJwt: [] }], op.operationId);
   }
 });
 
-test('approve/reject 强制 If-Match；reject 强制 reason', () => {
+test('写操作强制 If-Match，重置需提供核验指纹和原因', () => {
   const approve = doc.paths['/api/v1/admin/onboarding/requests/{requestId}/approve'].post;
   const reject = doc.paths['/api/v1/admin/onboarding/requests/{requestId}/reject'].post;
   const ifMatch = base.components.parameters.IfMatch;
-  for (const op of [approve, reject]) {
+  const reset = doc.paths['/api/v1/admin/onboarding/requests/{requestId}/reset'].post;
+  for (const op of [approve, reject, reset]) {
     const ref = op.parameters.find((p: { $ref?: string }) => p.$ref?.endsWith('/IfMatch'));
     assert.ok(ref, `${op.operationId} 缺少 If-Match 参数`);
     assert.equal(ifMatch.required, true);
@@ -53,6 +55,7 @@ test('approve/reject 强制 If-Match；reject 强制 reason', () => {
   }
   const rejectBody = doc.components.schemas.RejectOnboardingRequestInput;
   assert.deepEqual(rejectBody.required, ['reason']);
+  assert.deepEqual(doc.components.schemas.ResetOnboardingRequestInput.required, ['reason', 'newPublicKeyFingerprint']);
 });
 
 test('申请 DTO 不含 CSR 原文', () => {
@@ -63,9 +66,9 @@ test('申请 DTO 不含 CSR 原文', () => {
   assert.ok(schema.required.includes('version'), '详情必须携带 version 供 If-Match');
 });
 
-test('管理端明确暴露内部 TIMED_OUT，列表状态过滤为封闭枚举', () => {
+test('管理端明确暴露内部 TIMED_OUT 和 RESET，列表状态过滤为封闭枚举', () => {
   const status = doc.components.schemas.OnboardingRequest.properties.status;
-  assert.deepEqual(status.enum, ['PENDING', 'APPROVED', 'REJECTED', 'TIMED_OUT']);
+  assert.deepEqual(status.enum, ['PENDING', 'APPROVED', 'REJECTED', 'TIMED_OUT', 'RESET']);
   const parameter = doc.paths['/api/v1/admin/onboarding/requests'].get.parameters.find(
     (item: { name?: string }) => item.name === 'status',
   );

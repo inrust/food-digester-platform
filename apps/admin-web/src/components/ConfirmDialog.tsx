@@ -7,7 +7,7 @@ import { Button, TextArea } from './ui.js';
  * - Esc 取消；打开时焦点进入对话框，关闭后焦点回收到原聚焦元素。
  */
 import { createPortal } from 'react-dom';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useDialogA11y } from './dialog-a11y.js';
 import { useI18n } from '../i18n/i18n.js';
 
@@ -15,6 +15,7 @@ export interface ConfirmDialogProps {
   readonly open: boolean;
   readonly title: string;
   readonly description?: string;
+  readonly children?: ReactNode;
   readonly danger?: boolean;
   readonly requireReason?: boolean;
   readonly reasonLabel?: string;
@@ -29,6 +30,7 @@ export function ConfirmDialog({
   open,
   title,
   description,
+  children,
   danger = false,
   requireReason = false,
   reasonLabel,
@@ -75,6 +77,7 @@ export function ConfirmDialog({
       >
         <h3 id={titleId}>{title}</h3>
         {description !== undefined ? <p className="dialog-description">{description}</p> : null}
+        {children}
         {requireReason ? (
           <div className="dialog-field">
             <label htmlFor={reasonId}>{resolvedReasonLabel}</label>

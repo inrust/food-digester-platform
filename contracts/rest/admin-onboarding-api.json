@@ -3,7 +3,7 @@
   "info": {
     "title": "Bio-Nexa CMP Admin Onboarding Review API",
     "version": "0.2.0",
-    "description": "BE-ONB-02 管理员 Onboarding 审批接口：待审批列表、详情、approve、reject。认证为 Cognito JWT；列表/详情需 onboarding:read，审批需 onboarding:approve（仅 PlatformSuperAdmin）。审批采用 If-Match 乐观锁防重复/并发审批；approve 在同一事务创建持久化 Provisioning Job，不返回私钥。通用响应/错误契约继承 openapi-base.json（CT-05）。",
+    "description": "BE-ONB-02 管理员 Onboarding 审批接口：待审批列表、详情、approve、reject、reset。认证为 Cognito JWT；列表/详情需 onboarding:read，审批与重置需 onboarding:approve（仅 PlatformSuperAdmin）。审批采用 If-Match 乐观锁防重复/并发审批；approve 在同一事务创建持久化 Provisioning Job，不返回私钥。通用响应/错误契约继承 openapi-base.json（CT-05）。",
     "x-decision-versions": ["PRI-001@1.0.0", "ADP-001@1.0.0", "DEC-017@1.1.0", "DEC-025@1.2.0"],
     "x-decision-register-version": "1.40.0"
   },
@@ -40,7 +40,7 @@
             "description": "申请状态过滤，缺省 PENDING",
             "schema": {
               "type": "string",
-              "enum": ["PENDING", "APPROVED", "REJECTED", "TIMED_OUT"],
+              "enum": ["PENDING", "APPROVED", "REJECTED", "TIMED_OUT", "RESET"],
               "default": "PENDING"
             }
           },
@@ -247,6 +247,73 @@
           }
         }
       }
+    },
+    "/api/v1/admin/onboarding/requests/{requestId}/reset": {
+      "post": {
+        "tags": ["admin"],
+        "operationId": "resetOnboardingRequest",
+        "summary": "重置接入申请（仅 PlatformSuperAdmin）",
+        "description": "管理员核验设备实物、序列号和当前 CSR 公钥指纹并填写原因。仅允许重置未开始发证的 PENDING 或 REJECTED 申请；已有设备台账须处于 PendingOnboarding 且没有在用、待领或待撤销证书。旧申请标记为 RESET，保留历史并写入审计。仅核验过的新 CSR 公钥可重提，新申请仍需审批。设备重提前，允许管理员重新核验并更正指纹。If-Match 防止与审批或重复重置并发。",
+        "security": [
+          {
+            "CognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "$ref": "openapi-base.json#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetOnboardingRequestInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "重置成功，返回状态为 RESET 的旧申请",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingRequestDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "openapi-base.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "openapi-base.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "openapi-base.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "openapi-base.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "openapi-base.json#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "openapi-base.json#/components/responses/InternalError"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -304,7 +371,7 @@
           },
           "status": {
             "type": "string",
-            "enum": ["PENDING", "APPROVED", "REJECTED", "TIMED_OUT"]
+            "enum": ["PENDING", "APPROVED", "REJECTED", "TIMED_OUT", "RESET"]
           },
           "rejectReason": {
             "type": ["string", "null"],
@@ -335,6 +402,10 @@
             "type": "string",
             "enum": ["NOT_STARTED", "QUEUED", "PROCESSING", "RETRY", "COMPLETED", "FAILED", "NOT_APPLICABLE"],
             "description": "管理员可见的证书发放进度；永不包含私钥、Token 或证书包内容"
+          },
+          "resetAwaitingSubmission": {
+            "type": "boolean",
+            "description": "仅 RESET 申请返回。true 表示核验后的设备尚未重提"
           },
           "publicKeyFingerprint": {
             "type": "string",
@@ -381,6 +452,24 @@
             "type": "string",
             "minLength": 1,
             "description": "拒绝原因（必填）"
+          }
+        }
+      },
+      "ResetOnboardingRequestInput": {
+        "type": "object",
+        "required": ["reason", "newPublicKeyFingerprint"],
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "设备核验情况及重置原因"
+          },
+          "newPublicKeyFingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{64}$",
+            "description": "设备当前 CSR 公钥的 SHA-256 指纹，必须与旧申请的指纹不同"
           }
         }
       }

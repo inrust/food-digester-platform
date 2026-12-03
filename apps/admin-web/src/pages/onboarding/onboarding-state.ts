@@ -17,8 +17,11 @@ export const ONBOARDING_STATUS_LABELS: Readonly<Record<OnboardingStatus, string>
   get TIMED_OUT() {
     return translate('ui.411ebfdad774');
   },
+  get RESET() {
+    return translate('onboarding.reset.status');
+  },
 };
-/** 仅 PENDING 可审批（APPROVED/REJECTED/TIMED_OUT 为终态，重复审批由 If-Match 兜底）。 */
+/** 仅 PENDING 可批准或拒绝，重复审批由 If-Match 兜底。 */
 export function isReviewable(status: OnboardingStatus): boolean {
   return status === 'PENDING';
 }

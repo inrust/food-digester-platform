@@ -1,11 +1,11 @@
-import { Button } from '../../components/ui.js';
+import { Button, Input } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
 /**
  * FE-04 Onboarding 审批面板（原型“设备群管理 → 新增设备请求”区域，FE-06 嵌入 /devices/groups）。
  *
- * - 列表：状态筛选（待审批/已通过/已拒绝/已超时）+ 游标分页（CursorTable）；
+ * - 列表：状态筛选与游标分页（CursorTable）；
  * - 详情：设备资料 + 申请信息（录入来源与证书发放状态来自 BE-ONB-02；不显示私钥/Token）；
- * - 审批：仅 canReview（PlatformSuperAdmin）且 PENDING 可见操作；批准→确认框；拒绝→原因必填；
+ * - 审批与重置仅对 PlatformSuperAdmin 开放，重置需要新 CSR 公钥指纹及核验说明；
  *   If-Match 并发冲突经 ErrorNotice(version-conflict) 提示刷新；提交期间按钮禁用防重复点击；
  * - 批准成功后跳转设备详情（/devices/manage?serialNumber=…），不在前端伪造设备记录；
  * - 页面不渲染任何 privateKey/Token 字段（契约已排除，测试快照为 0）。
@@ -57,11 +57,12 @@ export interface OnboardingReviewPanelProps {
   readonly onApprove: (request: OnboardingRequestView) => Promise<OnboardingRequestView>;
   /** 控制器在成功时关闭匹配的详情并刷新列表。 */
   readonly onReject: (request: OnboardingRequestView, reason: string) => Promise<OnboardingRequestView>;
+  readonly onReset: (request: OnboardingRequestView, reason: string, fingerprint: string) => Promise<void>;
   /** 批准成功后跳转设备详情。 */
   readonly onNavigate: (path: string) => void;
 }
-type ReviewAction = 'approve' | 'reject';
-const STATUS_TABS: readonly OnboardingStatus[] = ['PENDING', 'APPROVED', 'REJECTED', 'TIMED_OUT'];
+type ReviewAction = 'approve' | 'reject' | 'reset';
+const STATUS_TABS: readonly OnboardingStatus[] = ['PENDING', 'APPROVED', 'REJECTED', 'TIMED_OUT', 'RESET'];
 export function OnboardingReviewPanel({
   activeStatus,
   onFilterStatus,
@@ -75,6 +76,7 @@ export function OnboardingReviewPanel({
   canReview,
   onApprove,
   onReject,
+  onReset,
   onNavigate,
 }: OnboardingReviewPanelProps) {
   const [confirmation, setConfirmation] = useState<{ action: ReviewAction; detail: DetailState } | null>(null);
@@ -85,13 +87,23 @@ export function OnboardingReviewPanel({
   } | null>(null);
   const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [newFingerprint, setNewFingerprint] = useState('');
   const request = detail.kind === 'ready' ? detail.request : null;
   const pendingAction = confirmation?.detail === detail ? confirmation.action : null;
   const failure = actionFailure?.detail === detail ? actionFailure : null;
   const versionConflict = failure !== null && classifyError(failure.error).variant === 'version-conflict';
+  const fingerprint = newFingerprint.trim().toLowerCase();
+  const fingerprintValid =
+    /^[0-9a-f]{64}$/.test(fingerprint) && fingerprint !== request?.publicKeyFingerprint?.toLowerCase();
+  const resettable =
+    request?.status === 'PENDING' ||
+    request?.status === 'REJECTED' ||
+    (request?.status === 'RESET' && request.resetAwaitingSubmission === true);
   const runAction = async (action: ReviewAction, reason: string) => {
     // 防重复点击：在途请求直接忽略（后端 If-Match 兜底）
-    if (inFlight.current || request === null || !canReview || !isReviewable(request.status) || versionConflict) return;
+    if (inFlight.current || request === null || !canReview || versionConflict) return;
+    const allowed = action === 'reset' ? resettable && fingerprintValid : isReviewable(request.status);
+    if (!allowed) return;
     inFlight.current = true;
     setBusy(true);
     setConfirmation(null);
@@ -100,8 +112,10 @@ export function OnboardingReviewPanel({
       if (action === 'approve') {
         const approved = await onApprove(request);
         onNavigate(`/devices/manage?serialNumber=${encodeURIComponent(approved.serialNumber)}`);
-      } else {
+      } else if (action === 'reject') {
         await onReject(request, reason);
+      } else {
+        await onReset(request, reason, fingerprint);
       }
     } catch (err) {
       setActionFailure({ action, detail, error: err });
@@ -220,8 +234,11 @@ export function OnboardingReviewPanel({
               <dt>{translate('page.fe8993b21fdb')}</dt>
               <dd data-testid="detail-certificate-status">{request.certificateProvisioningStatus}</dd>
               <dt>{translate('page.62e951a692ff')}</dt>
-              <dd data-testid="detail-status">{ONBOARDING_STATUS_LABELS[request.status]}</dd>
-              {(request.status === 'REJECTED' || request.status === 'TIMED_OUT') && request.rejectReason !== null ? (
+              <dd data-testid="detail-status">
+                {ONBOARDING_STATUS_LABELS[request.status]}
+                {request.resetAwaitingSubmission ? ` · ${translate('onboarding.reset.awaitingSubmission')}` : null}
+              </dd>
+              {request.rejectReason !== null ? (
                 <>
                   <dt>
                     {request.status === 'TIMED_OUT' ? translate('page.ad7273034ec1') : translate('page.30cf083a31c8')}
@@ -258,25 +275,41 @@ export function OnboardingReviewPanel({
                 {translate('siteFlow.businessAssignment')}
               </Button>
             ) : null}
-            {canReview && isReviewable(request.status) ? (
+            {canReview && resettable ? (
               <div className="dialog-actions">
-                <Button
-                  type="button"
-                  className="primary-button"
-                  data-testid="approve-button"
-                  disabled={busy || versionConflict}
-                  onClick={() => setConfirmation({ action: 'approve', detail })}
-                >
-                  {translate('page.62e26d21413f')}
-                </Button>
+                {isReviewable(request.status) ? (
+                  <>
+                    <Button
+                      type="button"
+                      className="primary-button"
+                      data-testid="approve-button"
+                      disabled={busy || versionConflict}
+                      onClick={() => setConfirmation({ action: 'approve', detail })}
+                    >
+                      {translate('page.62e26d21413f')}
+                    </Button>
+                    <Button
+                      type="button"
+                      className="danger-button"
+                      data-testid="reject-button"
+                      disabled={busy || versionConflict}
+                      onClick={() => setConfirmation({ action: 'reject', detail })}
+                    >
+                      {translate(failure?.action === 'reject' ? 'onboarding.reject.retry' : 'page.03e210a66d07')}
+                    </Button>
+                  </>
+                ) : null}
                 <Button
                   type="button"
                   className="danger-button"
-                  data-testid="reject-button"
+                  data-testid="reset-onboarding-button"
                   disabled={busy || versionConflict}
-                  onClick={() => setConfirmation({ action: 'reject', detail })}
+                  onClick={() => {
+                    setNewFingerprint('');
+                    setConfirmation({ action: 'reset', detail });
+                  }}
                 >
-                  {translate(failure?.action === 'reject' ? 'onboarding.reject.retry' : 'page.03e210a66d07')}
+                  {translate('onboarding.reset.action')}
                 </Button>
               </div>
             ) : null}
@@ -306,6 +339,38 @@ export function OnboardingReviewPanel({
         onConfirm={(reason) => void runAction('reject', reason)}
         onCancel={() => setConfirmation(null)}
       />
+      <ConfirmDialog
+        open={pendingAction === 'reset'}
+        title={translate('onboarding.reset.action')}
+        description={translate('onboarding.reset.description', { serial: request?.serialNumber ?? '' })}
+        danger
+        requireReason
+        reasonLabel={translate('onboarding.reset.reason')}
+        confirmText={translate('onboarding.reset.confirm')}
+        confirmDisabled={!fingerprintValid}
+        onConfirm={(reason) => void runAction('reset', reason)}
+        onCancel={() => setConfirmation(null)}
+      >
+        <div className="dialog-field">
+          <label htmlFor="onboarding-reset-fingerprint">{translate('onboarding.reset.fingerprint')}</label>
+          <Input
+            id="onboarding-reset-fingerprint"
+            value={newFingerprint}
+            onChange={(event) => setNewFingerprint(event.target.value)}
+            aria-describedby="onboarding-reset-fingerprint-hint"
+            autoComplete="off"
+            spellCheck={false}
+            required
+          />
+          <p id="onboarding-reset-fingerprint-hint" className="field-hint">
+            {translate(
+              fingerprint && !fingerprintValid
+                ? 'onboarding.reset.invalidFingerprint'
+                : 'onboarding.reset.fingerprintHint',
+            )}
+          </p>
+        </div>
+      </ConfirmDialog>
     </section>
   );
 }

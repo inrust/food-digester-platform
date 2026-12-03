@@ -90,6 +90,15 @@ test('historical duplicates block serial precheck without changing any request',
   assert.equal(result.onboardingSerialPrecheck.truncated, false);
   assert.equal(c.queries.at(-1), 'ROLLBACK');
 });
+test('serial precheck excludes completed resets when the reset column exists', async () => {
+  const c = mockClient();
+  const query = c.query.bind(c);
+  c.query = async (sql) =>
+    sql.includes('SELECT column_name') ? { rows: [{ column_name: 'reset_public_key_fingerprint' }] } : query(sql);
+  await collectSnapshot(c, manifest);
+  const serialCheck = c.queries.find((sql) => sql.includes('GROUP BY serial_number HAVING count(*) > 1'));
+  assert.match(serialCheck, /WHERE status <> 'RESET' OR reset_public_key_fingerprint IS NOT NULL/);
+});
 test('writable transaction rejected before business queries and rolled back', async () => {
   const c = mockClient({ writable: true });
   await assert.rejects(() => collectSnapshot(c, manifest), /WRONG_DATABASE_OR_WRITABLE_TRANSACTION/);
@@ -111,9 +120,9 @@ test('dedicated query project never changes migration project or passes StartBui
   const commands = JSON.parse(p.project.source.buildspec).phases;
   assert.ok(!JSON.stringify(commands).includes('migrate deploy'));
   assert.equal(p.project.vpcConfig.securityGroupIds[0], 'sg-081d9a3ee5f6011e9');
-  assert.equal(p.manifest.migrations.length, 51);
+  assert.equal(p.manifest.migrations.length, 52);
   assert.deepEqual(
-    p.manifest.migrations.slice(-6).map(({ name }) => name),
+    p.manifest.migrations.slice(-7).map(({ name }) => name),
     [
       '20261124090000_user_last_disabled_at',
       '20261124130000_consumable_request_stage_notes',
@@ -121,6 +130,7 @@ test('dedicated query project never changes migration project or passes StartBui
       '20261124170000_consumable_device_submissions',
       '20261129090000_contract_sites_and_terms',
       '20261129113000_device_onboarding_configuration',
+      '20261203090000_onboarding_request_reset',
     ],
   );
   assert.ok(p.manifest.migrations.some(({ name }) => name === '20261119010000_media_capture_sort'));

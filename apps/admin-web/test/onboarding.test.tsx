@@ -56,6 +56,7 @@ function renderPanel(overrides: Partial<OnboardingReviewPanelProps> = {}) {
       calls.rejected.push({ request, reason });
       return { ...request, status: 'REJECTED', rejectReason: reason };
     },
+    onReset: async () => {},
     onNavigate: (path) => calls.navigated.push(path),
     ...overrides,
   };
@@ -160,6 +161,61 @@ test('CMP-12 拒绝提交包含必填原因和当前版本', async () => {
   });
   assert.equal(calls.rejected[0]?.reason, '序列号与库存不符');
   assert.equal(calls.rejected[0]?.request.version, 1);
+});
+
+test('超级管理员核验新公钥后提交重置并刷新待审批列表', async () => {
+  const user = userEvent.setup();
+  const originalFingerprint = 'a'.repeat(64);
+  const newFingerprint = 'B'.repeat(64);
+  const request = makeRequest({ publicKeyFingerprint: originalFingerprint, version: 7 });
+  const writes: unknown[] = [];
+  const api: ApiClient = {
+    request: async <T,>(path: string, options?: Parameters<ApiClient['request']>[1]) => {
+      if (path.includes('status=PENDING'))
+        return { data: writes.length ? [] : [request], meta: { nextCursor: null } } as T;
+      if (path === '/admin/onboarding/requests/req-1') return { data: request } as T;
+      if (path === '/admin/onboarding/requests/req-1/reset') {
+        writes.push(options);
+        return { data: { ...request, status: 'RESET', version: 8 } } as T;
+      }
+      return { data: [], meta: { nextCursor: null } } as T;
+    },
+  };
+  render(
+    <DeviceGroupsController
+      api={api}
+      session={{ username: 'fixture', roles: ['PlatformSuperAdmin'], customerId: null }}
+      toasts={{ toasts: [], push: () => 0, dismiss: () => {} }}
+      onNavigate={() => {}}
+    />,
+  );
+  await user.click(await screen.findByTestId('detail-req-1'));
+  await user.click(await screen.findByTestId('reset-onboarding-button'));
+  const confirm = screen.getByRole<HTMLButtonElement>('button', { name: '确认重置' });
+  const fingerprint = screen.getByLabelText('上位机当前 CSR 公钥指纹');
+  assert.ok(confirm.disabled);
+  await user.type(screen.getByLabelText('核验情况及重置原因'), '核验实物，原私钥遗失');
+  fireEvent.change(fingerprint, { target: { value: originalFingerprint } });
+  assert.ok(confirm.disabled);
+  fireEvent.change(fingerprint, { target: { value: newFingerprint } });
+  await user.click(confirm);
+  await waitFor(() => assert.equal(screen.queryByTestId('detail-req-1'), null));
+  assert.equal(screen.queryByTestId('onboarding-detail-modal'), null);
+  assert.deepEqual(writes, [
+    {
+      method: 'POST',
+      ifMatch: 7,
+      body: { reason: '核验实物，原私钥遗失', newPublicKeyFingerprint: newFingerprint.toLowerCase() },
+    },
+  ]);
+});
+
+test('只读用户及已批准的申请隐藏重置入口', () => {
+  const { unmount } = renderPanel({ canReview: false });
+  assert.equal(screen.queryByTestId('reset-onboarding-button'), null);
+  unmount();
+  renderPanel({ detail: { kind: 'ready', request: makeRequest({ status: 'APPROVED' }) } });
+  assert.equal(screen.queryByTestId('reset-onboarding-button'), null);
 });
 
 test('CMP-11 后选详情、切换标签和关闭会使旧查询结果失效', async () => {

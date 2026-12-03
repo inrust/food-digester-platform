@@ -3,10 +3,11 @@
  * DTO 不含 CSR 原文/privateKey 等敏感字段（契约显式排除）。
  */
 
-export type OnboardingStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'TIMED_OUT';
+export type OnboardingStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'TIMED_OUT' | 'RESET';
 
 export interface OnboardingRequestView {
   readonly requestId: string;
+  readonly resetAwaitingSubmission?: boolean;
   readonly serialNumber: string;
   readonly publicKeyFingerprint?: string | null;
   readonly submittedBy: string;
@@ -18,7 +19,7 @@ export interface OnboardingRequestView {
   readonly rejectReason: string | null;
   readonly reviewedBy: string | null;
   readonly reviewedAt: string | null;
-  /** 乐观锁版本（approve/reject 经 If-Match 携带）。 */
+  /** 乐观锁版本（approve/reject/reset 经 If-Match 携带）。 */
   readonly version: number;
   readonly createdAt: string;
   readonly certificateProvisioningStatus:

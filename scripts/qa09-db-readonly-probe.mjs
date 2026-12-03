@@ -111,13 +111,15 @@ export async function collectSnapshot(client, manifest) {
       legacyRequestsWithoutCsr,
       status: legacyRequestsWithoutCsr === '0' ? 'PASS' : 'RECONCILIATION_REQUIRED',
     };
-    // Fixed read-only query: preserve every historical request; never reconcile
-    // duplicate serials by deleting or updating their application history.
+    // Match the current-request uniqueness rule after the reset migration.
+    // Older schemas require uniqueness across every row.
+    const currentRequestsOnly = onboardingColumns.includes('reset_public_key_fingerprint');
     const duplicateSerialGroups = (
       await client.query(
         `SELECT serial_number, count(*)::text AS request_count,
                 jsonb_agg(jsonb_build_object('id', id, 'status', status) ORDER BY id) AS requests
          FROM public.onboarding_requests
+         ${currentRequestsOnly ? "WHERE status <> 'RESET' OR reset_public_key_fingerprint IS NOT NULL" : ''}
          GROUP BY serial_number HAVING count(*) > 1
          ORDER BY serial_number LIMIT 101`,
       )

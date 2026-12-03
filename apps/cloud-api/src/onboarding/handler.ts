@@ -5,7 +5,7 @@ import type { RateLimiter } from '@fdp/auth';
 import { inspectCsr } from './csr-proof.js';
 import { parseOnboardingRequestBody } from './dto.js';
 import { alreadySubmitted, OnboardingApiError, validationFailed } from './errors.js';
-import { createOrReplaceTimedOutRequest, findOnboardingRequestBySerial, isUniqueViolation } from './repository.js';
+import { submitOnboardingRequest, findOnboardingRequestBySerial, isUniqueViolation } from './repository.js';
 
 export interface OnboardingHttpRequest {
   readonly headers: Readonly<Record<string, string | undefined>>;
@@ -69,7 +69,7 @@ export function createOnboardingRequestHandler(
         status: 'PENDING',
       };
       try {
-        const created = await createOrReplaceTimedOutRequest(deps.client, data);
+        const created = await submitOnboardingRequest(deps.client, data);
         return { status: 201, body: { requestId: created.id, status: 'PENDING' } };
       } catch (err) {
         if (!isUniqueViolation(err)) throw err;

@@ -143,7 +143,8 @@ export function createAdminRoute(event: ApiGatewayAdminEvent, routes: AdminOnboa
     if (
       matched?.operation.operationId === 'getOnboardingRequest' ||
       matched?.operation.operationId === 'approveOnboardingRequest' ||
-      matched?.operation.operationId === 'rejectOnboardingRequest'
+      matched?.operation.operationId === 'rejectOnboardingRequest' ||
+      matched?.operation.operationId === 'resetOnboardingRequest'
     ) {
       const routedRequest: AdminHttpRequest = {
         ...request,
@@ -151,7 +152,8 @@ export function createAdminRoute(event: ApiGatewayAdminEvent, routes: AdminOnboa
       };
       if (matched.operation.operationId === 'getOnboardingRequest') return routes.onboarding.detail(routedRequest);
       if (matched.operation.operationId === 'approveOnboardingRequest') return routes.onboarding.approve(routedRequest);
-      return routes.onboarding.reject(routedRequest);
+      if (matched.operation.operationId === 'rejectOnboardingRequest') return routes.onboarding.reject(routedRequest);
+      return routes.onboarding.reset(routedRequest);
     }
     if (matched?.operation.operationId === 'createCertificateRotationRequest') {
       return routes.certificateRotation({

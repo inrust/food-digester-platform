@@ -59,3 +59,17 @@ export async function rejectOnboardingRequest(
   );
   return response.data;
 }
+
+export async function resetOnboardingRequest(
+  api: ApiClient,
+  requestId: string,
+  version: number,
+  reason: string,
+  newPublicKeyFingerprint: string,
+): Promise<OnboardingRequestView> {
+  const response = await api.request<{ data: OnboardingRequestView }>(
+    `/admin/onboarding/requests/${encodeURIComponent(requestId)}/reset`,
+    { method: 'POST', ifMatch: version, body: { reason, newPublicKeyFingerprint } },
+  );
+  return response.data;
+}

@@ -259,28 +259,29 @@ model AuthRateLimit {
 }
 
 model OnboardingRequest {
-  id                    String    @id @default(uuid())
-  csrPem                String    @map("csr_pem") @db.Text
-  publicKeyFingerprint  String    @map("public_key_fingerprint")
-  serialNumber          String    @unique @map("serial_number")
-  submittedBy           String    @map("submitted_by")
-  model                 String
-  hardwareVersion       String    @map("hardware_version")
-  manufacturer          String
-  manufactureDate       DateTime  @map("manufacture_date") @db.Date
-  status                String    @default("PENDING") // PENDING | APPROVED | REJECTED | TIMED_OUT（内部，外部映射 REJECTED）
-  rejectReason          String?   @map("reject_reason")
-  reviewedBy            String?   @map("reviewed_by")
-  reviewedAt            DateTime? @map("reviewed_at") @db.Timestamptz
-  onboardingDeadlineAt  DateTime? @map("onboarding_deadline_at") @db.Timestamptz
-  timedOutAt            DateTime? @map("timed_out_at") @db.Timestamptz
-  revocationCompletedAt DateTime? @map("revocation_completed_at") @db.Timestamptz
-  version               Int       @default(1) // 乐观锁（If-Match，BE-ONB-02）
-  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  id                        String    @id @default(uuid())
+  csrPem                    String    @map("csr_pem") @db.Text
+  publicKeyFingerprint      String    @map("public_key_fingerprint")
+  serialNumber              String    @map("serial_number")
+  submittedBy               String    @map("submitted_by")
+  model                     String
+  hardwareVersion           String    @map("hardware_version")
+  manufacturer              String
+  manufactureDate           DateTime  @map("manufacture_date") @db.Date
+  status                    String    @default("PENDING") // PENDING | APPROVED | REJECTED | TIMED_OUT | RESET
+  resetPublicKeyFingerprint String?   @map("reset_public_key_fingerprint")
+  rejectReason              String?   @map("reject_reason")
+  reviewedBy                String?   @map("reviewed_by")
+  reviewedAt                DateTime? @map("reviewed_at") @db.Timestamptz
+  onboardingDeadlineAt      DateTime? @map("onboarding_deadline_at") @db.Timestamptz
+  timedOutAt                DateTime? @map("timed_out_at") @db.Timestamptz
+  revocationCompletedAt     DateTime? @map("revocation_completed_at") @db.Timestamptz
+  version                   Int       @default(1) // 乐观锁（If-Match，BE-ONB-02）
+  createdAt                 DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   provisioningJob OnboardingProvisioningJob?
   proofNonces     OnboardingProofNonce[]
-  // 全状态唯一：已拒绝/超时的申请也不能再次提交。
+  // 部分唯一索引保证每个序列号仅有一个当前申请。已重提的 RESET 记录保留为历史。
 
   @@map("onboarding_requests")
 }

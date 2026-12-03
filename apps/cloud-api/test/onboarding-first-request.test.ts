@@ -99,7 +99,7 @@ describe('设备先申请，管理员后审核', () => {
     const serialNumber = 'SN-FIRST-REAPPLY';
     const { csrPem: initialCsrPem } = csrFixture('original-request');
     expect((await submit(serialNumber, { csrPem: initialCsrPem })).status).toBe(201);
-    const original = await db.prisma.onboardingRequest.findUniqueOrThrow({ where: { serialNumber } });
+    const original = await db.prisma.onboardingRequest.findFirstOrThrow({ where: { serialNumber } });
     expect((await approve(original.id)).status).toBe(200);
     const device = await db.prisma.device.findUniqueOrThrow({ where: { serialNumber } });
     const timeout = new Date();
@@ -138,7 +138,7 @@ describe('设备先申请，管理员后审核', () => {
     const { csrPem } = csrFixture('resubmitted-request');
     const responses = await Promise.all(Array.from({ length: 5 }, () => submit(serialNumber, { csrPem })));
     expect(responses.map((response) => response.status).sort()).toEqual([201, 409, 409, 409, 409]);
-    const latest = await db.prisma.onboardingRequest.findUniqueOrThrow({ where: { serialNumber } });
+    const latest = await db.prisma.onboardingRequest.findFirstOrThrow({ where: { serialNumber } });
     expect(responses.find((response) => response.status === 201)?.body).toEqual({
       requestId: latest.id,
       status: 'PENDING',

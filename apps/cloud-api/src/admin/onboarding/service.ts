@@ -18,7 +18,7 @@ import { randomUUID } from 'node:crypto';
 import { audited } from '@fdp/database';
 import { defaultConfigurationPayload, transitionLifecycle } from '@fdp/domain';
 import { claimDevicePublicKey, type ActorContext } from '@fdp/auth';
-import { deviceConflict, requestNotFound, validationFailed } from './errors.js';
+import { deviceConflict, requestNotFound, validationFailed, versionConflict } from './errors.js';
 import { findOnboardingRequestById, reviewOnboardingRequestWithVersion } from './repository.js';
 import type { AdminOnboardingRequestRecord } from './repository.js';
 
@@ -199,4 +199,108 @@ export async function reviewOnboardingRequest(
     },
   );
   return reviewed;
+}
+
+export interface ResetInput {
+  readonly requestId: string;
+  readonly ifMatchVersion: number;
+  readonly reason: string;
+  readonly newPublicKeyFingerprint: string;
+}
+
+export async function resetOnboardingRequest(
+  client: DbClient,
+  actor: ActorContext,
+  input: ResetInput,
+): Promise<AdminOnboardingRequestRecord> {
+  const reason = input.reason.trim();
+  if (reason.length === 0 || reason.length > 500) {
+    throw validationFailed('Provide a reset reason of 1 to 500 characters');
+  }
+  const fingerprint = input.newPublicKeyFingerprint.trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(fingerprint)) {
+    throw validationFailed('Provide the 64-character SHA-256 fingerprint of the new CSR public key');
+  }
+
+  const result = await audited(
+    client,
+    {
+      objectType: 'onboarding_request',
+      objectId: input.requestId,
+      action: 'onboarding.request.reset',
+      actorId: actor.actorId,
+      actorRole: 'PlatformSuperAdmin',
+      reason,
+      beforeValue: { version: input.ifMatchVersion },
+      afterValue: ({ request, previousStatus }: { request: AdminOnboardingRequestRecord; previousStatus: string }) => ({
+        serialNumber: request.serialNumber,
+        previousStatus,
+        oldPublicKeyFingerprint: request.publicKeyFingerprint,
+        newPublicKeyFingerprint: fingerprint,
+        status: request.status,
+        version: request.version,
+      }),
+    },
+    async (tx) => {
+      const request = await findOnboardingRequestById(tx, input.requestId);
+      if (!request) throw requestNotFound();
+      if (request.version !== input.ifMatchVersion) throw versionConflict();
+      const awaitingSubmission = request.status === 'RESET' && Boolean(request.resetPublicKeyFingerprint);
+      if (request.status !== 'PENDING' && request.status !== 'REJECTED' && !awaitingSubmission) {
+        throw deviceConflict('The onboarding request is not eligible for reset');
+      }
+      if (request.publicKeyFingerprint === fingerprint) {
+        throw validationFailed('The verified fingerprint must differ from the original CSR public key');
+      }
+
+      // Keep the same request-to-device lock order as approval.
+      const { count } = await tx.onboardingRequest.updateMany({
+        where: {
+          id: request.id,
+          status: request.status,
+          version: input.ifMatchVersion,
+          ...(awaitingSubmission ? { resetPublicKeyFingerprint: { not: null } } : {}),
+          provisioningJob: { is: null },
+          onboardingDeadlineAt: null,
+        },
+        data: { status: 'RESET', resetPublicKeyFingerprint: fingerprint, version: { increment: 1 } },
+      });
+      if (count === 0) {
+        const current = await findOnboardingRequestById(tx, request.id);
+        if (!current) throw requestNotFound();
+        if (current.version !== input.ifMatchVersion) throw versionConflict();
+        throw deviceConflict('The request has started certificate provisioning or is no longer awaiting reapplication');
+      }
+
+      const [device] = await tx.$queryRaw<{ id: string; lifecycleStatus: string }[]>`
+        SELECT id, lifecycle_status AS "lifecycleStatus"
+        FROM devices WHERE serial_number = ${request.serialNumber}
+        FOR UPDATE
+      `;
+      if (device && device.lifecycleStatus !== 'PendingOnboarding') {
+        throw deviceConflict('The device is no longer pending onboarding');
+      }
+      if (
+        device &&
+        (await tx.deviceCertificate.findFirst({
+          where: {
+            deviceId: device.id,
+            OR: [{ status: { in: ['PENDING_CLAIM', 'ACTIVE'] } }, { iotDeactivationPending: true }],
+          },
+          select: { id: true },
+        }))
+      ) {
+        throw deviceConflict('The device has a live certificate or has not completed revocation');
+      }
+      const keyOwner = await tx.devicePublicKey.findUnique({ where: { fingerprint }, select: { deviceId: true } });
+      if (keyOwner && keyOwner.deviceId !== device?.id) {
+        throw deviceConflict('The verified CSR public key already belongs to another device');
+      }
+
+      const updated = await findOnboardingRequestById(tx, request.id);
+      if (!updated) throw requestNotFound();
+      return { request: updated, previousStatus: request.status };
+    },
+  );
+  return result.request;
 }

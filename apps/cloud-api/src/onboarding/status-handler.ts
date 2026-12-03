@@ -154,6 +154,7 @@ async function resolveStatus(
       },
     };
   }
+  if (request.status === 'RESET') return { body: { status: 'REJECTED', reason: 'ONBOARDING_RESET' } };
   if (request.status === 'REJECTED')
     return { body: { status: 'REJECTED', reason: request.rejectReason ?? 'REJECTED' } };
   if (request.status !== 'APPROVED') return { body: { status: 'PENDING' } };
