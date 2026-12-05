@@ -222,6 +222,18 @@ export const DELIVERED_OPERATIONS = [
     runtime: 'admin-api',
   },
   {
+    operationId: 'getDeviceBoardReuse',
+    method: 'GET',
+    path: '/api/v1/admin/devices/{deviceId}/retire/board-reuse',
+    runtime: 'admin-api',
+  },
+  {
+    operationId: 'releaseDeviceBoard',
+    method: 'POST',
+    path: '/api/v1/admin/devices/{deviceId}/retire/board-reuse',
+    runtime: 'admin-api',
+  },
+  {
     operationId: 'getDeviceConsole',
     method: 'GET',
     path: '/api/v1/admin/devices/{deviceId}/console',

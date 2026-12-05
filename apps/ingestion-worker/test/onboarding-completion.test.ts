@@ -66,9 +66,25 @@ async function plantApprovedDevice(
       lifecycleStatus: options.lifecycleStatus ?? 'OnboardingApproved',
     },
   });
+  const request = await prisma.onboardingRequest.create({
+    data: {
+      csrPem: 'TEST_CSR',
+      publicKeyFingerprint: 'a'.repeat(64),
+      serialNumber,
+      deviceId,
+      submittedBy: `DEVICE:${serialNumber}`,
+      model: 'BNX-100',
+      hardwareVersion: 'HW1.0',
+      manufacturer: 'Hiddenjoy',
+      manufactureDate: new Date('2026-01-01T00:00:00Z'),
+      status: 'APPROVED',
+      onboardingDeadlineAt: options.deadlineAt ?? new Date(NOW.getTime() + 86_400_000),
+    },
+  });
   await prisma.deviceCertificate.create({
     data: {
       id: certificateId,
+      onboardingRequestId: request.id,
       deviceId,
       fingerprint,
       status: 'PENDING_CLAIM',
@@ -82,20 +98,6 @@ async function plantApprovedDevice(
       Buffer.from(JSON.stringify({ certificatePem: 'p', privateKey: 'k' })),
     );
   }
-  const request = await prisma.onboardingRequest.create({
-    data: {
-      csrPem: 'TEST_CSR',
-      publicKeyFingerprint: 'a'.repeat(64),
-      serialNumber,
-      submittedBy: `DEVICE:${serialNumber}`,
-      model: 'BNX-100',
-      hardwareVersion: 'HW1.0',
-      manufacturer: 'Hiddenjoy',
-      manufactureDate: new Date('2026-01-01T00:00:00Z'),
-      status: 'APPROVED',
-      onboardingDeadlineAt: options.deadlineAt ?? new Date(NOW.getTime() + 86_400_000),
-    },
-  });
   return { deviceId, serialNumber, certificateId, fingerprint, requestId: request.id };
 }
 

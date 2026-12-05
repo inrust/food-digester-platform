@@ -126,7 +126,7 @@ model UserScope {
 
 model Device {
   id              String   @id // 设备 ID，Onboarding 审批通过后签发
-  serialNumber    String   @unique @map("serial_number")
+  serialNumber    String   @map("serial_number")
   boardReleasedAt DateTime? @map("board_released_at") @db.Timestamptz
   model           String
   hardwareVersion String   @map("hardware_version")

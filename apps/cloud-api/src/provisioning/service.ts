@@ -89,6 +89,8 @@ interface OnboardingRequestDelegate {
   findFirst(args: { where: Record<string, unknown>; orderBy?: Record<string, 'asc' | 'desc'> }): Promise<{
     id: string;
     serialNumber: string;
+    deviceId: string | null;
+    supersededAt: Date | null;
     status: string;
     onboardingDeadlineAt: Date | null;
     revocationCompletedAt: Date | null;
@@ -110,7 +112,7 @@ interface RecoveryCertificateDelegate {
     deviceId: string;
     status: string;
     rotatedFromId: string | null;
-    device: { serialNumber: string };
+    onboardingRequestId: string | null;
   } | null>;
 }
 
@@ -133,11 +135,27 @@ export class ProvisioningService {
     });
   }
 
+  private async assertRecoveryTarget(requestId: string, certificateId: string): Promise<void> {
+    const certificate = await this.db.deviceCertificate.findFirst({
+      where: {
+        id: certificateId,
+        onboardingRequestId: requestId,
+        status: 'PENDING_CLAIM',
+        onboardingRequest: { status: 'APPROVED', supersededAt: null },
+      },
+      select: { deviceId: true, onboardingRequest: { select: { deviceId: true } } },
+    });
+    if (!certificate || certificate.deviceId !== certificate.onboardingRequest?.deviceId) {
+      throw new ProvisioningError('证书与本次接入申请不匹配');
+    }
+  }
+
   /** DEC-003 响应不确定恢复：云端撤证、销毁未确认包并重签。 */
   async recoverUnconfirmedDelivery(
     request: Pick<AdminOnboardingRequestRecord, 'id' | 'serialNumber'> & { readonly csrPem?: string | null },
     certificateId: string,
   ): Promise<ProvisioningResult> {
+    await this.assertRecoveryTarget(request.id, certificateId);
     await this.deps.iot.revokeCertificate(certificateId);
     const revoked = await this.securePackage.revokeUnconfirmedDelivery(certificateId);
     if (!revoked) throw new ProvisioningError('未确认交付状态已变化，请重试');
@@ -150,18 +168,19 @@ export class ProvisioningService {
       const requests = (tx as unknown as Record<string, unknown>).onboardingRequest as OnboardingRequestDelegate;
       const raw = tx as unknown as { $queryRawUnsafe<T>(query: string, ...values: unknown[]): Promise<T> };
       await raw.$queryRawUnsafe(
-        `SELECT id FROM onboarding_requests WHERE id = $1 AND status = 'APPROVED' FOR UPDATE`,
+        `SELECT id FROM onboarding_requests WHERE id = $1 AND status = 'APPROVED' AND superseded_at IS NULL FOR UPDATE`,
         requestId,
       );
       const request = await requests.findFirst({ where: { id: requestId } });
-      if (!request || request.status !== 'APPROVED' || !request.onboardingDeadlineAt) return null;
+      if (!request?.deviceId || request.supersededAt || request.status !== 'APPROVED' || !request.onboardingDeadlineAt)
+        return null;
       if (request.onboardingDeadlineAt.getTime() > at.getTime()) return null;
       const txDevices = (tx as unknown as Record<string, unknown>).device as DeviceDelegate;
-      const device = await txDevices.findFirst({ where: { serialNumber: request.serialNumber } });
+      const device = await txDevices.findFirst({ where: { id: request.deviceId } });
       if (!device || device.lifecycleStatus !== 'OnboardingApproved') return null;
       const txCertificates = (tx as unknown as Record<string, unknown>).deviceCertificate as CertificateDelegate;
       const certificate = await txCertificates.findFirst({
-        where: { deviceId: device.id, status: 'PENDING_CLAIM' },
+        where: { deviceId: device.id, onboardingRequestId: request.id, status: 'PENDING_CLAIM' },
       });
       if (!certificate) return null;
 
@@ -246,6 +265,7 @@ export class ProvisioningService {
     request: Pick<AdminOnboardingRequestRecord, 'id' | 'serialNumber'>,
     certificateId: string,
   ): Promise<ProvisioningResult> {
+    await this.assertRecoveryTarget(request.id, certificateId);
     const certificates = (this.db as unknown as Record<string, unknown>).deviceCertificate as CertificateDelegate;
     const current = this.now();
     const staleLeaseBefore = new Date(current.getTime() - 5 * 60 * 1000);
@@ -331,7 +351,7 @@ export class ProvisioningService {
         deviceId: true,
         status: true,
         rotatedFromId: true,
-        device: { select: { serialNumber: true } },
+        onboardingRequestId: true,
       },
     });
     if (!certificate) throw new ProvisioningError('过期证书包不存在或状态已变化');
@@ -342,9 +362,14 @@ export class ProvisioningService {
     if (certificate.status !== 'PENDING_CLAIM' || certificate.rotatedFromId) {
       throw new ProvisioningError('过期证书包状态不支持自动恢复');
     }
+    if (!certificate.onboardingRequestId) throw new ProvisioningError('证书缺少原始接入申请');
     const request = await requests.findFirst({
-      where: { serialNumber: certificate.device.serialNumber, status: 'APPROVED' },
-      orderBy: { reviewedAt: 'desc' },
+      where: {
+        id: certificate.onboardingRequestId,
+        deviceId: certificate.deviceId,
+        status: 'APPROVED',
+        supersededAt: null,
+      },
     });
     if (!request) throw new ProvisioningError('找不到过期证书对应的已批准 Onboarding 申请');
     await this.recoverExpiredPackage(request, certificateId);
@@ -438,14 +463,19 @@ export class ProvisioningService {
   ): Promise<ProvisioningResult> {
     const devices = (this.db as unknown as Record<string, unknown>).device as DeviceDelegate;
     const certificates = (this.db as unknown as Record<string, unknown>).deviceCertificate as CertificateDelegate;
-    if (!request.csrPem) throw new ProvisioningError('申请缺少 CSR，禁止签发设备证书');
-
-    const device = await devices.findFirst({ where: { serialNumber: request.serialNumber } });
-    if (!device) throw new ProvisioningError(`设备库存不存在: ${request.serialNumber}`);
+    const approved = await this.db.onboardingRequest.findFirst({
+      where: { id: request.id, status: 'APPROVED', supersededAt: null },
+      select: { deviceId: true, csrPem: true },
+    });
+    if (!approved?.deviceId || !approved.csrPem) throw new ProvisioningError('申请缺少已批准的整机或 CSR');
+    const device = await devices.findFirst({ where: { id: approved.deviceId } });
+    if (!device || device.lifecycleStatus !== 'OnboardingApproved') {
+      throw new ProvisioningError('整机状态已不允许签发接入证书');
+    }
 
     // 幂等短路：已有可用证书包 → 重试直接返回，不重复调用 AWS
     const existing = await certificates.findFirst({
-      where: { deviceId: device.id, status: 'PENDING_CLAIM' },
+      where: { deviceId: device.id, onboardingRequestId: request.id, status: 'PENDING_CLAIM' },
     });
     if (existing?.packageCiphertext) {
       if (!existing.packageExpiresAt) throw new ProvisioningError('证书包缺少过期时间，不能设置 Onboarding 截止时间');
@@ -468,11 +498,11 @@ export class ProvisioningService {
     }
 
     await this.deps.iot.ensureThing(device.id);
-    const cert = await this.deps.iot.issueAndRegisterCertificateFromCsr(request.csrPem, device.id);
+    const cert = await this.deps.iot.issueAndRegisterCertificateFromCsr(approved.csrPem, device.id);
     try {
       await attempt?.onCertificateIssued?.(cert.certificateId);
       if ('privateKey' in cert) throw new ProvisioningError('CSR 签发不得返回设备私钥');
-      const expected = inspectCsr(request.csrPem).fingerprint;
+      const expected = inspectCsr(approved.csrPem).fingerprint;
       const actual = createHash('sha256')
         .update(new X509Certificate(cert.certificatePem).publicKey.export({ type: 'spki', format: 'der' }))
         .digest('hex');
@@ -488,6 +518,7 @@ export class ProvisioningService {
         data: {
           id: cert.certificateId,
           deviceId: device.id,
+          onboardingRequestId: request.id,
           status: 'PENDING_CLAIM',
           certificatePem: cert.certificatePem,
           ...metadata,
@@ -573,7 +604,7 @@ export class ProvisioningService {
   private async setOnboardingDeadline(requestId: string, deadlineAt: Date): Promise<void> {
     const requests = (this.db as unknown as Record<string, unknown>).onboardingRequest as OnboardingRequestDelegate;
     const { count } = await requests.updateMany({
-      where: { id: requestId, status: 'APPROVED', timedOutAt: null },
+      where: { id: requestId, status: 'APPROVED', supersededAt: null, timedOutAt: null },
       data: { onboardingDeadlineAt: deadlineAt },
     });
     if (count !== 1) throw new ProvisioningError('Onboarding 申请状态已变化，不能设置首个 Heartbeat 截止时间');

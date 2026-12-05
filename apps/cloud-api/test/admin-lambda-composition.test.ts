@@ -36,7 +36,12 @@ const routeSet = (): AdminOnboardingRouteSet => ({
   devices: { list: handler(), detail: handler(), updateMetadata: handler() },
   assignments: { assign: handler(), history: handler() },
   statuses: { suspend: handler(), reactivate: handler() },
-  retirements: { retire: handler(), forceComplete: handler() },
+  retirements: {
+    boardReuse: handler(),
+    releaseBoard: handler(),
+    retire: handler(),
+    forceComplete: handler(),
+  },
   console: {
     getDeviceConsole: handler(),
     listDeviceActivities: handler(),

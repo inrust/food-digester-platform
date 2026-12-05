@@ -344,6 +344,8 @@ export function createAdminRoute(event: ApiGatewayAdminEvent, routes: AdminOnboa
       if (operationId === 'suspendDevice') return routes.statuses.suspend(routedRequest);
       if (operationId === 'reactivateDevice') return routes.statuses.reactivate(routedRequest);
       if (operationId === 'retireDevice') return routes.retirements.retire(routedRequest);
+      if (operationId === 'getDeviceBoardReuse') return routes.retirements.boardReuse(routedRequest);
+      if (operationId === 'releaseDeviceBoard') return routes.retirements.releaseBoard(routedRequest);
       if (operationId === 'forceCompleteRetirement') return routes.retirements.forceComplete(routedRequest);
       if (operationId === 'getDeviceConsole') return routes.console.getDeviceConsole(routedRequest);
       if (operationId === 'listDeviceActivities') return routes.console.listDeviceActivities(routedRequest);

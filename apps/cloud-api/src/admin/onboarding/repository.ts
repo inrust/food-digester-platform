@@ -14,9 +14,18 @@ import { alreadyReviewed, requestNotFound, versionConflict } from './errors.js';
 export const ADMIN_ONBOARDING_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'TIMED_OUT', 'RESET'] as const;
 export type AdminOnboardingStatus = (typeof ADMIN_ONBOARDING_STATUSES)[number];
 
+interface BoardReuseReference {
+  readonly sourceDeviceId: string;
+  readonly productionRecord: string;
+}
+
 export interface AdminOnboardingRequestRecord {
   readonly id: string;
   readonly serialNumber: string;
+  readonly deviceId?: string | null;
+  readonly supersededAt?: Date | null;
+  readonly boardReuseReleaseId?: string | null;
+  readonly boardReuseRelease?: BoardReuseReference | null;
   readonly csrPem?: string | null;
   readonly publicKeyFingerprint?: string | null;
   readonly resetPublicKeyFingerprint?: string | null;
@@ -40,6 +49,7 @@ export type CertificateProvisioningStatus =
 /** 对外 DTO：不含 CSR 原文与设备私钥。 */
 export interface AdminOnboardingRequestDto {
   readonly resetAwaitingSubmission?: boolean;
+  readonly boardReuse?: BoardReuseReference;
   readonly requestId: string;
   readonly serialNumber: string;
   readonly publicKeyFingerprint?: string | null;
@@ -60,6 +70,7 @@ export interface AdminOnboardingRequestDto {
 export function toDto(record: AdminOnboardingRequestRecord): AdminOnboardingRequestDto {
   return {
     requestId: record.id,
+    ...(record.boardReuseRelease ? { boardReuse: record.boardReuseRelease } : {}),
     serialNumber: record.serialNumber,
     ...(record.publicKeyFingerprint ? { publicKeyFingerprint: record.publicKeyFingerprint } : {}),
     submittedBy: record.submittedBy,
@@ -120,7 +131,10 @@ export async function listOnboardingRequests(
     where,
     orderBy: { id: 'asc' },
     take: limit + 1,
-    include: { provisioningJob: { select: { status: true } } },
+    include: {
+      provisioningJob: { select: { status: true } },
+      boardReuseRelease: { select: { sourceDeviceId: true, productionRecord: true } },
+    },
   });
   const items = rows.slice(0, limit);
   const last = items[items.length - 1];
@@ -133,7 +147,10 @@ export function findOnboardingRequestById(
 ): Promise<AdminOnboardingRequestRecord | null> {
   return requests(client).findFirst({
     where: { id: requestId },
-    include: { provisioningJob: { select: { status: true } } },
+    include: {
+      provisioningJob: { select: { status: true } },
+      boardReuseRelease: { select: { sourceDeviceId: true, productionRecord: true } },
+    },
   });
 }
 

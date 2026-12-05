@@ -355,6 +355,52 @@ test('退役记录已确认/非 SuperAdmin：强制完成禁用', () => {
   assert.ok(disabled('retire-force-complete'));
 });
 
+test('超级管理员从退役详情放行并在刷新后看到核验记录', async () => {
+  const user = userEvent.setup();
+  const calls: { path: string; body: unknown }[] = [];
+  const fingerprint = 'a'.repeat(64);
+  let release: unknown = null;
+  const boardReuseApi = {
+    async request(path: string, options?: ApiRequestOptions) {
+      if (options?.method === 'POST') {
+        calls.push({ path, body: options.body });
+        release = {
+          ...(options.body as object),
+          releasedBy: 'admin',
+          releasedAt: '2026-12-05T08:00:00Z',
+          requests: [],
+        };
+      }
+      return { data: { serialNumber: 'XJ-2026-001', revocationStatus: 'COMPLETED', eligible: true, release } };
+    },
+  } as ApiClient;
+  const props = {
+    boardReuseApi,
+    device: makeDevice({ lifecycleStatus: 'Retired' }),
+    retirement: { ...PENDING_RETIREMENT, status: 'CONFIRMED' as const },
+  };
+  let page = renderPage(props);
+  const panel = within(screen.getByTestId('retirement-panel'));
+  await user.click(await panel.findByRole('button', { name: '放行主板用于新整机' }));
+  await user.type(panel.getByLabelText('新整机生产记录编号'), 'BUILD-B-01');
+  await user.type(panel.getByLabelText('新 CSR 公钥指纹'), fingerprint);
+  await user.type(panel.getByLabelText('核验及放行原因'), '已核对实物');
+  await user.click(panel.getByRole('button', { name: '确认放行' }));
+  await panel.findByText('等待新整机提交');
+  assert.deepEqual(calls, [
+    {
+      path: '/admin/devices/dev-001/retire/board-reuse',
+      body: { productionRecord: 'BUILD-B-01', publicKeyFingerprint: fingerprint, reason: '已核对实物' },
+    },
+  ]);
+  page.unmount();
+  page = renderPage(props);
+  await screen.findByText('BUILD-B-01');
+  page.unmount();
+  renderPage({ ...props, role: 'PlatformOperator' });
+  assert.isNull(screen.queryByRole('heading', { name: '主板复用' }));
+});
+
 // ---------- 后端拒绝呈现 ----------
 
 test('后端 409 拒绝（DEVICE_STATE_NOT_ALLOWED）正确呈现错误码；403 呈现无权', async () => {

@@ -18,6 +18,206 @@
     }
   ],
   "paths": {
+    "/api/v1/admin/devices/{deviceId}/retire/board-reuse": {
+      "get": {
+        "tags": ["admin"],
+        "operationId": "getDeviceBoardReuse",
+        "summary": "查询退役设备的主板复用状态",
+        "description": "仅 PlatformSuperAdmin。",
+        "security": [
+          {
+            "CognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "主板复用状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardReuseSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "输入无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "openapi-base.json#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "openapi-base.json#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "openapi-base.json#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "设备不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "openapi-base.json#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "放行条件未满足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "openapi-base.json#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器内部错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "openapi-base.json#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["admin"],
+        "operationId": "releaseDeviceBoard",
+        "summary": "放行退役设备的主板用于新整机",
+        "description": "仅 PlatformSuperAdmin。",
+        "security": [
+          {
+            "CognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BoardReuseReleaseInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "主板复用状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardReuseSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "输入无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "openapi-base.json#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "openapi-base.json#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "openapi-base.json#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "设备不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "openapi-base.json#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "放行条件未满足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "openapi-base.json#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器内部错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "openapi-base.json#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/devices/{deviceId}/retire": {
       "post": {
         "tags": ["admin"],
@@ -180,6 +380,130 @@
       "CognitoJwt": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" }
     },
     "schemas": {
+      "BoardReuseReleaseInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["productionRecord", "publicKeyFingerprint", "reason"],
+        "properties": {
+          "productionRecord": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "publicKeyFingerprint": {
+            "type": "string",
+            "pattern": "^[A-Fa-f0-9]{64}$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      },
+      "BoardReuseRelease": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "productionRecord",
+          "publicKeyFingerprint",
+          "reason",
+          "sourceDeviceId",
+          "serialNumber",
+          "releasedBy",
+          "releasedAt",
+          "claimedAt",
+          "requests"
+        ],
+        "properties": {
+          "productionRecord": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "publicKeyFingerprint": {
+            "type": "string",
+            "pattern": "^[A-Fa-f0-9]{64}$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "sourceDeviceId": {
+            "type": "string"
+          },
+          "serialNumber": {
+            "type": "string"
+          },
+          "releasedBy": {
+            "type": "string"
+          },
+          "releasedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "claimedAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "deviceId", "status"],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "deviceId": {
+                  "type": ["string", "null"]
+                },
+                "status": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "BoardReuseSuccess": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "meta"],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["serialNumber", "revocationStatus", "eligible", "release"],
+            "properties": {
+              "serialNumber": {
+                "type": "string"
+              },
+              "revocationStatus": {
+                "type": ["string", "null"]
+              },
+              "eligible": {
+                "type": "boolean"
+              },
+              "release": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/BoardReuseRelease"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "meta": {
+            "$ref": "openapi-base.json#/components/schemas/ResponseMeta"
+          }
+        }
+      },
       "RetireRequest": {
         "type": "object",
         "required": ["reason", "confirm"],

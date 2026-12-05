@@ -157,6 +157,7 @@ async function resolveStatus(
   if (request.status === 'RESET') return { body: { status: 'REJECTED', reason: 'ONBOARDING_RESET' } };
   if (request.status === 'REJECTED')
     return { body: { status: 'REJECTED', reason: request.rejectReason ?? 'REJECTED' } };
+  if (request.supersededAt) return { body: { status: 'REJECTED', reason: 'DEVICE_RETIRED' } };
   if (request.status !== 'APPROVED') return { body: { status: 'PENDING' } };
   if (request.onboardingDeadlineAt && request.onboardingDeadlineAt.getTime() <= current.getTime()) {
     await deps.deliveryRecovery.convergeOnboardingTimeout(request.id, current);
@@ -167,24 +168,17 @@ async function resolveStatus(
       },
     };
   }
-  const db = deps.client as unknown as {
-    device: {
-      findFirst(args: { where: { serialNumber: string } }): Promise<{ id: string } | null>;
-    };
-    deviceCertificate: { findFirst(args: { where: Record<string, unknown> }): Promise<CertificateRow | null> };
-    onboardingRequest: { findFirst(args: { where: { id: string; status: string } }): Promise<{ id: string } | null> };
-  };
-  const device = await db.device.findFirst({ where: { serialNumber: request.serialNumber } });
-  const certificate = device
-    ? await db.deviceCertificate.findFirst({
-        where: { deviceId: device.id, status: 'PENDING_CLAIM', packageCiphertext: { not: null } },
-      })
-    : null;
-  if (!device || !certificate) return { body: { status: 'PENDING' } };
-  // 旧轮询可能在查找证书之前被重提流程替换，不能用旧申请恢复新申请的证书包。
-  if (!(await db.onboardingRequest.findFirst({ where: { id: request.id, status: 'APPROVED' } }))) {
-    throw new OnboardingApiError('UNAUTHENTICATED');
-  }
+  if (!request.deviceId) return { body: { status: 'PENDING' } };
+  const certificate: CertificateRow | null = await deps.client.deviceCertificate.findFirst({
+    where: {
+      onboardingRequestId: request.id,
+      deviceId: request.deviceId,
+      publicKeyFingerprint: request.publicKeyFingerprint,
+      status: 'PENDING_CLAIM',
+      packageCiphertext: { not: null },
+    },
+  });
+  if (!certificate) return { body: { status: 'PENDING' } };
   if (certificate.packageExpiresAt && certificate.packageExpiresAt.getTime() <= current.getTime()) {
     await deps.deliveryRecovery.recoverExpiredPackage(request, certificate.id);
     return { body: { status: 'PENDING' } };
@@ -201,7 +195,7 @@ async function resolveStatus(
   return {
     body: {
       status: 'APPROVED',
-      deviceId: device.id,
+      deviceId: request.deviceId,
       certificate: { certificatePem: pkg.certificatePem, certificateChain: pkg.certificateChain },
       rest: { endpoint: deps.restEndpoint },
       mqtt: { endpoint: deps.mqttEndpoint },

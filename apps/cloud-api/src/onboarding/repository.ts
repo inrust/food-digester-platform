@@ -10,6 +10,8 @@ import { alreadySubmitted, OnboardingApiError } from './errors.js';
 
 export interface OnboardingRequestRecord {
   readonly id: string;
+  readonly deviceId: string | null;
+  readonly supersededAt: Date | null;
   readonly csrPem: string;
   readonly publicKeyFingerprint: string;
   readonly serialNumber: string;
@@ -39,6 +41,16 @@ export function isUniqueViolation(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'P2002';
 }
 
+/** All writes that reserve or release an onboarding serial use the same transaction lock. */
+export async function lockOnboardingSerial(tx: DbClient, serial: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${serial}, 882746))`;
+}
+
+export const currentOnboardingSlot = {
+  supersededAt: null,
+  OR: [{ status: { not: 'RESET' } }, { resetPublicKeyFingerprint: { not: null } }],
+} satisfies Prisma.OnboardingRequestWhereInput;
+
 /** 查询占用序列号的当前申请。 */
 export function findOnboardingRequestBySerial(
   client: DbClient,
@@ -47,7 +59,7 @@ export function findOnboardingRequestBySerial(
   return requests(client).findFirst({
     where: {
       serialNumber,
-      OR: [{ status: { not: 'RESET' } }, { resetPublicKeyFingerprint: { not: null } }],
+      ...currentOnboardingSlot,
     },
   });
 }
@@ -57,18 +69,43 @@ export function submitOnboardingRequest(
   data: Prisma.OnboardingRequestCreateInput,
 ): Promise<{ id: string }> {
   return withTransaction(client, async (tx) => {
-    // 锁住旧申请，避免另一笔重提或状态轮询在清理期间写入关联记录。
-    const [previous] = await tx.$queryRaw<
-      { id: string; status: string; revocationCompletedAt: Date | null; resetPublicKeyFingerprint: string | null }[]
-    >`
-      SELECT id, status, revocation_completed_at AS "revocationCompletedAt",
-        reset_public_key_fingerprint AS "resetPublicKeyFingerprint"
-      FROM onboarding_requests
-      WHERE serial_number = ${data.serialNumber}
-        AND (status <> 'RESET' OR reset_public_key_fingerprint IS NOT NULL)
-      FOR UPDATE
-    `;
-    if (!previous) return tx.onboardingRequest.create({ data, select: { id: true } });
+    await lockOnboardingSerial(tx, data.serialNumber);
+    const previous = await tx.onboardingRequest.findFirst({
+      where: { serialNumber: data.serialNumber, ...currentOnboardingSlot },
+    });
+    if (!previous) {
+      const release = await tx.boardReuseRelease.findFirst({
+        where: { serialNumber: data.serialNumber, claimedAt: null },
+      });
+      if (release) {
+        if (release.publicKeyFingerprint !== data.publicKeyFingerprint) {
+          throw new OnboardingApiError('CONFLICT', 'Use the CSR public key verified by the administrator');
+        }
+        const created = await tx.onboardingRequest.create({
+          data: { ...data, boardReuseRelease: { connect: { sourceDeviceId: release.sourceDeviceId } } },
+          select: { id: true },
+        });
+        await tx.boardReuseRelease.update({
+          where: { sourceDeviceId: release.sourceDeviceId },
+          data: { claimedAt: new Date() },
+        });
+        await recordAudit(tx, {
+          objectType: 'onboarding_request',
+          objectId: created.id,
+          action: 'onboarding.board_reuse.submit',
+          result: 'SUCCESS',
+          afterValue: { sourceDeviceId: release.sourceDeviceId },
+        });
+        return created;
+      }
+      const inventory = await tx.device.findFirst({
+        where: { serialNumber: data.serialNumber },
+        orderBy: [{ boardReleasedAt: { sort: 'asc', nulls: 'first' } }],
+        select: { lifecycleStatus: true },
+      });
+      if (inventory && inventory.lifecycleStatus !== 'PendingOnboarding') throw alreadySubmitted();
+      return tx.onboardingRequest.create({ data, select: { id: true } });
+    }
     if (previous.status === 'RESET') {
       if (previous.resetPublicKeyFingerprint !== data.publicKeyFingerprint) {
         throw new OnboardingApiError('CONFLICT', 'Use the CSR public key verified by the administrator');
@@ -83,11 +120,20 @@ export function submitOnboardingRequest(
       if (!previous.revocationCompletedAt) {
         throw new OnboardingApiError('CONFLICT', 'Certificate revocation is pending; try again later');
       }
-      await tx.onboardingProofNonce.deleteMany({ where: { requestId: previous.id } });
-      await tx.onboardingProvisioningJob.deleteMany({ where: { requestId: previous.id } });
-      await tx.onboardingRequest.delete({ where: { id: previous.id } });
+      await tx.onboardingRequest.update({
+        where: { id: previous.id },
+        data: { supersededAt: new Date(), version: { increment: 1 } },
+      });
     }
-    const created = await tx.onboardingRequest.create({ data, select: { id: true } });
+    const created = await tx.onboardingRequest.create({
+      data: {
+        ...data,
+        ...(previous.boardReuseReleaseId
+          ? { boardReuseRelease: { connect: { sourceDeviceId: previous.boardReuseReleaseId } } }
+          : {}),
+      },
+      select: { id: true },
+    });
     await recordAudit(tx, {
       objectType: 'onboarding_request',
       objectId: previous.id,

@@ -45,11 +45,6 @@ interface CertificateRow {
   readonly claimedAt: Date | null;
 }
 
-interface DeviceRow {
-  readonly id: string;
-  readonly serialNumber: string;
-}
-
 interface CertificateDelegate {
   findFirst(args: { where: Record<string, unknown> }): Promise<CertificateRow | null>;
   findMany(args: {
@@ -59,10 +54,6 @@ interface CertificateDelegate {
     take: number;
   }): Promise<readonly Pick<CertificateRow, 'id'>[]>;
   updateMany(args: { where: Record<string, unknown>; data: Record<string, unknown> }): Promise<{ count: number }>;
-}
-
-interface DeviceDelegate {
-  findFirst(args: { where: Record<string, unknown> }): Promise<DeviceRow | null>;
 }
 
 const AUDIT_OBJECT_TYPE = 'deviceCertificate';
@@ -98,10 +89,6 @@ export class SecurePackageService {
 
   private certificates(client: DbClient): CertificateDelegate {
     return (client as unknown as Record<string, unknown>).deviceCertificate as CertificateDelegate;
-  }
-
-  private devices(client: DbClient): DeviceDelegate {
-    return (client as unknown as Record<string, unknown>).device as DeviceDelegate;
   }
 
   /**
@@ -158,6 +145,7 @@ export class SecurePackageService {
       return await withTransaction(this.db, async (tx) => {
         const certificate = await this.certificates(tx).findFirst({ where: { id: certificateId } });
         if (!certificate) throw new SecurePackageError('NOT_FOUND', 'certificate not found');
+        await this.assertClaimEligibility(tx, certificate, proof);
         if (!certificate.packageCiphertext || !certificate.packageExpiresAt) {
           // 已领取销毁或从未存储：失败关闭
           throw new SecurePackageError('NOT_FOUND', 'certificate package not found');
@@ -297,23 +285,17 @@ export class SecurePackageService {
       }
       return;
     }
-    const device = await this.devices(tx).findFirst({ where: { id: certificate.deviceId } });
-    if (!device || device.serialNumber !== proof.context.serialNumber) {
-      throw new SecurePackageError('FORBIDDEN', 'claim proof does not match the certificate device');
-    }
-    if (proof.kind === 'onboardingCsr') {
-      const request = await (
-        tx as unknown as {
-          onboardingRequest: {
-            findFirst(args: {
-              where: { id: string; serialNumber: string; status: string };
-            }): Promise<{ id: string } | null>;
-          };
-        }
-      ).onboardingRequest.findFirst({
-        where: { id: proof.context.requestId, serialNumber: device.serialNumber, status: 'APPROVED' },
-      });
-      if (!request) throw new SecurePackageError('FORBIDDEN', 'claim proof does not match the approved request');
-    }
+    const request = await tx.onboardingRequest.findFirst({
+      where: {
+        id: proof.context.requestId,
+        deviceId: certificate.deviceId,
+        serialNumber: proof.context.serialNumber,
+        status: 'APPROVED',
+        supersededAt: null,
+        certificates: { some: { id: certificate.id, status: 'PENDING_CLAIM' } },
+      },
+      select: { id: true },
+    });
+    if (!request) throw new SecurePackageError('FORBIDDEN', 'claim proof does not match the approved request');
   }
 }

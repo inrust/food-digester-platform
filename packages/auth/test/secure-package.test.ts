@@ -82,6 +82,7 @@ async function insertDeviceWithCertificate(
       manufacturer: 'Hiddenjoy',
       manufactureDate: new Date('2026-01-01'),
       status: 'APPROVED',
+      deviceId,
       csrPem: 'TEST_CSR',
       publicKeyFingerprint: 'a'.repeat(64),
     },
@@ -90,6 +91,7 @@ async function insertDeviceWithCertificate(
   await prisma.deviceCertificate.create({
     data: {
       id: certificateId,
+      onboardingRequestId: request.id,
       deviceId,
       fingerprint: `${certificateId}-fingerprint`,
       status: 'PENDING_CLAIM',

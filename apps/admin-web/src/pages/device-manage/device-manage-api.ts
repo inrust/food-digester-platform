@@ -114,3 +114,44 @@ export async function requestCertificateRotation(api: ApiClient, deviceId: strin
   );
   return response.data;
 }
+
+export interface BoardReleaseInput {
+  readonly productionRecord: string;
+  readonly publicKeyFingerprint: string;
+  readonly reason: string;
+}
+
+export interface BoardReuseView {
+  readonly serialNumber: string;
+  readonly revocationStatus: string | null;
+  readonly eligible: boolean;
+  readonly release:
+    | (BoardReleaseInput & {
+        readonly releasedAt: string;
+        readonly releasedBy: string;
+        readonly claimedAt: string | null;
+        readonly requests: ReadonlyArray<{
+          readonly id: string;
+          readonly deviceId: string | null;
+          readonly status: string;
+        }>;
+      })
+    | null;
+}
+
+export async function fetchBoardReuse(api: ApiClient, deviceId: string): Promise<BoardReuseView> {
+  const response = await api.request<{ data: BoardReuseView }>(`${devicePath(deviceId)}/retire/board-reuse`);
+  return response.data;
+}
+
+export async function releaseDeviceBoard(
+  api: ApiClient,
+  deviceId: string,
+  input: BoardReleaseInput,
+): Promise<BoardReuseView> {
+  const response = await api.request<{ data: BoardReuseView }>(`${devicePath(deviceId)}/retire/board-reuse`, {
+    method: 'POST',
+    body: input,
+  });
+  return response.data;
+}

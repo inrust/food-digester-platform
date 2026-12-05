@@ -205,7 +205,7 @@ describe('POST approve / reject', () => {
       req(superAdmin, { params: { requestId: planted.requestId }, headers: { 'If-Match': '1' } }),
     );
     assert.equal(res.status, 200);
-    const device = await prisma.device.findUniqueOrThrow({ where: { serialNumber: planted.serialNumber } });
+    const device = await prisma.device.findFirstOrThrow({ where: { serialNumber: planted.serialNumber } });
     assert.equal(device.lifecycleStatus, 'OnboardingApproved');
     assert.deepEqual(device.onboardingConfiguration, {
       heartbeatInterval: 60,

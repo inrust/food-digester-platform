@@ -407,6 +407,14 @@
             "type": "boolean",
             "description": "仅 RESET 申请返回。true 表示核验后的设备尚未重提"
           },
+          "boardReuse": {
+            "type": "object",
+            "required": ["sourceDeviceId", "productionRecord"],
+            "properties": {
+              "sourceDeviceId": { "type": "string" },
+              "productionRecord": { "type": "string" }
+            }
+          },
           "publicKeyFingerprint": {
             "type": "string",
             "pattern": "^[0-9a-f]{64}$",

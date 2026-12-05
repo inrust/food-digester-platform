@@ -14,6 +14,7 @@ import { DeviceStateError } from '@fdp/domain';
 import type { DbClient } from '@fdp/database';
 import { mapDbErrorToHttp } from '@fdp/database';
 import type { AdminHttpRequest, AdminHttpResponse } from '../onboarding/handler.js';
+import { getBoardReuse, releaseBoard } from './board-reuse.js';
 import { AdminRetirementError, retirementValidationFailed } from './errors.js';
 import { processRetirementIotRevocations, type RetirementCertificateRevoker } from './iot-revocation.js';
 import { forceCompleteRetirement, parseForceCompleteBody, parseRetireBody, retireDevice } from './service.js';
@@ -25,6 +26,8 @@ export interface AdminDeviceRetirementHandlerDeps {
 }
 
 export interface AdminDeviceRetirementHandlers {
+  boardReuse(req: AdminHttpRequest): Promise<AdminHttpResponse>;
+  releaseBoard(req: AdminHttpRequest): Promise<AdminHttpResponse>;
   retire(req: AdminHttpRequest): Promise<AdminHttpResponse>;
   forceComplete(req: AdminHttpRequest): Promise<AdminHttpResponse>;
 }
@@ -106,6 +109,27 @@ export function createAdminDeviceRetirementHandlers(
     },
   );
 
+  const boardReuse = withAuthorization<AdminHttpRequest, AdminHttpResponse>(
+    { permission: 'device:read' },
+    async (req) => ({
+      status: 200,
+      body: {
+        data: await getBoardReuse(deps.client, req.actor as ActorContext, requireDeviceId(req)),
+        meta: meta(req),
+      },
+    }),
+  );
+  const release = withAuthorization<AdminHttpRequest, AdminHttpResponse>(
+    { permission: 'device:write' },
+    async (req) => ({
+      status: 200,
+      body: {
+        data: await releaseBoard(deps.client, req.actor as ActorContext, requireDeviceId(req), req.body, now()),
+        meta: meta(req),
+      },
+    }),
+  );
+
   const wrap =
     (fn: (req: AdminHttpRequest) => Promise<AdminHttpResponse>) =>
     async (req: AdminHttpRequest): Promise<AdminHttpResponse> => {
@@ -116,5 +140,10 @@ export function createAdminDeviceRetirementHandlers(
       }
     };
 
-  return { retire: wrap(retire), forceComplete: wrap(forceComplete) };
+  return {
+    retire: wrap(retire),
+    forceComplete: wrap(forceComplete),
+    boardReuse: wrap(boardReuse),
+    releaseBoard: wrap(release),
+  };
 }

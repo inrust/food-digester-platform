@@ -129,6 +129,7 @@ async function plantApprovedRequest(): Promise<{ request: AdminOnboardingRequest
   const row = await prisma.onboardingRequest.create({
     data: {
       id: `req-prov-${seq}`,
+      deviceId,
       csrPem,
       publicKeyFingerprint: 'a'.repeat(64),
       serialNumber,
@@ -245,6 +246,7 @@ describe('ProvisioningService', () => {
     await prisma.deviceCertificate.create({
       data: {
         id: 'cert-orphan',
+        onboardingRequestId: request.id,
         deviceId,
         fingerprint: 'orphan-fp',
         status: 'PENDING_CLAIM',

@@ -138,10 +138,15 @@ describe('无预置 Token 的 CSR Onboarding', () => {
         })
       ).body,
     ).toEqual({ status: 'REJECTED', reason: 'QA-02 rejected fixture' });
-    await prisma.onboardingRequest.update({ where: { id: requestId }, data: { status: 'APPROVED' } });
+    await prisma.onboardingRequest.update({
+      where: { id: requestId },
+      data: { status: 'APPROVED', deviceId: 'dev-csr-1' },
+    });
     await prisma.deviceCertificate.create({
       data: {
         id: 'cert-csr-1',
+        onboardingRequestId: requestId,
+        publicKeyFingerprint: stored.publicKeyFingerprint,
         deviceId: 'dev-csr-1',
         fingerprint: 'a'.repeat(64),
         status: 'PENDING_CLAIM',
@@ -248,7 +253,10 @@ describe('无预置 Token 的 CSR Onboarding', () => {
         query: { requestId: id },
         requestId: 'api-reapply-status',
       });
-    expect((await pollWith(requestId, keys.privateKey)).status).toBe(401);
+    expect(await pollWith(requestId, keys.privateKey)).toMatchObject({
+      status: 200,
+      body: { status: 'REJECTED', reason: 'ONBOARDING_TIMEOUT' },
+    });
     expect((await pollWith(newId, keys.privateKey)).status).toBe(401);
     expect(await pollWith(newId, otherKeys.privateKey)).toMatchObject({ status: 200, body: { status: 'PENDING' } });
   });
@@ -320,7 +328,7 @@ describe('无预置 Token 的 CSR Onboarding', () => {
     expect((await admin.approve(reset)).status).toBe(409);
     expect((await submit(csrPem)).status).toBe(409);
     expect(await prisma.onboardingProvisioningJob.findUnique({ where: { requestId } })).toBeNull();
-    expect(await prisma.device.findUnique({ where: { serialNumber } })).toBeNull();
+    expect(await prisma.device.findFirst({ where: { serialNumber } })).toBeNull();
 
     const attempts = await Promise.all([submit(newCsr), submit(newCsr), submit(csrPem)]);
     expect(attempts.map(({ status }) => status).sort()).toEqual([201, 409, 409]);

@@ -82,7 +82,7 @@
       },
       {
         "file": "admin-device-retirement-api.json",
-        "sha256": "b026ef6dfd1e4861236fb18d5629e38e9f1a9c1eae189e2d6918dc977cc6208c",
+        "sha256": "942691d4bcde03f61066c592339d61f398aa930fd2c6992e5dcc74e81f6135d8",
         "status": "implemented"
       },
       {
@@ -112,7 +112,7 @@
       },
       {
         "file": "admin-onboarding-api.json",
-        "sha256": "2324575d0ed0558b998d8a0360c6447cd1938d826fc8b094c8f0617776fcf741",
+        "sha256": "fc0364d274f5f1d39eec7a180b3f8084c6fd57ddc229c5893d8f9300137c13e3",
         "status": "implemented"
       },
       {
@@ -4979,6 +4979,214 @@
           }
         },
         "x-source-document": "admin-device-console-api.json",
+        "x-contract-status": "implemented"
+      }
+    },
+    "/api/v1/admin/devices/{deviceId}/retire/board-reuse": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "getDeviceBoardReuse",
+        "summary": "查询退役设备的主板复用状态",
+        "description": "仅 PlatformSuperAdmin。",
+        "security": [
+          {
+            "CognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "主板复用状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDeviceRetirementApi__BoardReuseSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "输入无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "设备不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "放行条件未满足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器内部错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-source-document": "admin-device-retirement-api.json",
+        "x-contract-status": "implemented"
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "releaseDeviceBoard",
+        "summary": "放行退役设备的主板用于新整机",
+        "description": "仅 PlatformSuperAdmin。",
+        "security": [
+          {
+            "CognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminDeviceRetirementApi__BoardReuseReleaseInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "主板复用状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDeviceRetirementApi__BoardReuseSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "输入无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "设备不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "放行条件未满足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器内部错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-source-document": "admin-device-retirement-api.json",
         "x-contract-status": "implemented"
       }
     },
@@ -17954,6 +18162,155 @@
           }
         }
       },
+      "AdminDeviceRetirementApi__BoardReuseReleaseInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "productionRecord",
+          "publicKeyFingerprint",
+          "reason"
+        ],
+        "properties": {
+          "productionRecord": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "publicKeyFingerprint": {
+            "type": "string",
+            "pattern": "^[A-Fa-f0-9]{64}$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      },
+      "AdminDeviceRetirementApi__BoardReuseRelease": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "productionRecord",
+          "publicKeyFingerprint",
+          "reason",
+          "sourceDeviceId",
+          "serialNumber",
+          "releasedBy",
+          "releasedAt",
+          "claimedAt",
+          "requests"
+        ],
+        "properties": {
+          "productionRecord": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "publicKeyFingerprint": {
+            "type": "string",
+            "pattern": "^[A-Fa-f0-9]{64}$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "sourceDeviceId": {
+            "type": "string"
+          },
+          "serialNumber": {
+            "type": "string"
+          },
+          "releasedBy": {
+            "type": "string"
+          },
+          "releasedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "claimedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "deviceId",
+                "status"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "deviceId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "AdminDeviceRetirementApi__BoardReuseSuccess": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "serialNumber",
+              "revocationStatus",
+              "eligible",
+              "release"
+            ],
+            "properties": {
+              "serialNumber": {
+                "type": "string"
+              },
+              "revocationStatus": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "eligible": {
+                "type": "boolean"
+              },
+              "release": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AdminDeviceRetirementApi__BoardReuseRelease"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ResponseMeta"
+          }
+        }
+      },
       "AdminDeviceRetirementApi__RetireRequest": {
         "type": "object",
         "required": [
@@ -20086,6 +20443,21 @@
           "resetAwaitingSubmission": {
             "type": "boolean",
             "description": "仅 RESET 申请返回。true 表示核验后的设备尚未重提"
+          },
+          "boardReuse": {
+            "type": "object",
+            "required": [
+              "sourceDeviceId",
+              "productionRecord"
+            ],
+            "properties": {
+              "sourceDeviceId": {
+                "type": "string"
+              },
+              "productionRecord": {
+                "type": "string"
+              }
+            }
           },
           "publicKeyFingerprint": {
             "type": "string",

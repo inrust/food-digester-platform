@@ -58,7 +58,7 @@ interface CertificateRow {
 
 interface OnboardingRequestRow {
   readonly id: string;
-  readonly serialNumber: string;
+  readonly deviceId: string | null;
   readonly status: string;
   readonly onboardingDeadlineAt: Date | null;
   readonly timedOutAt: Date | null;
@@ -164,19 +164,24 @@ export async function completeOnboardingOnFirstHeartbeat(
         throw new DeviceStateError('FORBIDDEN', 'Heartbeat 证书与设备不匹配');
       }
 
-      if (!device.serialNumber) throw new DeviceStateError('VALIDATION_FAILED', '设备缺少序列号');
       const raw = tx as unknown as {
         $queryRawUnsafe<T>(query: string, ...values: unknown[]): Promise<T>;
       };
       await raw.$queryRawUnsafe(
         `SELECT id FROM onboarding_requests
-             WHERE serial_number = $1 AND status = 'APPROVED'
+             WHERE device_id = $1 AND status = 'APPROVED' AND superseded_at IS NULL
              ORDER BY reviewed_at DESC NULLS LAST, created_at DESC
              LIMIT 1 FOR UPDATE`,
-        device.serialNumber,
+        device.id,
       );
       const request = await onboardingRequests(tx).findFirst({
-        where: { serialNumber: device.serialNumber, status: 'APPROVED', timedOutAt: null },
+        where: {
+          deviceId: device.id,
+          status: 'APPROVED',
+          supersededAt: null,
+          timedOutAt: null,
+          certificates: { some: { id: certificate.id } },
+        },
         orderBy: [{ reviewedAt: 'desc' }, { createdAt: 'desc' }],
       });
       if (!request?.onboardingDeadlineAt) {
@@ -368,6 +373,7 @@ export async function evaluateOnboardingDeadlines(
   const limit = options.limit ?? 50;
   const rows = await onboardingRequests(deps.client).findMany({
     where: {
+      supersededAt: null,
       OR: [
         { status: 'APPROVED', onboardingDeadlineAt: { lte: at }, timedOutAt: null },
         { status: 'TIMED_OUT', revocationCompletedAt: null },
@@ -383,7 +389,7 @@ export async function evaluateOnboardingDeadlines(
   let failed = 0;
 
   for (const row of rows) {
-    const device = await devices(deps.client).findFirst({ where: { serialNumber: row.serialNumber } });
+    const device = row.deviceId ? await devices(deps.client).findFirst({ where: { id: row.deviceId } }) : null;
     if (!device) {
       skipped += 1;
       continue;
@@ -391,6 +397,7 @@ export async function evaluateOnboardingDeadlines(
     const certificate = await certificates(deps.client).findFirst({
       where: {
         deviceId: device.id,
+        onboardingRequestId: row.id,
         ...(row.status === 'APPROVED' ? { status: 'PENDING_CLAIM' } : { status: 'REVOKED', revokedAt: null }),
       },
       orderBy: { createdAt: 'desc' },
@@ -404,7 +411,13 @@ export async function evaluateOnboardingDeadlines(
       try {
         const changed = await withTransaction(deps.client, async (tx) => {
           const requestUpdate = await onboardingRequests(tx).updateMany({
-            where: { id: row.id, status: 'APPROVED', onboardingDeadlineAt: { lte: at }, timedOutAt: null },
+            where: {
+              id: row.id,
+              status: 'APPROVED',
+              supersededAt: null,
+              onboardingDeadlineAt: { lte: at },
+              timedOutAt: null,
+            },
             data: {
               status: ONBOARDING_TIMEOUT_POLICY.timeoutDisposition.internalRequestStatus,
               rejectReason: ONBOARDING_TIMEOUT_POLICY.timeoutDisposition.externalReason,

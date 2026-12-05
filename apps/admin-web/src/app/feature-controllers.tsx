@@ -379,6 +379,7 @@ export function DeviceManageController({
   };
   return (
     <DeviceManagePage
+      boardReuseApi={api}
       role={roleOf(session)}
       device={device}
       loading={loading}

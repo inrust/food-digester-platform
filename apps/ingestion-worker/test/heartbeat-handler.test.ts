@@ -87,7 +87,7 @@ async function plantDevice(
   });
   if (options.withPackage) await securePackage.storePackage(certificateId, Buffer.from('{}'));
   if ((options.lifecycleStatus ?? 'Active') === 'OnboardingApproved') {
-    await prisma.onboardingRequest.create({
+    const request = await prisma.onboardingRequest.create({
       data: {
         csrPem: 'TEST_CSR',
         publicKeyFingerprint: 'a'.repeat(64),
@@ -98,9 +98,11 @@ async function plantDevice(
         manufacturer: 'Hiddenjoy',
         manufactureDate: new Date('2026-01-01T00:00:00Z'),
         status: 'APPROVED',
+        deviceId,
         onboardingDeadlineAt: new Date(NOW.getTime() + DAY_MS),
       },
     });
+    await prisma.deviceCertificate.update({ where: { id: certificateId }, data: { onboardingRequestId: request.id } });
   }
   return { deviceId, customerId: customer.id, certificateId, fingerprint };
 }

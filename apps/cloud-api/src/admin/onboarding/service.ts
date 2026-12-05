@@ -18,6 +18,7 @@ import { randomUUID } from 'node:crypto';
 import { audited } from '@fdp/database';
 import { defaultConfigurationPayload, transitionLifecycle } from '@fdp/domain';
 import { claimDevicePublicKey, type ActorContext } from '@fdp/auth';
+import { lockOnboardingSerial } from '../../onboarding/repository.js';
 import { deviceConflict, requestNotFound, validationFailed, versionConflict } from './errors.js';
 import { findOnboardingRequestById, reviewOnboardingRequestWithVersion } from './repository.js';
 import type { AdminOnboardingRequestRecord } from './repository.js';
@@ -122,6 +123,7 @@ export async function reviewOnboardingRequest(
     async (tx) => {
       const request = await findOnboardingRequestById(tx, input.requestId);
       if (!request) throw requestNotFound();
+      await lockOnboardingSerial(tx, request.serialNumber);
 
       // 条件更新：并发/重复审批最多一个成功
       const updated = await reviewOnboardingRequestWithVersion(tx, input.requestId, input.ifMatchVersion, {
@@ -131,7 +133,36 @@ export async function reviewOnboardingRequest(
         reviewedAt: now,
       });
 
-      let device = await devices(tx).findFirst({ where: { serialNumber: request.serialNumber } });
+      let device = await devices(tx).findFirst({
+        where: { serialNumber: request.serialNumber, boardReleasedAt: null },
+      });
+      if (request.boardReuseReleaseId) {
+        const release = await tx.boardReuseRelease.findUnique({
+          where: { sourceDeviceId: request.boardReuseReleaseId },
+        });
+        if (
+          !release?.claimedAt ||
+          release.serialNumber !== request.serialNumber ||
+          device?.id === release.sourceDeviceId
+        ) {
+          throw deviceConflict('The request is missing a valid board reuse release');
+        }
+      }
+      if (
+        request.boardReuseReleaseId &&
+        device &&
+        !(await tx.onboardingRequest.findFirst({
+          where: {
+            boardReuseReleaseId: request.boardReuseReleaseId,
+            deviceId: device.id,
+            status: 'TIMED_OUT',
+            supersededAt: { not: null },
+          },
+          select: { id: true },
+        }))
+      ) {
+        throw deviceConflict('A different device already occupies the board');
+      }
       if (!device && input.decision === 'reject') return updated;
       if (!device) {
         device = await devices(tx).create({
@@ -186,6 +217,7 @@ export async function reviewOnboardingRequest(
         });
       }
       if (input.decision === 'approve') {
+        await tx.onboardingRequest.update({ where: { id: updated.id }, data: { deviceId: device.id } });
         await provisioningJobs(tx).create({
           data: {
             requestId: updated.id,
@@ -244,6 +276,8 @@ export async function resetOnboardingRequest(
     async (tx) => {
       const request = await findOnboardingRequestById(tx, input.requestId);
       if (!request) throw requestNotFound();
+      await lockOnboardingSerial(tx, request.serialNumber);
+      if (request.supersededAt) throw deviceConflict('The request has already been superseded');
       if (request.version !== input.ifMatchVersion) throw versionConflict();
       const awaitingSubmission = request.status === 'RESET' && Boolean(request.resetPublicKeyFingerprint);
       if (request.status !== 'PENDING' && request.status !== 'REJECTED' && !awaitingSubmission) {
@@ -274,7 +308,7 @@ export async function resetOnboardingRequest(
 
       const [device] = await tx.$queryRaw<{ id: string; lifecycleStatus: string }[]>`
         SELECT id, lifecycle_status AS "lifecycleStatus"
-        FROM devices WHERE serial_number = ${request.serialNumber}
+        FROM devices WHERE serial_number = ${request.serialNumber} AND board_released_at IS NULL
         FOR UPDATE
       `;
       if (device && device.lifecycleStatus !== 'PendingOnboarding') {

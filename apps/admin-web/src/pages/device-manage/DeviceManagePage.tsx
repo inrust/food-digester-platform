@@ -1,3 +1,5 @@
+import type { ApiClient } from '../../api/http-client.js';
+import { BoardReusePanel } from './BoardReusePanel.js';
 import { deviceLabel } from '../devices/device-identity.js';
 import { DeviceFirmwareValue } from '../devices/DeviceFirmwareValue.js';
 import { deviceLicenseBadge } from '../devices/device-readout.js';
@@ -55,6 +57,7 @@ type AssignmentSiteOption = FilterOption & {
 
 export interface DeviceManagePageProps {
   readonly role: Role;
+  readonly boardReuseApi?: ApiClient;
   /** 当前设备；null = 未加载完成。 */
   readonly device: DeviceView | null;
   readonly loading?: boolean;
@@ -91,6 +94,7 @@ export interface DeviceManagePageProps {
 type PendingAction = 'suspend' | 'reactivate' | 'retire' | 'forceComplete';
 export function DeviceManagePage({
   role,
+  boardReuseApi,
   device,
   loading = false,
   loadError,
@@ -388,6 +392,14 @@ export function DeviceManagePage({
                   {translate('page.b2426c60f69f')}
                 </p>
               )}
+              {role === 'PlatformSuperAdmin' && boardReuseApi ? (
+                <BoardReusePanel
+                  key={device.id}
+                  api={boardReuseApi}
+                  deviceId={device.id}
+                  retirementStatus={retirement?.status ?? ''}
+                />
+              ) : null}
             </section>
           ) : null}
         </section>

@@ -77,7 +77,7 @@ export async function processOnboardingProvisioningJobs(
   const staleBefore = new Date(now.getTime() - leaseSeconds * 1000);
   const candidates = await jobs(deps.client).findMany({
     where: {
-      request: { status: 'APPROVED', onboardingDeadlineAt: null },
+      request: { status: 'APPROVED', supersededAt: null, onboardingDeadlineAt: null },
       OR: [
         { status: { in: ['PENDING', 'RETRY'] }, nextAttemptAt: { lte: now } },
         { status: 'PROCESSING', lastAttemptAt: { lte: staleBefore } },

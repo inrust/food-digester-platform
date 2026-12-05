@@ -9,6 +9,7 @@ export interface OnboardingRequestView {
   readonly requestId: string;
   readonly resetAwaitingSubmission?: boolean;
   readonly serialNumber: string;
+  readonly boardReuse?: { readonly sourceDeviceId: string; readonly productionRecord: string };
   readonly publicKeyFingerprint?: string | null;
   readonly submittedBy: string;
   readonly model: string;

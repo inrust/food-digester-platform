@@ -225,6 +225,14 @@ export function OnboardingReviewPanel({
               </dd>
               <dt>{translate('page.09dd3737f0c0')}</dt>
               <dd data-testid="detail-submitted-by">{request.submittedBy}</dd>
+              {request.boardReuse ? (
+                <>
+                  <dt>{translate('boardReuse.sourceDevice')}</dt>
+                  <dd>{request.boardReuse.sourceDeviceId}</dd>
+                  <dt>{translate('boardReuse.production')}</dt>
+                  <dd>{request.boardReuse.productionRecord}</dd>
+                </>
+              ) : null}
               {request.publicKeyFingerprint ? (
                 <>
                   <dt>{translate('page.d35c11f5fa20')}</dt>

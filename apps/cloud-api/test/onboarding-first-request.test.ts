@@ -85,7 +85,7 @@ describe('设备先申请，管理员后审核', () => {
     const request = await db.prisma.onboardingRequest.findFirstOrThrow({ where: { serialNumber: body.serialNumber } });
     const response = await approve(request.id);
     expect(response.status).toBe(200);
-    const device = await db.prisma.device.findUniqueOrThrow({ where: { serialNumber: body.serialNumber } });
+    const device = await db.prisma.device.findFirstOrThrow({ where: { serialNumber: body.serialNumber } });
     expect(device.lifecycleStatus).toBe('OnboardingApproved');
     expect(
       await db.prisma.devicePublicKey.findFirst({ where: { fingerprint: request.publicKeyFingerprint } }),
@@ -95,13 +95,13 @@ describe('设备先申请，管理员后审核', () => {
     });
   });
 
-  test('撤证完成后并发重提只保留一个新申请，且可重新审批同一设备', async () => {
+  test('撤证完成后并发重提仅一个新申请且保留旧申请，且可重新审批同一设备', async () => {
     const serialNumber = 'SN-FIRST-REAPPLY';
     const { csrPem: initialCsrPem } = csrFixture('original-request');
     expect((await submit(serialNumber, { csrPem: initialCsrPem })).status).toBe(201);
     const original = await db.prisma.onboardingRequest.findFirstOrThrow({ where: { serialNumber } });
     expect((await approve(original.id)).status).toBe(200);
-    const device = await db.prisma.device.findUniqueOrThrow({ where: { serialNumber } });
+    const device = await db.prisma.device.findFirstOrThrow({ where: { serialNumber } });
     const timeout = new Date();
     await db.prisma.onboardingRequest.update({
       where: { id: original.id },
@@ -138,7 +138,7 @@ describe('设备先申请，管理员后审核', () => {
     const { csrPem } = csrFixture('resubmitted-request');
     const responses = await Promise.all(Array.from({ length: 5 }, () => submit(serialNumber, { csrPem })));
     expect(responses.map((response) => response.status).sort()).toEqual([201, 409, 409, 409, 409]);
-    const latest = await db.prisma.onboardingRequest.findFirstOrThrow({ where: { serialNumber } });
+    const latest = await db.prisma.onboardingRequest.findFirstOrThrow({ where: { serialNumber, supersededAt: null } });
     expect(responses.find((response) => response.status === 201)?.body).toEqual({
       requestId: latest.id,
       status: 'PENDING',
@@ -155,18 +155,21 @@ describe('设备先申请，管理员后审核', () => {
       revocationCompletedAt: null,
     });
     expect(latest.publicKeyFingerprint).not.toBe(original.publicKeyFingerprint);
-    expect(await db.prisma.onboardingRequest.findUnique({ where: { id: original.id } })).toBeNull();
-    expect(await db.prisma.onboardingProofNonce.count({ where: { requestId: original.id } })).toBe(0);
-    expect(await db.prisma.onboardingProvisioningJob.count({ where: { requestId: original.id } })).toBe(0);
+    expect(await db.prisma.onboardingRequest.findUnique({ where: { id: original.id } })).toMatchObject({
+      status: 'TIMED_OUT',
+      supersededAt: expect.any(Date),
+    });
+    expect(await db.prisma.onboardingProofNonce.count({ where: { requestId: original.id } })).toBe(1);
+    expect(await db.prisma.onboardingProvisioningJob.count({ where: { requestId: original.id } })).toBe(1);
     expect(await db.prisma.onboardingProvisioningJob.count({ where: { requestId: latest.id } })).toBe(0);
     expect(
       await db.prisma.auditLog.findFirst({
         where: { objectId: original.id, action: 'onboarding.request.resubmit' },
       }),
     ).toMatchObject({ afterValue: { requestId: latest.id } });
-    expect((await approve(original.id)).status).toBe(404);
+    expect((await approve(original.id)).status).toBe(409);
     expect((await approve(latest.id)).status).toBe(200);
-    expect(await db.prisma.device.findUniqueOrThrow({ where: { serialNumber } })).toMatchObject({
+    expect(await db.prisma.device.findFirstOrThrow({ where: { serialNumber } })).toMatchObject({
       id: device.id,
       lifecycleStatus: 'OnboardingApproved',
     });
