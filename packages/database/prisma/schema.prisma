@@ -127,6 +127,7 @@ model UserScope {
 model Device {
   id              String   @id // 设备 ID，Onboarding 审批通过后签发
   serialNumber    String   @unique @map("serial_number")
+  boardReleasedAt DateTime? @map("board_released_at") @db.Timestamptz
   model           String
   hardwareVersion String   @map("hardware_version")
   manufacturer    String
@@ -156,6 +157,10 @@ model Device {
   publicKeys       DevicePublicKey[]
   configurationDeliveries ConfigurationDelivery[]
 
+  onboardingRequests OnboardingRequest[]
+  boardReuseRelease BoardReuseRelease?
+
+  @@index([serialNumber])
   @@map("devices")
 }
 
@@ -279,11 +284,35 @@ model OnboardingRequest {
   version                   Int       @default(1) // 乐观锁（If-Match，BE-ONB-02）
   createdAt                 DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
+  deviceId         String? @map("device_id")
+  supersededAt     DateTime? @map("superseded_at") @db.Timestamptz
+  boardReuseReleaseId String? @map("board_reuse_release_id")
+  device           Device? @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+  boardReuseRelease BoardReuseRelease? @relation(fields: [boardReuseReleaseId], references: [sourceDeviceId], onDelete: Restrict)
+  certificates     DeviceCertificate[]
   provisioningJob OnboardingProvisioningJob?
   proofNonces     OnboardingProofNonce[]
-  // 部分唯一索引保证每个序列号仅有一个当前申请。已重提的 RESET 记录保留为历史。
+  // 部分唯一索引保证每个序列号仅有一个当前申请，已取代的申请保留为历史。
 
+  @@index([deviceId])
+  @@index([boardReuseReleaseId])
   @@map("onboarding_requests")
+}
+
+/// Retired board release. One authorization can start one onboarding sequence.
+model BoardReuseRelease {
+  sourceDeviceId       String    @id @map("source_device_id")
+  serialNumber         String    @map("serial_number")
+  productionRecord     String    @map("production_record")
+  publicKeyFingerprint String    @map("public_key_fingerprint")
+  reason               String
+  releasedBy           String    @map("released_by")
+  releasedAt           DateTime  @map("released_at") @db.Timestamptz
+  claimedAt            DateTime? @map("claimed_at") @db.Timestamptz
+  sourceDevice         Device    @relation(fields: [sourceDeviceId], references: [id])
+  requests             OnboardingRequest[]
+
+  @@map("board_reuse_releases")
 }
 
 /// 新版 Onboarding 状态轮询的请求随机数；唯一约束阻止签名重放。
@@ -322,6 +351,8 @@ model OnboardingProvisioningJob {
 }
 
 model DeviceCertificate {
+  onboardingRequestId    String? @map("onboarding_request_id")
+  onboardingRequest      OnboardingRequest? @relation(fields: [onboardingRequestId], references: [id])
   id                      String    @id // certificateId
   deviceId                String    @map("device_id")
   fingerprint             String    @unique
@@ -364,6 +395,7 @@ model DeviceCertificate {
   @@index([iotDeactivationPending, revokedAt])
   @@index([rotationConfirmedAt, rotationDeadlineAt])
   @@index([recoveryState, recoveryRequestedAt])
+  @@index([onboardingRequestId])
   @@map("device_certificates")
 }
 
