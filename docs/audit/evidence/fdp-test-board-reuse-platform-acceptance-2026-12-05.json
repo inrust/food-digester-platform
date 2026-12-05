@@ -1,0 +1,99 @@
+{
+  "kind": "fdp-test-board-reuse-platform-acceptance/v1",
+  "environment": "fdp-test",
+  "result": "PASS",
+  "scope": [
+    "database-expansion",
+    "backend-deployment",
+    "database-cutover",
+    "administrator-entry-visibility"
+  ],
+  "sourceReceipts": {
+    "expansion": {
+      "file": "fdp-test-board-reuse-expand-5074e572-execution-receipt.json",
+      "sha256": "a4608b00f86c87f88ce58b2cf029db5bbc33c0fbcb27aaec486264500434c4a1"
+    },
+    "deployment": {
+      "file": "fdp-test-board-reuse-53738282-deployment-receipt.json",
+      "sha256": "d35576cf052025404eaddc16f089dd6cd374d166dd6e3ff87720e858ffe730ff"
+    },
+    "cutoverAndAdministratorUi": {
+      "file": "fdp-test-board-reuse-enable-760f7394-execution-receipt.json",
+      "sha256": "6135a9b020fc85a85e253a7129eeb2dbbbd356091336d8876eb74b39b7e6e532"
+    }
+  },
+  "database": {
+    "expansion": {
+      "result": "PASS",
+      "sourceCommit": "5074e57269c9316da72ed384685853b1cfd2658b",
+      "artifactZipSha256": "d7cbbeb828cab709948b77789c27aa098b139da9b62041f66d59472b435e0234",
+      "sourceVersion": "ZWcXOXpQHbYfAhidcLoWXPj7cercLhnZ",
+      "buildId": "fdp-test-migration-runner:c822aa50-6311-4f1e-a6df-65cf1de4364f",
+      "completedAt": "2026-12-05T19:02:57.816000+08:00",
+      "readbackBuildId": "fdp-test-qa09-readonly-runner:f74644e6-ec8a-4a69-ae17-5e0bf0abd64e",
+      "applied": 53,
+      "unfinished": 0,
+      "fullSerialUniqueIndexPresent": true
+    },
+    "cutover": {
+      "result": "PASS",
+      "sourceCommit": "760f73941754de4a3c308f39b19766f27c0e9a19",
+      "artifactZipSha256": "5bd83d31fa87f4c3974f02d06ae7532023734d8b738f1113d4c5a0bd3713160f",
+      "sourceVersion": "6c5d4zAo8PGNbkd4uGSBjlHmX4.ogfzG",
+      "buildId": "fdp-test-migration-runner:32be4f83-aa14-425a-9064-eb65a105a8bd",
+      "completedAt": "2026-12-05T20:47:20.143000+08:00",
+      "readbackBuildId": "fdp-test-qa09-readonly-runner:496d64f1-985f-47f2-a14f-e2f06db57cf1",
+      "readbackAt": "2026-12-05T12:49:37.021Z",
+      "applied": 54,
+      "unfinished": 0,
+      "pendingCount": 0,
+      "removedIndex": "devices_serial_number_key",
+      "currentBoardUniqueIndex": "CREATE UNIQUE INDEX devices_current_board_key ON public.devices USING btree (serial_number) WHERE (board_released_at IS NULL)",
+      "duplicateCurrentSerialGroups": 0
+    }
+  },
+  "backendDeployment": {
+    "result": "PASS",
+    "featureCommit": "760f73941754de4a3c308f39b19766f27c0e9a19",
+    "deployedCommit": "5373828255b0ac4e3c9d77b5e3857ef5428a3b54",
+    "testOnlyFollowupCommits": [
+      "c6064ac2c72d37e7e88cb682ecd00d5a0e1d1894",
+      "5373828255b0ac4e3c9d77b5e3857ef5428a3b54"
+    ],
+    "completedAt": "2026-12-05T11:59:17Z",
+    "lambdaFunctionsUpdated": 8,
+    "workflowRuns": [
+      {
+        "workflowName": "Deploy test API",
+        "conclusion": "success",
+        "url": "https://github.com/inrust/food-digester-platform/actions/runs/47513895863"
+      },
+      {
+        "workflowName": "CI",
+        "conclusion": "success",
+        "url": "https://github.com/inrust/food-digester-platform/actions/runs/47513895862"
+      }
+    ],
+    "oldInvocationWindowWaitSeconds": 403.533,
+    "jobsAtReadback": {
+      "processing": 0,
+      "pending": 0,
+      "retry": 0,
+      "latest_processing_attempt": null
+    }
+  },
+  "administratorUi": {
+    "result": "PASS",
+    "amplifyJob": "195",
+    "deployedCommit": "5373828255b0ac4e3c9d77b5e3857ef5428a3b54",
+    "checkedAt": "2026-12-05T20:56:57+08:00",
+    "role": "PlatformSuperAdmin",
+    "lifecycleLabel": "已退役",
+    "cloudRevocationLabel": "云端停证已完成",
+    "buttonLabel": "放行主板用于新整机",
+    "buttonVisible": true,
+    "buttonEnabled": true,
+    "buttonClicked": false,
+    "boardReleaseSubmitted": false
+  }
+}
