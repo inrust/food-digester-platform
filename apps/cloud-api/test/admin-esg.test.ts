@@ -138,7 +138,7 @@ async function plantCalcVersion() {
 }
 
 async function plantSummary(
-  tenant: { customerId: string; deviceId: string },
+  tenant: { customerId: string; deviceId: string; siteId: string },
   dayOffset: number,
   versionId: string,
   feeding: number,
@@ -147,6 +147,7 @@ async function plantSummary(
     data: {
       deviceId: tenant.deviceId,
       customerId: tenant.customerId,
+      siteId: tenant.siteId,
       summaryDate: new Date(Date.UTC(2026, 7, 1) + dayOffset * DAY_MS),
       feedingWeightKg: feeding,
       dischargeWeightKg: feeding - 2,
@@ -160,11 +161,12 @@ async function plantSummary(
   });
 }
 
-async function plantHourly(tenant: { customerId: string; deviceId: string }, hourOffset: number) {
+async function plantHourly(tenant: { customerId: string; deviceId: string; siteId: string }, hourOffset: number) {
   return prisma.telemetryHourly.create({
     data: {
       deviceId: tenant.deviceId,
       customerId: tenant.customerId,
+      siteId: tenant.siteId,
       bucketStart: new Date(Date.UTC(2026, 7, 20, hourOffset)),
       sampleCount: 12,
       completenessPct: 75.5,
@@ -173,12 +175,17 @@ async function plantHourly(tenant: { customerId: string; deviceId: string }, hou
   });
 }
 
-async function plantReport(tenant: { customerId: string; deviceId: string }, reportType: string, versionId: string) {
+async function plantReport(
+  tenant: { customerId: string; deviceId: string; siteId: string },
+  reportType: string,
+  versionId: string,
+) {
   seq += 1;
   return prisma.esgReport.create({
     data: {
       deviceId: tenant.deviceId,
       customerId: tenant.customerId,
+      siteId: tenant.siteId,
       reportType,
       periodStartTime: new Date(Date.UTC(2026, 7, 25, seq % 24)),
       periodEndTime: new Date(Date.UTC(2026, 7, 25, (seq % 24) + 1)),
@@ -288,6 +295,110 @@ describe('ESG 查询', () => {
     assert.ok(versions.data.length >= 1);
     assert.ok(versions.data.every((v) => typeof v.version === 'string'));
   });
+});
+
+async function verifyReportScope(
+  actor: ActorContext,
+  filters: Record<string, string>,
+  expected: string[],
+  beforeWorker?: () => Promise<void>,
+) {
+  const { h, deps, ports } = handlers();
+  const listed = await h.listReports(req(actor, { query: filters }));
+  assert.equal(listed.status, 200);
+  assert.deepEqual((listed.body as ListBody).data.map((row) => row.deviceId).sort(), expected);
+  const created = await h.createExport(req(actor, { body: { dataset: 'REPORTS', ...filters } }));
+  assert.equal(created.status, 202);
+  const { exportId } = (created.body as DataBody).data;
+  await beforeWorker?.();
+  const done = await processEsgExportJob(deps, exportId);
+  assert.equal(done.status, 'COMPLETED');
+  assert.equal(done.rowCount, expected.length);
+  const [header, ...rows] = ports.stored
+    .get('esg-exports/' + exportId + '.csv')!
+    .trimEnd()
+    .split('\r\n');
+  const index = header!.split(',').indexOf('reportId');
+  assert.deepEqual(
+    rows.map((row) => row.split(',')[index]).sort(),
+    (listed.body as ListBody).data.map((row) => row.reportId).sort(),
+  );
+  return done.filters as Record<string, unknown>;
+}
+
+test('ESG 站点与设备取交集，迁站前的报告按记录归属查询和导出', async () => {
+  const tenant = await plantTenant('ESG-INTERSECTION');
+  const version = await plantCalcVersion();
+  const peer = tenant.deviceId + '-peer';
+  await prisma.device.create({
+    data: {
+      id: peer,
+      serialNumber: 'SN-' + peer,
+      customerId: tenant.customerId,
+      siteId: tenant.siteId,
+      model: 'BNX-100',
+      hardwareVersion: 'HW1.0',
+      manufacturer: 'Hiddenjoy',
+      manufactureDate: NOW,
+      lifecycleStatus: 'Active',
+    },
+  });
+  await plantReport(tenant, 'DAILY', version.id);
+  await plantReport({ ...tenant, deviceId: peer }, 'DAILY', version.id);
+  const both = { siteId: tenant.siteId, deviceId: tenant.deviceId };
+  await verifyReportScope(tenant.customerAdmin, both, [tenant.deviceId]);
+  const other = await prisma.site.create({ data: { customerId: tenant.customerId, name: 'New site' } });
+  await prisma.device.update({ where: { id: tenant.deviceId }, data: { siteId: other.id } });
+  await verifyReportScope(tenant.customerAdmin, both, [tenant.deviceId]);
+  await verifyReportScope(tenant.customerAdmin, { ...both, siteId: other.id }, []);
+  await verifyReportScope(tenant.customerAdmin, { siteId: tenant.siteId }, [tenant.deviceId, peer]);
+});
+
+test('区域与子区域对查询和 CSV 同时生效，客户隔离，排队期间保留原站点集合', async () => {
+  const a = await plantTenant('ESG-EAST');
+  const b = await plantTenant('ESG-OTHER');
+  const version = await plantCalcVersion();
+  const east = { region: 'East', subregion: 'District' };
+  await prisma.site.updateMany({ where: { id: { in: [a.siteId, b.siteId] } }, data: east });
+  const second = await prisma.site.create({
+    data: { customerId: a.customerId, name: 'East 2', region: 'East', subregion: 'Other' },
+  });
+  const north = await prisma.site.create({
+    data: { customerId: a.customerId, name: 'North', region: 'North', subregion: 'District' },
+  });
+  for (const siteId of [a.siteId, second.id, north.id]) await plantReport({ ...a, siteId }, 'DAILY', version.id);
+  await plantReport(a, 'CYCLE', version.id);
+  await plantReport(b, 'DAILY', version.id);
+  await verifyReportScope(a.customerAdmin, { region: 'East', reportType: 'DAILY' }, [a.deviceId, a.deviceId]);
+  await verifyReportScope(a.customerAdmin, { ...east, siteId: north.id }, []);
+  await verifyReportScope(a.customerAdmin, { ...east, deviceId: b.deviceId, customerId: b.customerId }, []);
+  await verifyReportScope(superAdmin, { ...east, customerId: b.customerId }, [b.deviceId]);
+  await verifyReportScope(a.customerAdmin, { region: 'Empty' }, [], async () => {
+    await prisma.site.update({ where: { id: second.id }, data: { region: 'Empty' } });
+  });
+  const filters = await verifyReportScope(
+    a.customerAdmin,
+    { ...east, reportType: 'DAILY', customerId: b.customerId },
+    [a.deviceId],
+    async () => {
+      await prisma.site.update({ where: { id: a.siteId }, data: { region: 'Moved' } });
+      await prisma.site.update({ where: { id: north.id }, data: east });
+    },
+  );
+  assert.include(filters, { ...east, customerId: a.customerId, reportType: 'DAILY' });
+  assert.deepEqual(filters.siteIds, [a.siteId]);
+});
+
+test('导出只允许服务端确定区域内站点，拒绝非法报告类型和错误的区域参数', async () => {
+  const { h } = handlers();
+  for (const body of [
+    { dataset: 'REPORTS', siteIds: ['client-site'] },
+    { dataset: 'REPORTS', region: 42 },
+    { dataset: 'REPORTS', subregion: ' ' },
+    { dataset: 'REPORTS', reportType: 'WEEKLY' },
+    { dataset: 'DAILY_SUMMARY', reportType: 'DAILY' },
+  ])
+    assert.equal((await h.createExport(req(superAdmin, { body }))).status, 400);
 });
 
 describe('CSV 导出', () => {

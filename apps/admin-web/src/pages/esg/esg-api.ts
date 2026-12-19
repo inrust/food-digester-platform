@@ -19,6 +19,9 @@ export interface Page<T> {
 
 export interface EsgQueryFilter {
   readonly customerId?: string | null;
+  readonly region?: string | null;
+  readonly subregion?: string | null;
+  readonly reportType?: EsgReportType | null;
   readonly siteId?: string | null;
   readonly deviceId?: string | null;
   /** UTC ISO（由页面按后台时区日历日转换）。 */
@@ -51,14 +54,10 @@ export async function fetchEsgDailySummary(
 
 export async function fetchEsgReports(
   api: ApiClient,
-  filter: EsgQueryFilter & { reportType?: EsgReportType | null },
+  filter: EsgQueryFilter,
   cursor?: string,
 ): Promise<Page<EsgReportView>> {
-  const { reportType, ...rest } = filter;
-  return fetchPage<EsgReportView>(
-    api,
-    `/admin/esg/reports${buildQuery({ ...rest, reportType: reportType ?? null }, cursor)}`,
-  );
+  return fetchPage<EsgReportView>(api, `/admin/esg/reports${buildQuery({ ...filter }, cursor)}`);
 }
 
 export async function fetchEsgCalculationVersions(api: ApiClient): Promise<readonly EsgCalculationVersionView[]> {

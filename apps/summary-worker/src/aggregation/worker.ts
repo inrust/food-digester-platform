@@ -201,20 +201,23 @@ export function createAggregationWorker(deps: AggregationWorkerDeps) {
       observation?: AggregationRunObservation,
     ): Promise<AggregationRunResult> {
       const calculationVersionId = await ensureCalculationVersion();
-      const windowReceipts = (await db.ingestionReceipt.findMany({
-        where: { topicType: 'telemetry', occurredAt: { gte: window.from, lte: window.to } },
+      // 回看窗口只决定要更新哪些桶。读齐首尾 UTC 日，避免用半日数据覆盖整日值。
+      const fullDays = { gte: utcDay(window.from), lt: new Date(utcDay(window.to).getTime() + 86_400_000) };
+      const inWindow = (time: Date) => time >= window.from && time <= window.to;
+      const receipts = (await db.ingestionReceipt.findMany({
+        where: { topicType: 'telemetry', occurredAt: fullDays },
+        select: { deviceId: true, customerId: true, siteId: true, occurredAt: true, seq: true },
         orderBy: [{ deviceId: 'asc' }, { occurredAt: 'asc' }],
       })) as ReceiptRow[];
       const attributionKey = (r: ReceiptRow) => `${r.deviceId}|${r.customerId ?? ''}|${siteKey(r.siteId)}`;
-      const hourlyGroups = groupBy(
-        windowReceipts,
-        (r) => `${attributionKey(r)}|${hourFloor(r.occurredAt).toISOString()}`,
-      );
+      const byAttribution = groupBy(receipts, attributionKey);
+      const byDay = groupBy(receipts, (r) => `${attributionKey(r)}|${utcDay(r.occurredAt).toISOString()}`);
+      const hourlyGroups = groupBy(receipts, (r) => `${attributionKey(r)}|${hourFloor(r.occurredAt).toISOString()}`);
       let hourlyEnriched = 0;
       for (const [key, rows] of [...hourlyGroups.entries()].sort()) {
         const [deviceId, customerId, siteId, hourIso] = key.split('|') as [string, string, string, string];
-        if (!customerId) continue;
-        const attributed = windowReceipts.filter((r) => attributionKey(r) === `${deviceId}|${customerId}|${siteId}`);
+        if (!customerId || !rows.some((r) => inWindow(r.occurredAt))) continue;
+        const attributed = byAttribution.get(attributionKey(rows[0]!))!;
         const firstIndex = attributed.indexOf(rows[0]!);
         const lastIndex = attributed.indexOf(rows.at(-1)!);
         const seqs = rows.map((r) => r.seq).filter((s): s is number => s !== null);
@@ -234,7 +237,7 @@ export function createAggregationWorker(deps: AggregationWorkerDeps) {
       }
 
       const hourlyRows = (await db.telemetryHourly.findMany({
-        where: { bucketStart: { gte: window.from, lte: window.to } },
+        where: { bucketStart: fullDays },
         orderBy: [{ deviceId: 'asc' }, { bucketStart: 'asc' }],
       })) as HourlyRow[];
       let dailyUpserted = 0;
@@ -243,17 +246,11 @@ export function createAggregationWorker(deps: AggregationWorkerDeps) {
         (r) => `${r.deviceId}|${r.customerId}|${r.siteId}|${utcDay(r.bucketStart).toISOString()}`,
       );
       for (const [key, rows] of [...dailyGroups.entries()].sort()) {
+        const dayReceipts = byDay.get(key) ?? [];
+        if (!rows.some((r) => inWindow(r.bucketStart)) && !dayReceipts.some((r) => inWindow(r.occurredAt))) continue;
         const [deviceId, customerId, siteId, dayIso] = key.split('|') as [string, string, string, string];
         const bucketDate = new Date(dayIso);
-        const complete = completenessAcrossEpochs(
-          windowReceipts.filter(
-            (r) =>
-              r.deviceId === deviceId &&
-              r.customerId === customerId &&
-              siteKey(r.siteId) === siteId &&
-              utcDay(r.occurredAt).getTime() === bucketDate.getTime(),
-          ),
-        );
+        const complete = completenessAcrossEpochs(dayReceipts);
         const data = {
           sampleCount: rows.reduce((sum, r) => sum + r.sampleCount, 0),
           completenessPct: complete.pct,
@@ -283,16 +280,17 @@ export function createAggregationWorker(deps: AggregationWorkerDeps) {
         dailyUpserted += 1;
       }
 
-      const windowReports = (await db.esgReport.findMany({
-        where: { periodStartTime: { gte: window.from, lte: window.to } },
+      const dayReports = (await db.esgReport.findMany({
+        where: { periodStartTime: fullDays },
         orderBy: [{ deviceId: 'asc' }, { periodStartTime: 'asc' }],
       })) as ReportRow[];
       let esgUpserted = 0;
       const esgGroups = groupBy(
-        windowReports,
+        dayReports,
         (r) => `${r.deviceId}|${r.customerId}|${r.siteId}|${utcDay(r.periodStartTime).toISOString()}`,
       );
       for (const [key, rows] of [...esgGroups.entries()].sort()) {
+        if (!rows.some((r) => inWindow(r.periodStartTime))) continue;
         const [deviceId, customerId, siteId, dayIso] = key.split('|') as [string, string, string, string];
         const summaryDate = new Date(dayIso);
         const sum = (pick: (r: ReportRow) => unknown): number | null => {

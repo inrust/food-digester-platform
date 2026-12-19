@@ -379,7 +379,12 @@ test('CMP-25 resets applied scope, dates, pagination and export while holding th
   const reports: Record<string, string>[] = [];
   const exports: Record<string, unknown>[] = [];
   const base = { customerId: 'cust-a', reportType: 'DAILY' };
-  const scoped = { siteId: p0Device.site.id, deviceId: p0Device.id };
+  const scoped = {
+    region: p0Device.site.region,
+    subregion: p0Device.site.subregion,
+    siteId: p0Device.site.id,
+    deviceId: p0Device.id,
+  };
   const range = { from: '2026-09-30T16:00:00.000Z', to: '2026-10-01T15:59:59.999Z' };
   const changedRange = { from: '2026-10-01T16:00:00.000Z', to: '2026-10-02T15:59:59.999Z' };
   let releaseOldPage!: () => void;
@@ -436,6 +441,14 @@ test('CMP-25 resets applied scope, dates, pagination and export while holding th
     await filter.locator('#scope-device').selectOption(p0Device.id);
   };
   await expect(page.getByTestId('esg-device-empty')).toBeVisible();
+  await filter.locator('#scope-region').selectOption(scoped.region);
+  await apply.click();
+  const regionOnly = { ...base, region: scoped.region };
+  await expect.poll(() => reports.slice(-2)).toEqual([regionOnly, { ...regionOnly, cursor: 'all-page-2' }]);
+  // 编辑中的子区域不应进入已应用区域的导出任务。
+  await filter.locator('#scope-subregion').selectOption(scoped.subregion);
+  await exportButton.click();
+  await expect.poll(() => exports.at(-1)).toEqual({ dataset: 'REPORTS', ...regionOnly });
   await selectScope();
   await from.fill('2026-10-01');
   await to.fill('2026-10-01');
@@ -443,7 +456,7 @@ test('CMP-25 resets applied scope, dates, pagination and export while holding th
   const filtered = { ...base, ...scoped, ...range };
   await expect.poll(() => reports.slice(-2)).toEqual([filtered, { ...filtered, cursor: 'filtered-page-2' }]);
   await exportButton.click();
-  await expect.poll(() => exports).toEqual([{ dataset: 'REPORTS', customerId: 'cust-a', ...scoped, ...range }]);
+  await expect.poll(() => exports.at(-1)).toEqual({ dataset: 'REPORTS', ...base, ...scoped, ...range });
   await expect(page.getByTestId('esg-device-export-job')).toBeVisible();
 
   await from.fill('2026-10-02');
@@ -466,7 +479,7 @@ test('CMP-25 resets applied scope, dates, pagination and export while holding th
   await expect(page.getByTestId('esg-device-export-job')).toHaveCount(0);
   await expect.poll(() => reports.slice(-2)).toEqual([base, { ...base, cursor: 'all-page-2' }]);
   await exportButton.click();
-  await expect.poll(() => exports.at(-1)).toEqual({ dataset: 'REPORTS', customerId: 'cust-a' });
+  await expect.poll(() => exports.at(-1)).toEqual({ dataset: 'REPORTS', ...base });
 
   const discarded = page.waitForResponse(
     (response) => new URL(response.url()).searchParams.get('from') === changedRange.from,

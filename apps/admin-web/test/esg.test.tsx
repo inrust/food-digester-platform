@@ -134,7 +134,6 @@ function renderDevices(overrides: Partial<EsgDevicesPageProps> = {}) {
       sites: [{ value: 'site-1', label: '一号站', subregion: '上海' }],
       devices: [{ value: 'dev-001', label: 'XJ-2026-001', siteId: 'site-1' }],
     },
-    deviceScope: { 'dev-001': { region: '华东', subregion: '上海' }, 'dev-002': { region: '华北', subregion: '北京' } },
     applied: { scope: { region: null, subregion: null, siteId: null, deviceId: null }, from: null, to: null },
     onApply: (q) => calls.applied.push(q),
     rows: [makeReport()],
@@ -423,7 +422,7 @@ test('设备页：九项指标 + 完整率 + 计算版本；ScopeFilter 联动�
   assert.equal(applied?.from, '2026-08-31T16:00:00.000Z');
 });
 
-test('设备页：region 客户端收窄行；设备页导出快照 dataset=REPORTS 且与页面筛选一致', async () => {
+test('设备页：展示服务端历史归属结果，导出快照与已应用的区域和日报筛选一致', async () => {
   const user = userEvent.setup();
   const rows = [makeReport(), makeReport({ reportId: 'rpt-2', deviceId: 'dev-002' })];
   const { calls } = renderDevices({
@@ -434,14 +433,17 @@ test('设备页：region 客户端收窄行；设备页导出快照 dataset=REPO
       to: '2026-09-01T15:59:59.999Z',
     },
   });
-  // 仅华东设备行
+  // 即使当前拓扑没有旧设备，也要保留服务端按历史站点筛选出的报告。
   assert.ok(screen.queryByTestId('esg-device-row-dev-001-2026-09-01') !== null);
-  assert.equal(screen.queryByTestId('esg-device-row-dev-002-2026-09-01'), null, '华北设备应被 region 收窄');
+  assert.ok(screen.getByTestId('esg-device-row-dev-002-2026-09-01'));
 
   await user.click(screen.getByTestId('esg-device-export-csv'));
   assert.deepEqual(calls.exported, [
     {
       dataset: 'REPORTS',
+      region: '华东',
+      subregion: null,
+      reportType: 'DAILY',
       siteId: null,
       deviceId: null,
       from: '2026-08-31T16:00:00.000Z',

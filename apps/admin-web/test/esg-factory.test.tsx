@@ -166,7 +166,7 @@ beforeAll(async () => {
   db = await createTestDb();
   const prisma = db.prisma;
   await prisma.customer.create({ data: { id: customerId, name: 'ESG Local' } });
-  await prisma.site.create({ data: { id: siteId, customerId, name: 'Local' } });
+  await prisma.site.create({ data: { id: siteId, customerId, name: 'Local', region: 'East', subregion: 'E1' } });
   await plantDevice(deviceId, siteId);
   await prisma.deviceCertificate.create({
     data: {
@@ -302,11 +302,6 @@ function renderPages(
     <EsgDevicesPage
       {...common}
       rows={reports}
-      deviceScope={{
-        [deviceId]: { region: 'East', subregion: 'E1' },
-        PEER: { region: 'East', subregion: 'E1' },
-        NORTH: { region: 'North', subregion: 'N1' },
-      }}
       scopeOptions={{ regions: [], subregions: [], sites: [], devices: [] }}
       applied={{ scope, from, to }}
     />,
@@ -390,7 +385,7 @@ test('上海 9 月 1 日筛选使用相同 UTC 范围，逐表核对明细起点
   );
 });
 
-// 本轮只核验，不将待决定的业务规则或已发现的偏差固定成产品验收期望。
+// 对 12.3 已修复的第 1～3 项断言，另记录待确认的跨日及混合报告结果。
 // 在全部常规断言结束后，使用即将销毁的本地数据库复测边界，输出可与方案逐项核对的实际值。
 async function compareBoundaries() {
   const prisma = db.prisma;
@@ -400,6 +395,7 @@ async function compareBoundaries() {
   const window = aggregationWindow(new Date('2026-09-02T12:00:00Z'));
   await worker.recomputeWindow(window);
   const afterWindow = await read();
+  assert.deepEqual(afterWindow.summary, baseline.summary);
   await worker.recomputeWindow(period);
   const restored = await read();
   const report = createReportHandler({ client: prisma });
@@ -408,19 +404,20 @@ async function compareBoundaries() {
   await worker.recomputeWindow(period);
   const mixed = await read();
 
-  // 同站另一台设备、另一地区的一台设备各放一份报告，对照界面范围与导出快照。
-  const siteB = await prisma.site.create({ data: { customerId, name: 'North' } });
+  // 实际设备页只查询日报。在原有周期报、小时报外增加三台设备的日报。
+  const siteB = await prisma.site.create({ data: { customerId, name: 'North', region: 'North', subregion: 'N1' } });
   for (const [id, site] of [
+    [deviceId, siteId],
     ['PEER', siteId],
     ['NORTH', siteB.id],
   ] as const) {
-    await plantDevice(id, site);
+    if (id !== deviceId) await plantDevice(id, site);
     await prisma.esgReport.create({
       data: {
         deviceId: id,
         siteId: site,
         customerId,
-        reportType: 'CYCLE',
+        reportType: 'DAILY',
         periodStartTime: new Date(from),
         periodEndTime: new Date('2026-08-31T01:00:00Z'),
         feedingWeightKg: 1,
@@ -469,5 +466,9 @@ async function compareBoundaries() {
     },
     regionOnly: { shown, wire, csv: devices((await csv('REPORTS', wire)).rows.map((r) => r.deviceId!)) },
   };
+  assert.deepEqual(receipt.siteAndDevice.list, [deviceId]);
+  assert.deepEqual(receipt.siteAndDevice.csv, [deviceId]);
+  assert.deepEqual(receipt.regionOnly.csv, shown);
+  assert.isTrue(regionRows.every((row) => row.reportType === 'DAILY'));
   process.stdout.write('ESG_LOCAL_COMPARISON ' + JSON.stringify(receipt) + '\n');
 }

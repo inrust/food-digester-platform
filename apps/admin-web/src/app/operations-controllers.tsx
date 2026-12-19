@@ -131,7 +131,11 @@ function scopeOptions(devices: readonly DeviceView[], sites: readonly SiteView[]
       const [region = '', subregion = ''] = value.split('\0');
       return { ...option(subregion, subregion), region };
     }),
-    sites: sites.map((site) => ({ ...option(site.id, site.name), subregion: site.subregion ?? '' })),
+    sites: sites.map((site) => ({
+      ...option(site.id, site.name),
+      region: site.region ?? '',
+      subregion: site.subregion ?? '',
+    })),
     devices: devices.map((device) => ({
       ...option(device.id, deviceLabel(device)),
       siteId: device.site?.id ?? '',
@@ -257,7 +261,7 @@ export function EsgDevicesController({ api, session }: { readonly api: ApiClient
   useEffect(() => {
     let active = true;
     const { api: client, applied: filters, customerId: fixedCustomerId } = reportRequest.query;
-    const filter = { ...deviceReportFilter(filters), customerId: fixedCustomerId, reportType: 'DAILY' } as const;
+    const filter = { ...deviceReportFilter(filters), customerId: fixedCustomerId };
     void Promise.all([
       collectAllPages((cursor) =>
         active ? fetchEsgReports(client, filter, cursor) : Promise.resolve({ rows: [], nextCursor: null }),
@@ -281,17 +285,6 @@ export function EsgDevicesController({ api, session }: { readonly api: ApiClient
     if (currentQuery.current === query) setExportResult({ query, job });
   };
   const options = useMemo(() => scopeOptions(devices, sites), [devices, sites]);
-  const deviceScope = useMemo(
-    () =>
-      Object.fromEntries(
-        devices.flatMap((device) =>
-          device.site?.region && device.site.subregion
-            ? [[device.id, { region: device.site.region, subregion: device.site.subregion }]]
-            : [],
-        ),
-      ),
-    [devices],
-  );
   return (
     <EsgDevicesPage
       role={roleOf(session)}
@@ -299,7 +292,6 @@ export function EsgDevicesController({ api, session }: { readonly api: ApiClient
       period={period}
       onPeriodChange={setPeriod}
       scopeOptions={options}
-      deviceScope={deviceScope}
       deviceHardwareIds={new Map(devices.map(({ id, serialNumber }) => [id, serialNumber]))}
       applied={applied}
       onApply={setApplied}

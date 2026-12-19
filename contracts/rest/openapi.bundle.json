@@ -97,7 +97,7 @@
       },
       {
         "file": "admin-esg-api.json",
-        "sha256": "9980751e923a5bc0b769391b1c82dbeee311e2079bf9c6a74044e1c9e29b7234",
+        "sha256": "73eb0f97cab8f3762423278f1d7ea25c6c4ffd9e630145a274c630102595246f",
         "status": "implemented"
       },
       {
@@ -6237,6 +6237,12 @@
             "$ref": "#/components/parameters/AdminEsgApi__CustomerId"
           },
           {
+            "$ref": "#/components/parameters/AdminEsgApi__Region"
+          },
+          {
+            "$ref": "#/components/parameters/AdminEsgApi__Subregion"
+          },
+          {
             "$ref": "#/components/parameters/AdminEsgApi__SiteId"
           },
           {
@@ -6300,6 +6306,12 @@
             "$ref": "#/components/parameters/AdminEsgApi__CustomerId"
           },
           {
+            "$ref": "#/components/parameters/AdminEsgApi__Region"
+          },
+          {
+            "$ref": "#/components/parameters/AdminEsgApi__Subregion"
+          },
+          {
             "$ref": "#/components/parameters/AdminEsgApi__SiteId"
           },
           {
@@ -6361,6 +6373,12 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/AdminEsgApi__CustomerId"
+          },
+          {
+            "$ref": "#/components/parameters/AdminEsgApi__Region"
+          },
+          {
+            "$ref": "#/components/parameters/AdminEsgApi__Subregion"
           },
           {
             "$ref": "#/components/parameters/AdminEsgApi__SiteId"
@@ -6437,6 +6455,12 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/AdminEsgApi__CustomerId"
+          },
+          {
+            "$ref": "#/components/parameters/AdminEsgApi__Region"
+          },
+          {
+            "$ref": "#/components/parameters/AdminEsgApi__Subregion"
           },
           {
             "$ref": "#/components/parameters/AdminEsgApi__SiteId"
@@ -12001,6 +12025,24 @@
         },
         "description": "平台角色可用；Customer 角色强制本 Customer"
       },
+      "AdminEsgApi__Region": {
+        "name": "region",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "AdminEsgApi__Subregion": {
+        "name": "subregion",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
       "AdminEsgApi__SiteId": {
         "name": "siteId",
         "in": "query",
@@ -12008,7 +12050,7 @@
         "schema": {
           "type": "string"
         },
-        "description": "经设备归属解析"
+        "description": "按数据记录的历史站点与客户、区域、子区域、设备取交集"
       },
       "AdminEsgApi__DeviceId": {
         "name": "deviceId",
@@ -19523,6 +19565,24 @@
           "customerId": {
             "type": "string",
             "description": "平台角色可用；Customer 角色强制本 Customer"
+          },
+          "region": {
+            "type": "string",
+            "minLength": 1,
+            "description": "创建任务时在客户范围内解析并冻结站点集合"
+          },
+          "subregion": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reportType": {
+            "type": "string",
+            "enum": [
+              "CYCLE",
+              "HOURLY",
+              "DAILY"
+            ],
+            "description": "仅 REPORTS 可指定，设备 ESG 页使用 DAILY"
           },
           "siteId": {
             "type": "string"

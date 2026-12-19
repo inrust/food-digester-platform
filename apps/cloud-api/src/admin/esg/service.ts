@@ -5,7 +5,7 @@
  * - 数据源为 BE-ESG-01 聚合结果：telemetry_hourly / telemetry_daily / esg_reports /
  *   esg_daily_summary / esg_calculation_versions；原始数据审计查询与 RDS 聚合查询分离——
  *   本模块只查 RDS 聚合表，原始报文归档查询属 BE-ARC 通道（不在此混入）；
- * - 筛选：customerId（平台角色）/siteId（经设备归属解析）/deviceId/日期范围（各表时间列：
+ * - 筛选：customerId（平台角色）/siteId（历史记录归属）/deviceId/日期范围（各表时间列：
  *   hourly=bucketStart、daily=bucketDate、reports=periodStartTime、dailySummary=summaryDate）；
  * - 租户隔离：Customer 角色强制所属 Customer scope（actor.customerId 覆盖请求参数）；
  * - 分页：键集游标（id ASC，DB-02）；导出路径复用同一 where 构建（行数一致由同源保证）；
@@ -27,6 +27,8 @@ export interface EsgDeps {
 
 export interface EsgFilter {
   readonly customerId?: string | undefined;
+  readonly region?: string | undefined;
+  readonly subregion?: string | undefined;
   readonly siteId?: string | undefined;
   readonly deviceId?: string | undefined;
   /** 日期范围（ISO；各数据集映射到各自时间列，含边界）。 */
@@ -51,29 +53,44 @@ function parseTime(value: string | undefined, field: string): Date | undefined {
   return new Date(time);
 }
 
-interface DeviceScopeDelegate {
-  findMany(args: { where: Record<string, unknown>; select: Record<string, boolean> }): Promise<{ id: string }[]>;
+/** 区域描述的是站点。用历史记录的站点匹配，空集合必须保持为空。 */
+export async function resolveEsgSiteIds(client: DbClient, customerId: string | undefined, filter: EsgFilter) {
+  const { region, subregion, siteId } = filter;
+  if (region === undefined && subregion === undefined) return undefined;
+  for (const value of [region, subregion]) {
+    if (value !== undefined && (typeof value !== 'string' || !value.trim())) {
+      throw esgValidationFailed('region and subregion must be non-empty strings');
+    }
+  }
+  const sites = await client.site.findMany({
+    where: {
+      ...(customerId !== undefined ? { customerId } : {}),
+      ...(siteId !== undefined ? { id: siteId } : {}),
+      ...(region !== undefined ? { region } : {}),
+      ...(subregion !== undefined ? { subregion } : {}),
+    },
+    select: { id: true },
+    orderBy: { id: 'asc' },
+  });
+  return sites.map((site) => site.id);
 }
 
-function devices(client: DbClient): DeviceScopeDelegate {
-  return (client as unknown as Record<string, unknown>).device as DeviceScopeDelegate;
-}
-
-/** 共享 where 构建（查询与导出同源 → 过滤结果与 CSV 行数一致）。 */
+/** 查询按当前区域解析，异步任务使用创建时由服务端冻结的站点集合。 */
 export async function buildEsgWhere(
   client: DbClient,
   scopeCustomerId: string | undefined,
   filter: EsgFilter,
   timeField: 'bucketStart' | 'bucketDate' | 'periodStartTime' | 'summaryDate',
+  frozenSiteIds?: readonly string[],
 ): Promise<Record<string, unknown>> {
   const where: Record<string, unknown> = {};
   if (scopeCustomerId !== undefined) where.customerId = scopeCustomerId;
-  if (filter.deviceId) where.deviceId = filter.deviceId;
-  if (filter.siteId) {
-    const rows = await devices(client).findMany({ where: { siteId: filter.siteId }, select: { id: true } });
-    const ids = rows.map((r) => r.id);
-    where.deviceId = ids.length > 0 ? { in: ids } : '__none__';
-  }
+  // 四个数据集均记录事发时的归属，迁站不能改变历史查询或扩大指定设备范围。
+  if (filter.deviceId !== undefined) where.deviceId = filter.deviceId;
+  const sites = frozenSiteIds ?? (await resolveEsgSiteIds(client, scopeCustomerId, filter));
+  if (sites !== undefined) where.siteId = { in: sites };
+  else if (filter.siteId !== undefined) where.siteId = filter.siteId;
+  if (timeField === 'periodStartTime' && filter.reportType !== undefined) where.reportType = filter.reportType;
   const from = parseTime(filter.from, 'from');
   const to = parseTime(filter.to, 'to');
   if (from || to) {
@@ -398,7 +415,6 @@ export async function listEsgReports(
   }
   const limit = normalizeLimit(filter.limit ?? null);
   const where = await buildEsgWhere(deps.client, effectiveCustomerScope(actor, filter), filter, 'periodStartTime');
-  if (filter.reportType) where.reportType = filter.reportType;
   const after = decodeKeysetCursor(filter.cursor ?? null);
   if (after) where.id = { gt: after };
   const rows = await reportsTable(deps.client).findMany({ where, orderBy: { id: 'asc' }, take: limit + 1 });

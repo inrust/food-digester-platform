@@ -141,6 +141,54 @@ async function snapshot(deviceId: string): Promise<unknown> {
 }
 
 describe('createAggregationWorker（BE-ESG-01）', () => {
+  test('滑动回看只更新命中的历史归属，日汇总保留窗前窗后数据并只计一次迟到报告', async () => {
+    const deviceId = 'dev-esg-window';
+    const customerId = await ensureScopedDevice(deviceId);
+    const times = [8, 14, 21].map((hour) => new Date(Date.UTC(2026, 9, 4, hour)));
+    const input = (feeding: number) => ({
+      feeding,
+      discharge: 0,
+      reduction: feeding,
+      power: 1,
+      carbon: 2,
+      completeness: 90,
+      missing: 1,
+    });
+    for (const [i, time] of times.entries()) {
+      await plantReport(deviceId, time.toISOString(), input(i + 1));
+      await plantHourly(deviceId, time.toISOString(), 1, {});
+      await plantReceipt(deviceId, i + 1, time.toISOString());
+    }
+    const worker = createAggregationWorker({ client: prisma });
+    await worker.recomputeWindow({ from: times[0]!, to: times[2]! });
+    const baseline = await snapshot(deviceId);
+    // 同一设备的其他历史站点仅有窗口外记录，不应产生新汇总。
+    await prisma.esgReport.create({
+      data: {
+        deviceId,
+        customerId,
+        siteId: 'other-site',
+        reportType: 'HOURLY',
+        periodStartTime: times[0]!,
+        periodEndTime: new Date('2026-10-04T09:00:00Z'),
+        feedingWeightKg: 100,
+      },
+    });
+    const partial = { from: new Date('2026-10-04T13:00:00Z'), to: new Date('2026-10-04T14:59:59.999Z') };
+    const result = await worker.recomputeWindow(partial);
+    assert.equal(result.esgUpserted, 1);
+    assert.equal(result.dailyUpserted, 1);
+    assert.deepEqual(await snapshot(deviceId), baseline);
+    await plantReport(deviceId, '2026-10-04T10:00:00Z', input(5));
+    for (let i = 0; i < 2; i++) {
+      await worker.recomputeWindow(partial);
+      const row = await prisma.esgDailySummary.findFirstOrThrow({ where: { deviceId } });
+      assert.equal(Number(row.feedingWeightKg), 11);
+      assert.equal(Number(row.powerConsumptionKwh), 4);
+      assert.equal(row.missingRecordCount, 4);
+    }
+  });
+
   test('固定输入产生确定输出：hourly 完整率（缺失序号）、daily 加权 rollup、ESG 日汇总 + 计算版本', async () => {
     const deviceId = 'dev-agg-a';
     // hour10 桶：seq {1,2,3,5,6,9,10} → 期望 10，已收 7 → 70.00%（缺失 4,7,8 共 3 条）

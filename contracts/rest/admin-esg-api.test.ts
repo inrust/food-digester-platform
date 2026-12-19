@@ -51,12 +51,17 @@ test('八个端点齐备且 CognitoJwt 认证；导出创建返回 202', () => {
   assert.ok(doc.paths['/api/v1/admin/esg/exports/{exportId}'].get.responses['404'], '导出详情跨 Customer → 404');
 });
 
-test('查询筛选参数齐备（customerId/siteId/deviceId/时间范围 + 游标）；reports 含 reportType', () => {
+test('查询与导出支持区域、子区域和设备筛选，报告可按类型筛选', () => {
   const names = (params: { name?: string; $ref?: string }[]) =>
     params.map((p) => p.name ?? p.$ref?.split('/').pop() ?? '');
-  for (const path of ['/api/v1/admin/esg/hourly', '/api/v1/admin/esg/daily', '/api/v1/admin/esg/daily-summary']) {
+  for (const path of [
+    '/api/v1/admin/esg/hourly',
+    '/api/v1/admin/esg/reports',
+    '/api/v1/admin/esg/daily',
+    '/api/v1/admin/esg/daily-summary',
+  ]) {
     const ps = names(doc.paths[path].get.parameters);
-    for (const name of ['CustomerId', 'SiteId', 'DeviceId', 'From', 'To', 'Cursor', 'Limit']) {
+    for (const name of ['CustomerId', 'Region', 'Subregion', 'SiteId', 'DeviceId', 'From', 'To', 'Cursor', 'Limit']) {
       assert.ok(ps.includes(name), `${path} 缺少 ${name}`);
     }
   }
@@ -69,6 +74,10 @@ test('Schema 封闭：导出数据集枚举、短期 URL 过期字段、CSV 一�
   assert.deepEqual(create.required, ['dataset']);
   assert.deepEqual(create.properties.dataset.enum, ['HOURLY', 'DAILY', 'REPORTS', 'DAILY_SUMMARY']);
 
+  assert.equal(create.properties.region.type, 'string');
+  assert.equal(create.properties.subregion.type, 'string');
+  assert.deepEqual(create.properties.reportType.enum, ['CYCLE', 'HOURLY', 'DAILY']);
+  assert.equal(create.properties.siteIds, undefined, '站点集合只能由服务端生成');
   const job = doc.components.schemas.EsgExportJob;
   for (const field of ['downloadUrl', 'urlExpiresAt', 'urlExpired', 'rowCount', 'status']) {
     assert.ok(job.required.includes(field), `EsgExportJob 缺少 ${field}`);

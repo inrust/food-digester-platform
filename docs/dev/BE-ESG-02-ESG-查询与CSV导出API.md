@@ -23,7 +23,9 @@
 | `POST /esg/exports` | export:create（SuperAdmin/Auditor/CustomerAdmin） | 202 异步入队；筛选快照冻结 + Customer scope 强制；审计 esg.export.create |
 | `GET /esg/exports/{exportId}` | report:read | 状态/rowCount/短期 URL；跨 Customer → 404；URL 签发记审计 esg.export.download |
 
-**筛选**：customerId（平台）/siteId（经设备归属解析）/deviceId/日期范围；列表键集游标分页（id ASC）。
+**筛选**　四种列表和导出共用客户、区域、子区域、站点、设备及日期范围，列表按 id 升序游标分页。客户角色强制使用所属客户。站点按数据记录的历史 `siteId` 筛选，同时指定设备时两个条件都必须满足。设备迁站后仍按原报告归属查询。
+
+**区域和导出快照**　可选 `region` 与 `subregion` 由服务端在授权范围内匹配站点属性。导出创建时保存命中的站点 ID 集合，空集合只生成表头。客户端不能直接指定集合。任务排队期间改变站点区域不会改写集合。导出按执行时的数据读取。`REPORTS` 可指定 `reportType`，不传时保留全部类型，设备 ESG 页指定 `DAILY`。
 
 **CSV Schema**（[csv.ts](../../apps/cloud-api/src/admin/esg/csv.ts) `ESG_CSV_SCHEMAS`）：四个数据集封闭列集合，列名与查询 DTO 字段一致；RFC 4180 转义；Decimal 归一；确定性行序（id ASC）。
 

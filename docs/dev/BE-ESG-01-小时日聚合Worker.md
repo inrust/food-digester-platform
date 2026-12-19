@@ -20,6 +20,7 @@
 - `ingestion_receipts.occurredAt` 在首次接收时保存设备消息 event time；旧记录仅在迁移时以 `receivedAt` 回填。Customer/Site 同时保存不可变历史快照，设备后续转移不会改写旧聚合归属。
 - Hourly 以 `deviceId + customerId + siteId + UTC hour(occurredAt)` 分桶；完整率为去重 seq 数除以闭区间期望数，缺失数独立持久化。
 - Daily 按相同历史维度汇总 hourly；数值指标用 count 加权平均、min-of-min、max-of-max。ESG daily 对报告字段求和、完整率求均值、缺失数求和并关联 ACTIVE 计算版本。
+- 回看窗口决定本次更新的设备、客户、站点和日期。读取范围补齐首尾 UTC 日，截止至末日次日零点之前。遥测日报使用该日全部小时数据与回执，ESG 日汇总使用该日全部报告起点。未命中的历史归属不写入。完整日重算包含已入库的迟到记录。
 - 每个逻辑键在数据库事务与 advisory lock 内执行 create/update，避免并发重算产生重复或丢更新。排序和统一取整保证固定输入得到固定输出。
 - Summary Lambda 与每小时 EventBridge 调度已进入生产组合根，当前回看窗口由 `SUMMARY_LOOKBACK_HOURS` 配置。
 

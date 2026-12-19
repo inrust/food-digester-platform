@@ -20,7 +20,16 @@ import { audited, recordAudit } from '@fdp/database';
 import type { ActorContext } from '@fdp/auth';
 import { ESG_EXPORT_DATASETS, toCsv } from './csv.js';
 import type { EsgExportDataset } from './csv.js';
-import { buildEsgWhere, toSummaryView, toDailyView, toHourlyView, toReportView } from './service.js';
+import {
+  buildEsgWhere,
+  effectiveCustomerScope,
+  ESG_REPORT_TYPES,
+  resolveEsgSiteIds,
+  toSummaryView,
+  toDailyView,
+  toHourlyView,
+  toReportView,
+} from './service.js';
 import type { EsgFilter } from './service.js';
 import { esgNotFound, esgValidationFailed } from './errors.js';
 import { randomUUID } from 'node:crypto';
@@ -114,13 +123,8 @@ function toJobView(row: ExportJobRow, at: Date): EsgExportJobView {
 
 // ---------- 创建（异步入队 + 审计） ----------
 
-export interface CreateEsgExportInput {
+export interface CreateEsgExportInput extends Omit<EsgFilter, 'cursor' | 'limit'> {
   readonly dataset: string;
-  readonly customerId?: string | undefined;
-  readonly siteId?: string | undefined;
-  readonly deviceId?: string | undefined;
-  readonly from?: string | undefined;
-  readonly to?: string | undefined;
 }
 
 export async function createEsgExport(
@@ -131,6 +135,12 @@ export async function createEsgExport(
   if (!(ESG_EXPORT_DATASETS as readonly string[]).includes(input.dataset)) {
     throw esgValidationFailed(`dataset must be one of: ${ESG_EXPORT_DATASETS.join(', ')}`);
   }
+  if (
+    input.reportType !== undefined &&
+    (input.dataset !== 'REPORTS' || !(ESG_REPORT_TYPES as readonly string[]).includes(input.reportType))
+  ) {
+    throw esgValidationFailed('reportType must be CYCLE, HOURLY or DAILY for REPORTS');
+  }
   for (const [field, value] of [
     ['from', input.from],
     ['to', input.to],
@@ -140,9 +150,14 @@ export async function createEsgExport(
     }
   }
   // Customer 角色强制本 Customer scope；平台角色可指定或全量（customerId 为空）
-  const scopeCustomerId = actor.actorType === 'customer' ? (actor.customerId ?? '__none__') : input.customerId;
+  const scopeCustomerId = effectiveCustomerScope(actor, input);
+  const siteIds = await resolveEsgSiteIds(deps.client, scopeCustomerId, input);
   const filters = {
     ...(scopeCustomerId !== undefined ? { customerId: scopeCustomerId } : {}),
+    ...(input.region !== undefined ? { region: input.region } : {}),
+    ...(input.subregion !== undefined ? { subregion: input.subregion } : {}),
+    ...(input.reportType !== undefined ? { reportType: input.reportType } : {}),
+    ...(siteIds !== undefined ? { siteIds } : {}),
     ...(input.siteId !== undefined ? { siteId: input.siteId } : {}),
     ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
     ...(input.from !== undefined ? { from: new Date(input.from).toISOString() } : {}),
@@ -266,10 +281,15 @@ export async function processEsgExportJob(deps: EsgExportDeps, exportId: string)
 
   try {
     const dataset = job.dataset as EsgExportDataset;
-    const filter = (job.filters ?? {}) as EsgFilter;
+    const filter = (job.filters ?? {}) as EsgFilter & { siteIds?: string[] };
     // 与查询 Service 同源 where（customerId 快照即 scope）→ 过滤结果与 CSV 行数一致
-    const where = await buildEsgWhere(deps.client, filter.customerId, filter, TIME_FIELD_BY_DATASET[dataset]);
-    if (dataset === 'REPORTS' && filter.reportType) where.reportType = filter.reportType;
+    const where = await buildEsgWhere(
+      deps.client,
+      job.customerId ?? filter.customerId,
+      filter,
+      TIME_FIELD_BY_DATASET[dataset],
+      filter.siteIds,
+    );
     const rows = await tableOf(deps.client, dataset).findMany({ where, orderBy: { id: 'asc' } });
     const toView = VIEW_BY_DATASET[dataset] as unknown as (row: Record<string, unknown>) => Record<string, unknown>;
     const views = rows.map((r) => toView(r));

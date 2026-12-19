@@ -69,6 +69,8 @@ function filterOf(req: AdminHttpRequest): EsgFilter {
   const q = (req.query ?? {}) as Record<string, string | undefined>;
   return {
     ...(q.customerId !== undefined ? { customerId: q.customerId } : {}),
+    ...(q.region !== undefined ? { region: q.region } : {}),
+    ...(q.subregion !== undefined ? { subregion: q.subregion } : {}),
     ...(q.siteId !== undefined ? { siteId: q.siteId } : {}),
     ...(q.deviceId !== undefined ? { deviceId: q.deviceId } : {}),
     ...(q.from !== undefined ? { from: q.from } : {}),
@@ -117,16 +119,17 @@ export function createAdminEsgHandlers(deps: AdminEsgHandlerDeps): AdminEsgHandl
   const createExport = withAuthorization<AdminHttpRequest, AdminHttpResponse>(
     { permission: 'export:create' },
     async (req) => {
-      const body = parseStrictObject(
-        req.body,
-        ['dataset', 'customerId', 'siteId', 'deviceId', 'from', 'to'],
-        esgValidationFailed,
-      );
-      assertOptionalStringFields(body, ['customerId', 'siteId', 'deviceId', 'from', 'to'], esgValidationFailed);
+      const fields = ['customerId', 'region', 'subregion', 'siteId', 'deviceId', 'reportType', 'from', 'to'];
+      const body = parseStrictObject(req.body, ['dataset', ...fields], esgValidationFailed);
+      assertOptionalStringFields(body, fields, esgValidationFailed);
+      if (fields.some((field) => body[field] === null)) throw esgValidationFailed('Filter fields cannot be null');
       if (typeof body.dataset !== 'string') throw esgValidationFailed('dataset is required');
       const view = await createEsgExport(deps, actorOf(req), {
         dataset: body.dataset,
         ...(typeof body.customerId === 'string' ? { customerId: body.customerId } : {}),
+        ...(typeof body.region === 'string' ? { region: body.region } : {}),
+        ...(typeof body.subregion === 'string' ? { subregion: body.subregion } : {}),
+        ...(typeof body.reportType === 'string' ? { reportType: body.reportType } : {}),
         ...(typeof body.siteId === 'string' ? { siteId: body.siteId } : {}),
         ...(typeof body.deviceId === 'string' ? { deviceId: body.deviceId } : {}),
         ...(typeof body.from === 'string' ? { from: body.from } : {}),

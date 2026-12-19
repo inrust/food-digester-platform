@@ -32,7 +32,7 @@ API 仅提供日粒度；周/月切换为客户端聚合：**可加性指标（�
 | 模块 | 内容 |
 |---|---|
 | `EsgOverviewPage`（/esg/overview） | 日/周/月切换；客户筛选（平台角色）；日期区间（用户时区转 UTC，页面展示换算结果）；汇总表（日期/投料/出料/减量/能耗/估算CO2e/完整率/缺失记录/计算版本）；CSV 导出 |
-| `EsgDevicesPage`（/esg/devices） | ScopeFilter 四级联动（区域/子区域/站点/设备，DEC-011）；region/subregion 客户端收窄（契约无 region 参数）；设备 × 期间指标表（含 O2/CO2/CH4/N2O 均值）；CSV 导出 |
+| `EsgDevicesPage`（/esg/devices） | ScopeFilter 四级联动（区域/子区域/站点/设备，DEC-011）。列表与 CSV 共用已应用的服务端筛选条件和日报类型。设备 × 期间指标表保留 O2/CO2/CH4/N2O 均值 |
 | `EsgExportPanel`（共享） | 创建导出 → 状态刷新（PENDING/PROCESSING）→ COMPLETED 短期下载链接（含有效期）→ **urlExpired 明确提示“下载链接已过期，请重新导出”且不渲染链接**；FAILED 呈现后端 error |
 | `esg-state.ts` | 聚合/ISO 周键/`zonedDateRangeToUtc`（Intl 时区偏移）/格式化（kg/kWh/ppm/%）/权限门/CT-06 锚点表 |
 | `esg-api.ts` | fetchEsgDailySummary/fetchEsgReports/fetchEsgCalculationVersions/createEsgExport/fetchEsgExport |
@@ -53,6 +53,6 @@ API 仅提供日粒度；周/月切换为客户端聚合：**可加性指标（�
 
 ## 4. 未决风险
 
-- region/subregion 收窄依赖父级注入 deviceScope 映射（设备 → 区域归属）；未覆盖设备在设置区域筛选时不显示；
+- `region`、`subregion`、`siteId`、`deviceId` 和 `reportType=DAILY` 随列表分页与导出共同传递。页面直接显示服务端按报告归属筛选的结果，避免按设备当前站点丢弃历史记录。
 - EsgOverview（最近聚合窗口元数据）接口未在页面使用——当前以列表数据+计算版本表自足；如需“最近数据窗口”提示可后续接入。
 - Owner：Release Engineering；关闭条件：取得符合回执 Schema 且绑定待发布提交的目标环境 PASS；当前保持 NOT RUN / NO RECEIPT。

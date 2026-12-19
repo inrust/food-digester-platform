@@ -5,8 +5,7 @@ import { translate } from '../../i18n/i18n.js';
  * FE-11 设备 ESG 信息页（/esg/devices）：Region/Subregion/Site/Device 联动筛选（DEC-011）、
  * 日/周/月切换、投料/出料/减量/能耗/O2/CO2/CH4/N2O/估算 CO2e、完整率与计算版本、CSV 导出。
  *
- * - 数据源：设备提交 Report（REPORTS 数据集，reportType=DAILY）；region/subregion 为
- *   客户端级联收窄（契约无 region 参数），siteId/deviceId 入查询；
+ * - 数据源：设备提交 Report（REPORTS 数据集，reportType=DAILY）；列表与导出共用服务端范围；
  * - 周/月聚合：可加指标求和，气体均值与完整率算术平均（列头标注“平均”）；
  * - 日期按后台时区转 UTC；导出筛选快照与页面一致（dataset=REPORTS）；
  * - 固定展示“非第三方核证”声明。
@@ -43,7 +42,8 @@ export interface EsgDeviceAppliedQuery {
   readonly to: string | null;
 }
 export function deviceReportFilter(query: EsgDeviceAppliedQuery): EsgQueryFilter {
-  return { siteId: query.scope.siteId, deviceId: query.scope.deviceId ?? null, from: query.from, to: query.to };
+  const { region, subregion, siteId, deviceId } = query.scope;
+  return { region, subregion, siteId, deviceId: deviceId ?? null, reportType: 'DAILY', from: query.from, to: query.to };
 }
 
 const DEVICE_TREND_METRICS = [
@@ -65,16 +65,6 @@ export interface EsgDevicesPageProps {
     readonly devices: NonNullable<ScopeFilterProps['devices']>;
   };
   readonly deviceHardwareIds?: ReadonlyMap<string, string>;
-  /** 设备 → 区域归属映射（region/subregion 客户端收窄行）。 */
-  readonly deviceScope: Readonly<
-    Record<
-      string,
-      {
-        readonly region: string;
-        readonly subregion: string;
-      }
-    >
-  >;
   readonly applied: EsgDeviceAppliedQuery;
   readonly onApply: (next: EsgDeviceAppliedQuery) => void;
   readonly rows: readonly EsgReportView[] | null;
@@ -96,7 +86,6 @@ export function EsgDevicesPage({
   period,
   onPeriodChange,
   scopeOptions,
-  deviceScope,
   deviceHardwareIds,
   applied,
   onApply,
@@ -156,18 +145,8 @@ export function EsgDevicesPage({
       setBusy(false);
     }
   };
-  // region/subregion 客户端收窄（契约无 region 参数；siteId/deviceId 已由服务端过滤）
-  const scopedRows =
-    rows === null
-      ? null
-      : rows.filter((row) => {
-          const scope = deviceScope[row.deviceId];
-          if (scope === undefined) return applied.scope.region === null && applied.scope.subregion === null;
-          if (applied.scope.region !== null && scope.region !== applied.scope.region) return false;
-          if (applied.scope.subregion !== null && scope.subregion !== applied.scope.subregion) return false;
-          return true;
-        });
-  const aggregated = scopedRows === null ? null : aggregateDeviceReports(scopedRows, period);
+  // 服务端按报告的历史站点筛选，不能再按设备当前站点剔除迁站前的报告。
+  const aggregated = rows === null ? null : aggregateDeviceReports(rows, period);
   const reportedDevice = aggregated?.[0]?.deviceId;
   const trendDeviceId =
     applied.scope.deviceId ??
