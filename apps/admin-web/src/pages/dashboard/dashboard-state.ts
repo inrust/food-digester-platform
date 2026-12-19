@@ -36,6 +36,9 @@ export const DENY_REASON_LABELS: Readonly<Record<DenyReason, string>> = {
   get FORBIDDEN() {
     return translate('ui.9f0832fec43c');
   },
+  get REMOTE_CONTROL_ENTITLEMENT_REQUIRED() {
+    return translate('command.error.entitlement');
+  },
   get UNKNOWN_COMMAND() {
     return translate('ui.1a278a94dec5');
   },

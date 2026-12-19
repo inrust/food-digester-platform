@@ -3,6 +3,8 @@ import { afterEach, assert, test } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { ForbiddenError } from '../src/api/errors.js';
+import { DeviceCommandActions } from '../src/components/DeviceCommandActions.js';
+import { createDashboardCommandSubmitter } from '../src/pages/dashboard/dashboard-api.js';
 import { DashboardPage } from '../src/pages/dashboard/DashboardPage.js';
 import type { DashboardPageState } from '../src/pages/dashboard/DashboardPage.js';
 import {
@@ -301,4 +303,37 @@ test('licenseDistributionText / signalText', () => {
   assert.equal(licenseDistributionText({}), '—');
   assert.equal(signalText('4G', -75), '4G · 信号 -75');
   assert.equal(signalText(null, null), '— · 信号 —');
+});
+
+test('CP-07 总览区分缺少授权和角色限制，提交失败显示请求编号', async () => {
+  const user = userEvent.setup();
+  const submit = createDashboardCommandSubmitter(
+    {
+      async request(_path, options) {
+        assert.equal(options?.idempotencyKey, 'cp07-12');
+        assert.deepEqual(options?.body, { command: 'START', timeoutSec: 300, commandId: 'CP07-12' });
+        throw new ForbiddenError('REMOTE_CONTROL_ENTITLEMENT_REQUIRED', 'masked', 'req-dashboard-07');
+      },
+    },
+    { newIdempotencyKey: () => 'cp07-12' },
+  );
+  render(
+    <DeviceCommandActions
+      deviceId="device"
+      serialNumber="SN07"
+      actions={[
+        { command: 'START', allowed: true, denyReason: null },
+        { command: 'STOP', allowed: false, denyReason: 'REMOTE_CONTROL_ENTITLEMENT_REQUIRED' },
+        { command: 'REBOOT', allowed: false, denyReason: 'FORBIDDEN' },
+      ]}
+      onSubmit={submit}
+    />,
+  );
+  assert.include(screen.getByTestId('deny-STOP-device').textContent!, '远程控制授权');
+  assert.equal(screen.getByTestId('deny-REBOOT-device').textContent, '无操作权限');
+  await user.click(screen.getByTestId('action-START-device'));
+  await user.click(screen.getByRole('button', { name: '确认下发' }));
+  const failure = await screen.findByTestId('command-error-device');
+  assert.include(failure.textContent!, '远程控制授权');
+  assert.include(failure.textContent!, 'req-dashboard-07');
 });

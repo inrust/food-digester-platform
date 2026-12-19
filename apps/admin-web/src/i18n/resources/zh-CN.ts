@@ -378,6 +378,15 @@ export const ZH_CN: Readonly<Record<string, string>> = {
   'deviceOperate.loadingTarget': '正在加载所选设备…',
   'deviceOperate.retryTarget': '重试设备查询',
   'deviceOperate.target': '命令目标',
+  'command.error.reauthenticate':
+    '此高风险操作需要近期身份验证。请重新登录，再核对设备和操作并手动确认。系统不会自动重发命令。',
+  'command.error.entitlement':
+    '当前客户在此设备上没有有效的远程控制授权。请核对 License 的激活状态、有效期和远程控制权益。',
+  'command.error.policy': '高风险命令确认策略不可用。请联系平台管理员检查策略配置。',
+  'command.error.role': '当前账号没有下发远程命令的权限。请联系管理员核对角色。',
+  'command.error.state': '设备当前状态不允许此操作。请刷新设备信息，核对运行状态。',
+  'command.reauthenticate': '重新登录',
+  'command.requestId': '请求编号',
   'deviceOperate.invalidTarget': '当前设备不可用，请重新查询。',
   'deviceOperate.quick.category.MACHINE': '运行模式',
   'deviceOperate.quick.category.MOTOR': '搅拌',

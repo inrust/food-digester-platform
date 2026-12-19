@@ -20,6 +20,8 @@ import { translate } from '../../i18n/i18n.js';
 import { useEffect, useRef, useState } from 'react';
 import type { Role } from '@fdp/auth/browser';
 import { CursorTable } from '../../components/CursorTable.js';
+import { ApiClientError } from '../../api/errors.js';
+import { commandRejectionMessage } from '../../components/command-error.js';
 import { ErrorNotice } from '../../components/ErrorNotice.js';
 import { Modal } from '../../components/Modal.js';
 import { DeviceScopePicker } from '../../components/DeviceScopePicker.js';
@@ -92,6 +94,7 @@ export interface DeviceOperatePageProps {
   readonly targetError?: unknown;
   readonly onRetryTarget?: () => void;
   readonly liveImagePreview?: ReactNode;
+  readonly onReauthenticate: () => void;
   readonly onSubmitCommand: (
     deviceId: string,
     input: CommandCreateInput,
@@ -134,6 +137,7 @@ export function DeviceOperatePage({
   targetError,
   onRetryTarget,
   liveImagePreview,
+  onReauthenticate,
   onSubmitCommand,
   commands,
   commandFilter,
@@ -169,6 +173,13 @@ export function DeviceOperatePage({
   });
   const [unapplied, setUnapplied] = useState(false);
   const inFlight = useRef(false);
+  // 在同一弹窗内，响应丢失后手动重试同一请求复用 commandId。
+  const attempt = useRef<{ input: string; commandId: string } | null>(null);
+  const rejection = commandRejectionMessage(actionError);
+  const needsLogin =
+    actionError instanceof ApiClientError &&
+    actionError.status === 403 &&
+    actionError.code === 'REAUTHENTICATION_REQUIRED';
   const [busy, setBusy] = useState(false);
   const appliedDevice = selectedDevice?.id === selectedDeviceId ? selectedDevice : null;
   const draftChanged = unapplied || (draftScope.deviceId ?? null) !== selectedDeviceId;
@@ -195,13 +206,20 @@ export function DeviceOperatePage({
   const detail = commandDetail.kind === 'ready' ? commandDetail.command : null;
   const openForm = (command: CommandName, group: readonly CommandName[] | null = null) => {
     if (commandTarget === null) return;
+    attempt.current = null;
     setForm({ deviceId: commandTarget, command, group });
     setConfirmText('');
     setActionError(null);
     setNotice(null);
   };
   const submitCommand = async () => {
-    if (form === null || currentTarget.current !== form.deviceId || inFlight.current || !gateFor(form.command).allowed)
+    if (
+      needsLogin ||
+      form === null ||
+      currentTarget.current !== form.deviceId ||
+      inFlight.current ||
+      !gateFor(form.command).allowed
+    )
       return;
     const timeoutError = validateTimeoutSec(timeoutSec);
     if (timeoutError !== null) {
@@ -215,7 +233,10 @@ export function DeviceOperatePage({
     setBusy(true);
     setActionError(null);
     try {
+      const input = JSON.stringify([form.deviceId, form.command, Number(timeoutSec), remarks.trim()]);
+      if (attempt.current?.input !== input) attempt.current = { input, commandId: crypto.randomUUID().toUpperCase() };
       const result = await onSubmitCommand(form.deviceId, {
+        commandId: attempt.current.commandId,
         command: form.command,
         timeoutSec: Number(timeoutSec),
         ...(remarks.trim() !== '' ? { remarks: remarks.trim() } : {}),
@@ -236,7 +257,10 @@ export function DeviceOperatePage({
       );
       onRefresh();
     } catch (err) {
-      if (currentTarget.current === form.deviceId) setActionError(err);
+      if (currentTarget.current === form.deviceId) {
+        setActionError(err);
+        if (spec.highRisk) setConfirmText('');
+      }
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -439,7 +463,6 @@ export function DeviceOperatePage({
               {notice}
             </p>
           ) : null}
-          {actionError !== null ? <ErrorNotice error={actionError} onRefresh={onRefresh} /> : null}
         </div>
         {!draftChanged && liveImagePreview != null ? (
           <div className="device-workspace-preview">{liveImagePreview}</div>
@@ -450,20 +473,45 @@ export function DeviceOperatePage({
         open={form !== null}
         title={translate('page.b69305f77d98')}
         testid="command-form"
-        onClose={() => setForm(null)}
+        onClose={() => {
+          if (!busy) setForm(null);
+        }}
       >
         {form !== null && readyDevice !== null ? (
           <div>
             <p className="device-identity-text" data-testid="command-target">
               {translate('deviceOperate.target')} · {deviceLabel(readyDevice)}
             </p>
+            {actionError instanceof ApiClientError && rejection !== null ? (
+              <div className="error-notice" role="alert" data-testid="command-rejection">
+                <p>{rejection}</p>
+                <span className="error-code">
+                  {translate('error.codeLabel')}
+                  {actionError.code}
+                </span>
+                {actionError.requestId && (
+                  <span className="error-request-id">
+                    {translate('command.requestId')} · {actionError.requestId}
+                  </span>
+                )}
+                {needsLogin && (
+                  <Button type="button" onClick={onReauthenticate} disabled={busy}>
+                    {translate('command.reauthenticate')}
+                  </Button>
+                )}
+              </div>
+            ) : actionError !== null ? (
+              <ErrorNotice error={actionError} onRefresh={onRefresh} />
+            ) : null}
             <div className="dialog-field">
               <label htmlFor="command-select">{translate('page.a9870f07ca2d')}</label>
               <select
                 id="command-select"
                 data-testid="command-select"
+                disabled={busy}
                 value={form.command}
                 onChange={(event) => {
+                  setActionError(null);
                   setForm({ ...form, command: event.target.value as CommandName });
                   setConfirmText('');
                 }}
@@ -482,6 +530,7 @@ export function DeviceOperatePage({
                 id="command-timeout"
                 data-testid="command-timeout"
                 inputMode="numeric"
+                disabled={busy}
                 value={timeoutSec}
                 onChange={(event) => setTimeoutSec(event.target.value)}
               />
@@ -497,6 +546,7 @@ export function DeviceOperatePage({
                 id="command-remarks"
                 data-testid="command-remarks"
                 maxLength={500}
+                disabled={busy}
                 value={remarks}
                 onChange={(event) => setRemarks(event.target.value)}
               />
@@ -512,6 +562,7 @@ export function DeviceOperatePage({
                 <Input
                   id="command-confirm-text"
                   data-testid="command-confirm-text"
+                  disabled={busy || needsLogin}
                   value={confirmText}
                   onChange={(event) => setConfirmText(event.target.value)}
                 />
@@ -524,6 +575,7 @@ export function DeviceOperatePage({
                 data-testid="command-submit"
                 disabled={
                   busy ||
+                  needsLogin ||
                   !gateFor(form.command).allowed ||
                   validateTimeoutSec(timeoutSec) !== null ||
                   (commandSpecOf(form.command).highRisk && confirmText !== form.command)

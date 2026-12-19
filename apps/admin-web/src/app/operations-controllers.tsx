@@ -319,6 +319,7 @@ export function EsgDevicesController({ api, session }: { readonly api: ApiClient
   );
 }
 export function DeviceOperateController({
+  onReauthenticate,
   api,
   session,
   search,
@@ -328,6 +329,7 @@ export function DeviceOperateController({
   readonly session: SessionSnapshot;
   readonly search: string;
   readonly onNavigate: Navigate;
+  readonly onReauthenticate: () => void;
 }) {
   const selectedId = new URLSearchParams(search).get('deviceId')?.trim() || null;
   const picker = useDevicePicker(api, session.customerId);
@@ -431,6 +433,7 @@ export function DeviceOperateController({
   };
   return (
     <DeviceOperatePage
+      onReauthenticate={onReauthenticate}
       role={roleOf(session)}
       scopeOptions={picker.options}
       pickerState={picker.state}

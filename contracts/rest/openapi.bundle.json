@@ -27,7 +27,7 @@
       },
       {
         "file": "admin-command-api.json",
-        "sha256": "4ebc5e5d3e0a4a8ac012f1b78018df771b7c277fa2b7643651a7509a5f1743a8",
+        "sha256": "1880b07e673ff6bdba464c59216075225308856aab7dba3d9967d51524f1c3eb",
         "status": "implemented"
       },
       {
@@ -62,7 +62,7 @@
       },
       {
         "file": "admin-dashboard-api.json",
-        "sha256": "b90fe9872b8760d85c41c843c103814bb3af6b301207d16cf7b7faf8a10f6fb2",
+        "sha256": "72870b467e840fb31f1c6e70f02af1cfa7d8e9d02d8433c0b7c5d795909c0543",
         "status": "implemented"
       },
       {
@@ -12208,6 +12208,9 @@
           "IDEMPOTENCY_KEY_REQUIRED",
           "UNAUTHENTICATED",
           "FORBIDDEN",
+          "REAUTHENTICATION_REQUIRED",
+          "REMOTE_CONTROL_ENTITLEMENT_REQUIRED",
+          "COMMAND_CONFIRMATION_POLICY_UNAVAILABLE",
           "NOT_FOUND",
           "CONFLICT",
           "VERSION_CONFLICT",
@@ -16375,6 +16378,7 @@
             ],
             "enum": [
               "FORBIDDEN",
+              "REMOTE_CONTROL_ENTITLEMENT_REQUIRED",
               "UNKNOWN_COMMAND",
               "DEVICE_RETIRED",
               "DEVICE_SUSPENDED_RESTRICTED",
@@ -16382,7 +16386,7 @@
               "DEVICE_OFFLINE",
               null
             ],
-            "description": "拒绝原因码：FORBIDDEN = actor 无 command:send、租户不匹配或设备缺少有效 REMOTE_CONTROL Entitlement；DEVICE_* = 设备状态门（与 BE-CMD-01 共用授权函数）；allowed 时恒为 null"
+            "description": "拒绝原因码：FORBIDDEN = actor 无 command:send、租户不匹配或未分配客户，REMOTE_CONTROL_ENTITLEMENT_REQUIRED = 缺少当前客户有效远程控制权益；DEVICE_* = 设备状态门（与 BE-CMD-01 共用授权函数）；allowed 时恒为 null"
           }
         }
       },
@@ -24321,7 +24325,7 @@
         }
       },
       "AdminCommandApi__Forbidden": {
-        "description": "无权限（缺 command:send）或无 REMOTE_CONTROL Entitlement（FORBIDDEN）",
+        "description": "FORBIDDEN 表示角色没有操作权限。创建命令还可能返回 REAUTHENTICATION_REQUIRED（重新登录、核对设备与操作并再次确认，不得自动重发）、REMOTE_CONTROL_ENTITLEMENT_REQUIRED（检查当前客户和设备的有效远程控制权益）、COMMAND_CONFIRMATION_POLICY_UNAVAILABLE（请管理员检查确认策略）。拒绝时不创建命令。",
         "content": {
           "application/json": {
             "schema": {

@@ -504,7 +504,11 @@ describe('BE-DASH-01 总览聚合（固定 10 设备 Fixture）', () => {
     assert.deepEqual(actionOf(cards[0], 'START'), { command: 'START', allowed: true, denyReason: null });
     // 无有效 License：在线设备按授权原因失败关闭；离线设备优先返回 DEVICE_OFFLINE
     for (const index of [2, 3]) {
-      assert.deepEqual(actionOf(cards[index], 'START'), { command: 'START', allowed: false, denyReason: 'FORBIDDEN' });
+      assert.deepEqual(actionOf(cards[index], 'START'), {
+        command: 'START',
+        allowed: false,
+        denyReason: 'REMOTE_CONTROL_ENTITLEMENT_REQUIRED',
+      });
     }
     for (const index of [4, 5]) {
       assert.deepEqual(actionOf(cards[index], 'START'), {
@@ -704,4 +708,26 @@ test('设备卡片、台账和控制台按同一设备验证固件来源与云�
     foreignCards.map((card: { deviceId: string }) => card.deviceId),
     'readout-history',
   );
+});
+
+test('CP-07 总览允许当前客户续期后的远控，旧客户的有效授权不能沿用', async () => {
+  const owner = await prisma.customer.create({ data: { name: 'CP07 dashboard' } });
+  for (const [id, customerId] of [
+    ['cp07-own', owner.id],
+    ['cp07-old', customerBId],
+  ] as const) {
+    await plantDevice(id, customerId);
+    await plantRemoteControlLicense(id, customerId, 'Renewed');
+    if (customerId !== owner.id) await prisma.device.update({ where: { id }, data: { customerId: owner.id } });
+    await plantState(id, owner.id);
+  }
+  const response = await createAdminDashboardHandlers(deps()).getOverview(req(customerAdmin(owner.id)));
+  assertOpenApiResponse('getDashboardOverview', 200, response.body);
+  const cards = (response.body as DataBody).data.deviceCards;
+  const action = (id: string) =>
+    cards
+      .find((card: { deviceId: string }) => card.deviceId === id)
+      .capabilities.commands.find((item: { command: string }) => item.command === 'AGITATOR_FORWARD');
+  assert.include(action('cp07-own'), { allowed: true, denyReason: null });
+  assert.include(action('cp07-old'), { allowed: false, denyReason: 'REMOTE_CONTROL_ENTITLEMENT_REQUIRED' });
 });

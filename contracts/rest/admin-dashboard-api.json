@@ -177,6 +177,7 @@
             "type": ["string", "null"],
             "enum": [
               "FORBIDDEN",
+              "REMOTE_CONTROL_ENTITLEMENT_REQUIRED",
               "UNKNOWN_COMMAND",
               "DEVICE_RETIRED",
               "DEVICE_SUSPENDED_RESTRICTED",
@@ -184,7 +185,7 @@
               "DEVICE_OFFLINE",
               null
             ],
-            "description": "拒绝原因码：FORBIDDEN = actor 无 command:send、租户不匹配或设备缺少有效 REMOTE_CONTROL Entitlement；DEVICE_* = 设备状态门（与 BE-CMD-01 共用授权函数）；allowed 时恒为 null"
+            "description": "拒绝原因码：FORBIDDEN = actor 无 command:send、租户不匹配或未分配客户，REMOTE_CONTROL_ENTITLEMENT_REQUIRED = 缺少当前客户有效远程控制权益；DEVICE_* = 设备状态门（与 BE-CMD-01 共用授权函数）；allowed 时恒为 null"
           }
         }
       },

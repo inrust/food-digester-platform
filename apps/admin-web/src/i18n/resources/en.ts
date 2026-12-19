@@ -394,6 +394,17 @@ export const EN: Readonly<Record<string, string>> = {
   'deviceOperate.loadingTarget': 'Loading the selected device…',
   'deviceOperate.retryTarget': 'Retry device query',
   'deviceOperate.target': 'Command target',
+  'command.error.reauthenticate':
+    'This high-risk action requires recent authentication. Sign in again, review the device and action, then confirm manually. The command will not be resent automatically.',
+  'command.error.entitlement':
+    'The current customer has no valid remote control license for this device. Check activation, validity and the remote control entitlement.',
+  'command.error.policy':
+    'The high-risk command confirmation policy is unavailable. Ask a platform administrator to check the settings.',
+  'command.error.role': 'Your account cannot send remote commands. Ask an administrator to check your role.',
+  'command.error.state':
+    'The current device state does not allow this action. Refresh the device details and check its operating status.',
+  'command.reauthenticate': 'Sign in again',
+  'command.requestId': 'Request ID',
   'deviceOperate.invalidTarget': 'The current device selection is unavailable. Run the query again.',
   'deviceOperate.quick.category.MACHINE': 'Operating mode',
   'deviceOperate.quick.category.MOTOR': 'Agitation',

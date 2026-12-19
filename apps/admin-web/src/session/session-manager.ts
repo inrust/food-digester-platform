@@ -32,7 +32,7 @@ export interface EstablishedSession extends SessionSnapshot {
   readonly obtainedAtMs: number;
 }
 
-export type SessionClearReason = 'logout' | 'unauthorized' | 'refresh-failed' | 'invalid-session';
+export type SessionClearReason = 'reauthenticate' | 'logout' | 'unauthorized' | 'refresh-failed' | 'invalid-session';
 
 export class SessionExpiredError extends Error {
   readonly reason: 'no-session' | 'refresh-failed';

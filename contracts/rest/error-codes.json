@@ -1,6 +1,6 @@
 {
-  "catalogVersion": "1.0.0",
-  "updatedAt": "2026-08-26T00:00:00Z",
+  "catalogVersion": "1.1.0",
+  "updatedAt": "2026-12-19T00:00:00Z",
   "x-decision-versions": ["PRI-001@1.0.0", "ADP-001@1.0.0"],
   "description": "REST 稳定错误码目录（实施方案 13.2/13.3）。错误响应不得暴露堆栈、SQL 或 AWS 内部错误；message 必须对客户端安全。",
   "errorCodes": [
@@ -9,6 +9,17 @@
     { "code": "IDEMPOTENCY_KEY_REQUIRED", "httpStatus": 400, "description": "写操作缺少 Idempotency-Key" },
     { "code": "UNAUTHENTICATED", "httpStatus": 401, "description": "缺少或非法的身份凭证（JWT/Token/证书）" },
     { "code": "FORBIDDEN", "httpStatus": 403, "description": "身份有效但无权限（含跨 Customer 访问）" },
+    { "code": "REAUTHENTICATION_REQUIRED", "httpStatus": 403, "description": "高风险命令需要重新登录后再次确认" },
+    {
+      "code": "REMOTE_CONTROL_ENTITLEMENT_REQUIRED",
+      "httpStatus": 403,
+      "description": "当前客户没有此设备的有效远程控制权益"
+    },
+    {
+      "code": "COMMAND_CONFIRMATION_POLICY_UNAVAILABLE",
+      "httpStatus": 403,
+      "description": "高风险命令确认策略缺失或无效"
+    },
     { "code": "NOT_FOUND", "httpStatus": 404, "description": "资源不存在或对调用方不可见" },
     { "code": "CONFLICT", "httpStatus": 409, "description": "业务约束冲突（如重复唯一键、非法状态迁移）" },
     { "code": "VERSION_CONFLICT", "httpStatus": 409, "description": "If-Match 版本与当前资源版本不一致" },

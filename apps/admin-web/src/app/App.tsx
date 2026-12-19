@@ -41,7 +41,7 @@ import {
 } from '../router/device-navigation.js';
 import { ValidatedDeviceWorkbench } from './DeviceWorkbench.js';
 import { DeviceIdentityProvider } from '../pages/devices/device-identity.js';
-import { safeReturnPath, useBrowserRouter } from './browser-router.js';
+import { currentBrowserLocation, safeReturnPath, useBrowserRouter } from './browser-router.js';
 import {
   ConsumablesController,
   ContractDetailController,
@@ -124,10 +124,19 @@ function AdminWebAppInner({ services }: { readonly services: AdminWebServices })
   const session = services.session.current();
   useEffect(
     () =>
-      services.session.onClear(() => {
+      services.session.onClear((reason) => {
         setAccount(null);
         setSessionRevision((value) => value + 1);
-        navigate('/login', { replace: true });
+        // 只保留当前目标，丢弃命令、确认文本和其余 URL 参数。
+        const current = currentBrowserLocation();
+        const target =
+          reason === 'reauthenticate' && current.pathname === '/devices/operate'
+            ? new URLSearchParams(current.search).get('deviceId')
+            : null;
+        const login = target
+          ? '/login?returnTo=' + encodeURIComponent('/devices/operate?deviceId=' + encodeURIComponent(target))
+          : '/login';
+        navigate(login, { replace: true });
       }),
     [navigate, services.session],
   );
@@ -362,7 +371,13 @@ function AdminWebAppInner({ services }: { readonly services: AdminWebServices })
       break;
     case 'device-operate':
       page = (
-        <DeviceOperateController api={services.api} session={session} search={location.search} onNavigate={navigate} />
+        <DeviceOperateController
+          api={services.api}
+          onReauthenticate={() => services.session.clearSession('reauthenticate')}
+          session={session}
+          search={location.search}
+          onNavigate={navigate}
+        />
       );
       break;
     case 'ota-campaigns':

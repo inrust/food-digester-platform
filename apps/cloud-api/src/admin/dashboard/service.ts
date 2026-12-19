@@ -31,7 +31,7 @@ import {
   pickCurrentLicense,
 } from '../device/repository.js';
 import type { FirmwareReadout } from '../device/repository.js';
-import { commandAuthorizationDenyReason } from '../command/authorization.js';
+import { commandAuthorizationDenyReason, remoteControlLicenseFilter } from '../command/authorization.js';
 
 export interface DashboardDeps {
   readonly client: DbClient;
@@ -270,13 +270,10 @@ export async function getDashboardOverview(
       table(client, 'license').findMany({
         where: {
           deviceId: { in: cardDeviceIds },
-          status: { in: ['Active', 'ExpiringSoon'] },
-          validFrom: { lte: now },
-          validTo: { gt: now },
-          entitlements: { some: { code: 'REMOTE_CONTROL', enabled: true } },
+          ...remoteControlLicenseFilter(now),
         },
-        select: { deviceId: true },
-      }) as unknown as Promise<LicenseRow[]>,
+        select: { deviceId: true, customerId: true },
+      }) as unknown as Promise<Pick<CloudLicenseRow, 'deviceId' | 'customerId'>[]>,
       table(client, 'license').findMany({
         where: {
           deviceId: { in: cardDeviceIds },
@@ -308,7 +305,7 @@ export async function getDashboardOverview(
     effectiveRemoteControlLicensesResult.status === 'fulfilled' ? effectiveRemoteControlLicensesResult.value : [];
   const effectiveOtaLicenses =
     effectiveOtaLicensesResult.status === 'fulfilled' ? effectiveOtaLicensesResult.value : [];
-  const remotelyControllableDeviceIds = new Set(effectiveRemoteControlLicenses.map((row) => row.deviceId));
+  const remoteLicenseOwners = new Map(effectiveRemoteControlLicenses.map((row) => [row.deviceId, row.customerId]));
   const otaUpgradableDeviceIds = new Set(effectiveOtaLicenses.map((row) => row.deviceId));
   const consumablesByDevice = new Map<string, ConsumableRow[]>();
   for (const row of consumables) {
@@ -327,7 +324,7 @@ export async function getDashboardOverview(
         lifecycleStatus: device.lifecycleStatus,
         operationalStatus: state?.operationalStatus ?? null,
         command: spec.command,
-        hasRemoteControlEntitlement: remotelyControllableDeviceIds.has(device.id),
+        hasRemoteControlEntitlement: remoteLicenseOwners.get(device.id) === device.customerId,
       });
       const denyReason = connectivity === 'OFFLINE' ? 'DEVICE_OFFLINE' : authorizationReason;
       return { command: spec.command, allowed: denyReason === null, denyReason };

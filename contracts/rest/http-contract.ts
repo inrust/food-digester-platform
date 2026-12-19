@@ -16,6 +16,9 @@ export type ErrorCode =
   | 'IDEMPOTENCY_KEY_REQUIRED'
   | 'UNAUTHENTICATED'
   | 'FORBIDDEN'
+  | 'REAUTHENTICATION_REQUIRED'
+  | 'REMOTE_CONTROL_ENTITLEMENT_REQUIRED'
+  | 'COMMAND_CONFIRMATION_POLICY_UNAVAILABLE'
   | 'NOT_FOUND'
   | 'CONFLICT'
   | 'VERSION_CONFLICT'
@@ -30,6 +33,9 @@ export const ERROR_HTTP_STATUS: Readonly<Record<ErrorCode, number>> = {
   IDEMPOTENCY_KEY_REQUIRED: 400,
   UNAUTHENTICATED: 401,
   FORBIDDEN: 403,
+  REAUTHENTICATION_REQUIRED: 403,
+  REMOTE_CONTROL_ENTITLEMENT_REQUIRED: 403,
+  COMMAND_CONFIRMATION_POLICY_UNAVAILABLE: 403,
   NOT_FOUND: 404,
   CONFLICT: 409,
   VERSION_CONFLICT: 409,
@@ -46,6 +52,9 @@ export const ERROR_DEFAULT_MESSAGE: Readonly<Record<ErrorCode, string>> = {
   IDEMPOTENCY_KEY_REQUIRED: 'The Idempotency-Key header is required for this operation',
   UNAUTHENTICATED: 'Authentication is required or the credential is invalid',
   FORBIDDEN: 'The caller is not allowed to perform this operation',
+  REAUTHENTICATION_REQUIRED: 'Sign in again and explicitly confirm the command',
+  REMOTE_CONTROL_ENTITLEMENT_REQUIRED: 'The current customer needs an effective remote control license for this device',
+  COMMAND_CONFIRMATION_POLICY_UNAVAILABLE: 'The high-risk command confirmation policy is unavailable',
   NOT_FOUND: 'The requested resource was not found',
   CONFLICT: 'The request conflicts with the current state of the resource',
   VERSION_CONFLICT: 'The resource was modified concurrently; refresh and retry',

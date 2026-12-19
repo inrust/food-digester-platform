@@ -12,6 +12,7 @@
 import { afterEach, assert, expect, test } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { ApiClientError, ForbiddenError } from '../src/api/errors.js';
 import type { ApiClient, ApiRequestOptions } from '../src/api/http-client.js';
 import { DeviceOperatePage } from '../src/pages/device-operate/DeviceOperatePage.js';
 import type { DeviceOperatePageProps } from '../src/pages/device-operate/DeviceOperatePage.js';
@@ -101,6 +102,7 @@ function renderPage(overrides: Partial<DeviceOperatePageProps> = {}) {
     selectedDeviceId: 'dev-001',
     onSelectDevice: (id) => calls.deviceSelected.push(id),
     selectedDevice: makeDevice(),
+    onReauthenticate: () => assert.fail('unexpected reauthentication'),
     onSubmitCommand: async (deviceId, input) => {
       calls.submitted.push({ deviceId, input });
       return { commandId: 'cmd-new-1', status: 'AUTHORIZED', replayed: false, requestedBy: 'admin@example.com' };
@@ -251,7 +253,12 @@ test('低风险命令无需确认凭证；timeoutSec 越界禁止提交', async 
   await user.type(within(form).getByTestId('command-remarks'), '现场重启');
   await user.click(within(form).getByTestId('command-submit'));
   await screen.findByTestId('action-notice');
-  assert.deepEqual(calls.submitted[0]?.input, { command: 'REBOOT', timeoutSec: 120, remarks: '现场重启' });
+  expect(calls.submitted[0]?.input).toEqual({
+    commandId: expect.stringMatching(/^[A-Z0-9-]+$/),
+    command: 'REBOOT',
+    timeoutSec: 120,
+    remarks: '现场重启',
+  });
 });
 
 // ---------- 配置更新不走命令 API ----------
@@ -270,6 +277,12 @@ test('DEC-018 排除 M/N 入口；温度阈值跳转 Configuration 且不产生�
 
 test('门控：Suspended/Retired/离线/无 Entitlement/无 command:send 均禁用且原因展示', () => {
   const cases: [string, Partial<DeviceView>, DeviceOperatePageProps['role'], RegExp][] = [
+    [
+      '云端已挂起时拒绝启动类命令',
+      { lifecycleStatus: 'Suspended', operationalStatus: 'Active' },
+      'PlatformSuperAdmin',
+      /Suspended/,
+    ],
     ['Suspended 状态拒绝启动类命令', { operationalStatus: 'Suspended' }, 'PlatformSuperAdmin', /当前运行状态/],
     [
       'Retired 拒绝全部命令',
@@ -463,4 +476,71 @@ test('API 装配：命令创建请求体（不含 requestedBy；confirmation 仅
 
   await fetchCommands(api, { deviceId: 'dev-1', status: 'TIMED_OUT', command: 'REBOOT' }, 'cur-1');
   assert.equal(calls[1]?.path, '/admin/commands?deviceId=dev-1&status=TIMED_OUT&command=REBOOT&cursor=cur-1');
+});
+
+test.each([
+  ['REAUTHENTICATION_REQUIRED', /重新登录/],
+  ['REMOTE_CONTROL_ENTITLEMENT_REQUIRED', /远程控制授权/],
+  ['COMMAND_CONFIRMATION_POLICY_UNAVAILABLE', /确认策略不可用/],
+  ['FORBIDDEN', /核对角色/],
+  ['DEVICE_STATE_NOT_ALLOWED', /设备当前状态/],
+] as const)('CP-07 %s 命令弹窗显示建议和请求编号', async (code, copy) => {
+  const user = userEvent.setup();
+  let logins = 0;
+  let submitted = 0;
+  renderPage({
+    onSubmitCommand: async () => {
+      submitted++;
+      throw code === 'DEVICE_STATE_NOT_ALLOWED'
+        ? new ApiClientError(409, code, 'opaque', 'request-07')
+        : new ForbiddenError(code, 'opaque', 'request-07');
+    },
+    onReauthenticate: () => {
+      logins++;
+    },
+  });
+  await user.click(screen.getByTestId('quick-agitatorForward'));
+  const form = within(screen.getByTestId('command-form'));
+  const input = form.getByTestId('command-confirm-text') as HTMLInputElement;
+  await user.type(input, 'AGITATOR_FORWARD');
+  await user.click(form.getByTestId('command-submit'));
+  const error = await form.findByTestId('command-rejection');
+  assert.match(error.textContent!, copy);
+  assert.include(error.textContent!, 'request-07');
+  assert.notInclude(error.textContent!, 'opaque');
+  assert.equal(input.value, '');
+  assert.isTrue((form.getByTestId('command-submit') as HTMLButtonElement).disabled);
+  assert.equal(logins, 0);
+  const login = form.queryByRole('button', { name: '重新登录' });
+  if (code === 'REAUTHENTICATION_REQUIRED') {
+    await user.click(login!);
+    assert.equal(logins, 1);
+  } else assert.isNull(login);
+  assert.equal(submitted, 1);
+});
+
+test('CP-07 响应丢失后必须手动重试，同一操作沿用同一个 commandId', async () => {
+  const user = userEvent.setup();
+  const ids: (string | undefined)[] = [];
+  renderPage({
+    onSubmitCommand: async (_, input) => {
+      ids.push(input.commandId);
+      if (ids.length === 1) throw new Error('local response lost');
+      return { commandId: input.commandId!, status: 'AUTHORIZED', requestedBy: 'admin', replayed: true };
+    },
+  });
+  await user.click(screen.getByTestId('quick-agitatorForward'));
+  const input = screen.getByTestId('command-confirm-text');
+  const submit = screen.getByTestId('command-submit');
+  await user.type(input, 'AGITATOR_FORWARD');
+  await user.click(submit);
+  await screen.findByTestId('error-generic');
+  assert.isTrue((submit as HTMLButtonElement).disabled);
+  assert.lengthOf(ids, 1);
+  await user.type(input, 'AGITATOR_FORWARD');
+  await user.click(submit);
+  await screen.findByTestId('action-notice');
+  assert.lengthOf(ids, 2);
+  assert.match(ids[0]!, /^[A-Z0-9-]{36}$/);
+  assert.equal(ids[1], ids[0]);
 });

@@ -3,12 +3,22 @@
  */
 
 export type AdminCommandErrorCode =
-  'VALIDATION_FAILED' | 'NOT_FOUND' | 'FORBIDDEN' | 'CONFLICT' | 'DEVICE_STATE_NOT_ALLOWED';
+  | 'VALIDATION_FAILED'
+  | 'NOT_FOUND'
+  | 'FORBIDDEN'
+  | 'REAUTHENTICATION_REQUIRED'
+  | 'REMOTE_CONTROL_ENTITLEMENT_REQUIRED'
+  | 'COMMAND_CONFIRMATION_POLICY_UNAVAILABLE'
+  | 'CONFLICT'
+  | 'DEVICE_STATE_NOT_ALLOWED';
 
 export const ADMIN_COMMAND_ERROR_HTTP_STATUS: Readonly<Record<AdminCommandErrorCode, number>> = {
   VALIDATION_FAILED: 400,
   NOT_FOUND: 404,
   FORBIDDEN: 403,
+  REAUTHENTICATION_REQUIRED: 403,
+  REMOTE_CONTROL_ENTITLEMENT_REQUIRED: 403,
+  COMMAND_CONFIRMATION_POLICY_UNAVAILABLE: 403,
   CONFLICT: 409,
   DEVICE_STATE_NOT_ALLOWED: 409,
 } as const;
@@ -33,11 +43,6 @@ export function commandValidationFailed(message: string): AdminCommandError {
 
 export function commandNotFound(): AdminCommandError {
   return new AdminCommandError('NOT_FOUND', 'The requested resource was not found');
-}
-
-/** 无 REMOTE_CONTROL Entitlement（License 缺失/失效/未启用该能力）。 */
-export function commandForbidden(message: string): AdminCommandError {
-  return new AdminCommandError('FORBIDDEN', message);
 }
 
 export function commandConflict(message: string): AdminCommandError {

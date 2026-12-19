@@ -4,27 +4,28 @@ import { commandDenyReason } from '@fdp/contracts/mqtt/catalogs.js';
 import { resolveCommandGateStatus } from '@fdp/domain';
 import type { DbClient } from '@fdp/database';
 
-interface LicenseDelegate {
-  findFirst(args: { where: Record<string, unknown> }): Promise<{ id: string } | null>;
+/** 续期后沿用已激活的远控权益，尚未激活的 Issued 不开放远控。 */
+export function remoteControlLicenseFilter(now: Date) {
+  return {
+    status: { in: ['Active', 'ExpiringSoon', 'Renewed'] },
+    validFrom: { lte: now },
+    validTo: { gt: now },
+    entitlements: { some: { code: 'REMOTE_CONTROL', enabled: true } },
+  };
 }
-
-const licenses = (client: DbClient): LicenseDelegate =>
-  (client as unknown as Record<string, unknown>).license as LicenseDelegate;
-
-/** BE-CMD-01 与 Dashboard 共用的有效 License + REMOTE_CONTROL Entitlement 查询。 */
 export async function hasEffectiveRemoteControlEntitlement(
   client: DbClient,
   deviceId: string,
+  customerId: string,
   now: Date,
 ): Promise<boolean> {
   return Boolean(
-    await licenses(client).findFirst({
+    await client.license.findFirst({
+      select: { id: true },
       where: {
         deviceId,
-        status: { in: ['Active', 'ExpiringSoon'] },
-        validFrom: { lte: now },
-        validTo: { gt: now },
-        entitlements: { some: { code: 'REMOTE_CONTROL', enabled: true } },
+        customerId,
+        ...remoteControlLicenseFilter(now),
       },
     }),
   );
@@ -53,5 +54,5 @@ export function commandAuthorizationDenyReason(input: CommandAuthorizationInput)
     resolveCommandGateStatus(input.lifecycleStatus, input.operationalStatus) as never,
   );
   if (stateReason !== null) return stateReason;
-  return input.hasRemoteControlEntitlement ? null : 'FORBIDDEN';
+  return input.hasRemoteControlEntitlement ? null : 'REMOTE_CONTROL_ENTITLEMENT_REQUIRED';
 }

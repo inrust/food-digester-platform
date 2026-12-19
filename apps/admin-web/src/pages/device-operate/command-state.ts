@@ -262,7 +262,8 @@ export function gateCommand(command: CommandName, device: DeviceView | null, rol
   if (device.lifecycleStatus === 'Retired') {
     return { allowed: false, reason: translate('ui.08a65f6c7ff2') };
   }
-  const operational = device.operationalStatus?.toUpperCase() ?? null;
+  const operational =
+    device.lifecycleStatus === 'Suspended' ? 'SUSPENDED' : (device.operationalStatus?.toUpperCase() ?? null);
   if (operational === null) {
     return { allowed: false, reason: translate('ui.2cef9665f8db') };
   }
@@ -270,13 +271,20 @@ export function gateCommand(command: CommandName, device: DeviceView | null, rol
   if (!(spec.allowedStatuses as readonly string[]).includes(operational)) {
     return {
       allowed: false,
-      reason: translate('ui.0187d9f37dc4') + device.operationalStatus + translate('ui.38a1f3f1b2d4'),
+      reason:
+        translate('ui.0187d9f37dc4') +
+        (device.lifecycleStatus === 'Suspended' ? 'Suspended' : device.operationalStatus) +
+        translate('ui.38a1f3f1b2d4'),
     };
   }
   if (device.connectivity === 'OFFLINE') {
     return { allowed: false, reason: translate('ui.142e91d054f0') };
   }
-  if (!(device.license?.entitlements ?? []).includes('REMOTE_CONTROL')) {
+  if (
+    !device.license ||
+    !['Active', 'ExpiringSoon', 'Renewed'].includes(device.license.status) ||
+    !device.license.entitlements.includes('REMOTE_CONTROL')
+  ) {
     return { allowed: false, reason: translate('ui.80747f87e39d') };
   }
   return { allowed: true, reason: null };

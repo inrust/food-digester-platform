@@ -23,12 +23,13 @@ export function createDashboardCommandSubmitter(
   const timeoutSec = options?.timeoutSec ?? DASHBOARD_COMMAND_TIMEOUT_SEC;
   const newKey = options?.newIdempotencyKey ?? (() => crypto.randomUUID());
   return async (deviceId, command) => {
+    const key = newKey();
     const response = await api.request<{ data: { commandId: string; status: string } }>(
       `/admin/devices/${encodeURIComponent(deviceId)}/commands`,
       {
         method: 'POST',
-        body: { command, timeoutSec },
-        idempotencyKey: newKey(),
+        body: { command, timeoutSec, commandId: key.toUpperCase() },
+        idempotencyKey: key,
       },
     );
     return { commandId: response.data.commandId, status: response.data.status };

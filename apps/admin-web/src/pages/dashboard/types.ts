@@ -7,6 +7,7 @@ import type { FirmwareReadout } from '../devices/types.js';
 
 export type DenyReason =
   | 'FORBIDDEN'
+  | 'REMOTE_CONTROL_ENTITLEMENT_REQUIRED'
   | 'UNKNOWN_COMMAND'
   | 'DEVICE_RETIRED'
   | 'DEVICE_SUSPENDED_RESTRICTED'

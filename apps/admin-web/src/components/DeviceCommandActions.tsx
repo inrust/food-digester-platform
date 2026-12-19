@@ -11,6 +11,7 @@ import { translate } from '../i18n/i18n.js';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { ApiClientError } from '../api/errors.js';
+import { commandRejectionMessage } from './command-error.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
 import { Icon } from './Icon.js';
 import { DENY_REASON_LABELS, QUICK_COMMANDS, quickActionsOf } from '../pages/dashboard/dashboard-state.js';
@@ -66,7 +67,7 @@ export function DeviceCommandActions({
     } catch (err) {
       setSubmitError(
         err instanceof ApiClientError
-          ? { message: err.message, code: err.code, requestId: err.requestId }
+          ? { message: commandRejectionMessage(err) ?? err.message, code: err.code, requestId: err.requestId }
           : { message: translate('ui.e6b638b53945'), code: null, requestId: null },
       );
     } finally {

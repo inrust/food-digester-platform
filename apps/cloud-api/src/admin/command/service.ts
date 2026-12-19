@@ -30,7 +30,7 @@ import {
 import type { CommandConfirmation, CommandSpec } from '@fdp/domain';
 import {
   commandConflict,
-  commandForbidden,
+  AdminCommandError,
   commandNotFound,
   commandStateNotAllowed,
   commandValidationFailed,
@@ -164,7 +164,7 @@ export interface CreateCommandInput {
 function mapDomainError(err: unknown): never {
   if (err instanceof CommandError) {
     if (err.code === 'DEVICE_STATE_NOT_ALLOWED') throw commandStateNotAllowed(err.message);
-    if (err.code === 'REAUTHENTICATION_REQUIRED') throw commandForbidden(err.message);
+    if (err.code === 'REAUTHENTICATION_REQUIRED') throw new AdminCommandError(err.code, err.message);
     throw commandValidationFailed(err.message);
   }
   throw err;
@@ -182,7 +182,10 @@ async function loadConfirmationPolicy(client: DbClient): Promise<{ ttlMs: number
     (value.maxFutureSec as number) < 0 ||
     (value.maxFutureSec as number) > 600
   ) {
-    throw commandForbidden('High-risk command confirmation policy is unavailable');
+    throw new AdminCommandError(
+      'COMMAND_CONFIRMATION_POLICY_UNAVAILABLE',
+      'High-risk command confirmation policy is unavailable',
+    );
   }
   return { ttlMs: (value.ttlSec as number) * 1000, maxFutureMs: (value.maxFutureSec as number) * 1000 };
 }
@@ -192,9 +195,15 @@ function isUniqueViolation(err: unknown): boolean {
 }
 
 /** meta.id 幂等：同 commandId 且语义一致 → 重放；冲突 → 409。 */
-function assertReplayCompatible(existing: CommandView, spec: CommandSpec, input: CreateCommandInput): void {
+function assertReplayCompatible(
+  existing: CommandView,
+  spec: CommandSpec,
+  input: CreateCommandInput,
+  customerId: string,
+): void {
   const same =
     existing.deviceId === input.deviceId &&
+    existing.customerId === customerId &&
     existing.command === spec.command &&
     existing.timeoutSec === input.timeoutSec;
   if (!same) {
@@ -236,25 +245,33 @@ export async function createCommand(
     throw commandValidationFailed('Device has no customer assignment');
   }
 
-  // 3. 设备状态门（云端 suspension 权威优先；领域层）
-  const latest = await latestStates(deps.client).findFirst({ where: { deviceId: input.deviceId } });
-  const denyReason = commandAuthorizationDenyReason({
-    actor,
-    deviceCustomerId: device.customerId,
-    lifecycleStatus: device.lifecycleStatus,
-    operationalStatus: latest?.operationalStatus ?? null,
-    command: spec!.command,
-    hasRemoteControlEntitlement: await hasEffectiveRemoteControlEntitlement(deps.client, input.deviceId, now),
-  });
-  if (denyReason?.startsWith('DEVICE_')) throw commandStateNotAllowed(denyReason);
-  if (denyReason) throw commandForbidden('Device has no effective license with REMOTE_CONTROL entitlement');
+  // 签发、撤销和转客共用设备行锁。创建命令时在锁内核对实时归属和权益。
+  const customerId = device.customerId;
+  const assertAuthorized = async (client: DbClient, current: DeviceRow, at: Date) => {
+    if (current.customerId !== customerId) throw commandNotFound();
+    const latest = await latestStates(client).findFirst({ where: { deviceId: input.deviceId } });
+    const denyReason = commandAuthorizationDenyReason({
+      actor,
+      deviceCustomerId: customerId,
+      lifecycleStatus: current.lifecycleStatus,
+      operationalStatus: latest?.operationalStatus ?? null,
+      command: spec.command,
+      hasRemoteControlEntitlement: await hasEffectiveRemoteControlEntitlement(client, input.deviceId, customerId, at),
+    });
+    if (denyReason === 'REMOTE_CONTROL_ENTITLEMENT_REQUIRED') {
+      throw new AdminCommandError(denyReason, 'Device has no effective license with REMOTE_CONTROL entitlement');
+    }
+    if (denyReason === 'FORBIDDEN') throw new AdminCommandError(denyReason);
+    if (denyReason) throw commandStateNotAllowed(denyReason);
+  };
 
   // 5. 幂等重放检查（先读后写，P2002 兜底并发）
   if (input.commandId !== undefined) {
     const existing = await commands(deps.client).findFirst({ where: { id: input.commandId } });
     if (existing) {
+      await assertAuthorized(deps.client, device, now);
       const view = toView(existing);
-      assertReplayCompatible(view, spec!, input);
+      assertReplayCompatible(view, spec!, input, customerId);
       await notifyCommittedCommand(deps, view.commandId, view.status);
       return { ...view, replayed: true };
     }
@@ -293,11 +310,15 @@ export async function createCommand(
         }),
       },
       async (tx) => {
+        await tx.$queryRaw`SELECT id FROM devices WHERE id = ${input.deviceId} FOR SHARE`;
+        const current = await devices(tx).findFirst({ where: { id: input.deviceId } });
+        if (!current) throw commandNotFound();
+        await assertAuthorized(tx, current, deps.now?.() ?? new Date());
         const row = await commands(tx).create({
           data: {
             id: commandId,
             deviceId: input.deviceId,
-            customerId: device.customerId as string,
+            customerId,
             command: spec!.command,
             category: spec!.category,
             highRisk: spec!.highRisk,
@@ -322,7 +343,7 @@ export async function createCommand(
       const existing = await commands(deps.client).findFirst({ where: { id: input.commandId } });
       if (existing) {
         const view = toView(existing);
-        assertReplayCompatible(view, spec!, input);
+        assertReplayCompatible(view, spec!, input, customerId);
         await notifyCommittedCommand(deps, view.commandId, view.status);
         return { ...view, replayed: true };
       }

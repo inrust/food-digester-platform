@@ -16,8 +16,11 @@ import { afterAll, beforeAll, describe, test } from 'vitest';
 import { assert } from 'vitest';
 import type { PrismaClient } from '@fdp/database';
 import type { ActorContext } from '@fdp/auth';
-import { ADMIN_COMMAND_ERROR_HTTP_STATUS, createAdminCommandHandlers } from '../src/index.js';
+import { createAckHandler } from '../../ingestion-worker/src/signals/ack.js';
+import { ADMIN_COMMAND_ERROR_HTTP_STATUS, createAdminCommandHandlers, publishCommand } from '../src/index.js';
 import type { AdminCommandHandlerDeps, AdminHttpRequest } from '../src/index.js';
+import { assertOpenApiResponse } from './openapi-response.js';
+import { renewLicenseById } from '../src/admin/license/service.js';
 import { createTestDb } from './helpers.js';
 
 const catalog = JSON.parse(
@@ -61,7 +64,7 @@ function req(actor: ActorContext | undefined, options: Partial<AdminHttpRequest>
 }
 
 type DataBody = { data: Record<string, any>; meta: Record<string, any> };
-type ErrorBody = { error: { code: string } };
+type ErrorBody = { error: { code: string; requestId: string } };
 
 let seq = 0;
 
@@ -204,7 +207,7 @@ describe('22 命令矩阵', () => {
 });
 
 describe('Entitlement 门', () => {
-  test('无 License / Entitlement 停用 / License 过期 → 403 FORBIDDEN', async () => {
+  test('无 License / Entitlement 停用 / License 过期 → 403 REMOTE_CONTROL_ENTITLEMENT_REQUIRED', async () => {
     const noLicense = await plantTenant({ noLicense: true });
     const disabled = await plantTenant({ entitlement: { code: 'REMOTE_CONTROL', enabled: false } });
     const expired = await plantTenant({ licenseExpired: true });
@@ -215,7 +218,7 @@ describe('Entitlement 门', () => {
         req(superAdmin, { params: { deviceId: tenant.deviceId }, body: bodyFor({ command: 'STOP', highRisk: false }) }),
       );
       assert.equal(res.status, 403, '无 REMOTE_CONTROL 有效授权应失败');
-      assert.equal((res.body as ErrorBody).error.code, 'FORBIDDEN');
+      assert.equal((res.body as ErrorBody).error.code, 'REMOTE_CONTROL_ENTITLEMENT_REQUIRED');
     }
   });
 });
@@ -259,7 +262,7 @@ describe('DEC-023 高风险确认凭证', () => {
         }),
       );
       assert.equal(res.status, 403, `auth_time=${actor.authenticatedAt ?? 'missing'}`);
-      assert.equal((res.body as ErrorBody).error.code, 'FORBIDDEN');
+      assert.equal((res.body as ErrorBody).error.code, 'REAUTHENTICATION_REQUIRED');
     }
     assert.equal(await prisma.deviceCommand.count({ where: { deviceId: tenant.deviceId } }), 0, '失败请求不落库');
   });
@@ -504,5 +507,162 @@ describe('QA-09 committed command notification', () => {
     assert.equal(response.status, 500);
     assert.isNull(await prisma.deviceCommand.findUnique({ where: { id: commandId } }));
     assert.equal(notices, 0);
+  });
+});
+
+describe('CP-07 AGITATOR_FORWARD', () => {
+  const command = 'AGITATOR_FORWARD';
+  const body = (commandId: string) => bodyFor({ command, highRisk: true }, { commandId });
+  const recent = { ...superAdmin, authenticatedAt: new Date(NOW.getTime() - 30_000).toISOString() };
+  const stale = { ...superAdmin, authenticatedAt: new Date(NOW.getTime() - 360_000).toISOString() };
+
+  test.each([
+    ['stale', stale, {}, 403, 'REAUTHENTICATION_REQUIRED'],
+    ['missing', recent, { noLicense: true }, 403, 'REMOTE_CONTROL_ENTITLEMENT_REQUIRED'],
+    ['role', auditor, {}, 403, 'FORBIDDEN'],
+    ['state', recent, { lifecycleStatus: 'Suspended' }, 409, 'DEVICE_STATE_NOT_ALLOWED'],
+    ['policy', recent, {}, 403, 'COMMAND_CONFIRMATION_POLICY_UNAVAILABLE'],
+  ] as const)(
+    '%s rejection has a stable reason and no command or publish request',
+    async (scenario, actor, options, status, code) => {
+      const { deviceId } = await plantTenant(options);
+      const commandId = 'CP07-' + scenario.toUpperCase();
+      const requestId = 'request-' + scenario;
+      const where = { key: 'command.confirmation' };
+      const saved = await prisma.businessSetting.findUniqueOrThrow({ where });
+      if (saved.value === null) throw new Error('missing policy fixture');
+      let notified = 0;
+      const h = createAdminCommandHandlers({
+        client: prisma,
+        now: () => NOW,
+        notifyAuthorizedCommand: async () => {
+          notified++;
+        },
+      });
+      if (scenario === 'policy')
+        await prisma.businessSetting.update({ where, data: { value: { ttlSec: 0, maxFutureSec: 0 } } });
+      try {
+        const res = await h.createCommand(req(actor, { params: { deviceId }, requestId, body: body(commandId) }));
+        assert.equal(res.status, status);
+        assert.include((res.body as ErrorBody).error, { code, requestId });
+        assertOpenApiResponse('createDeviceCommand', status, res.body);
+        assert.isNull(await prisma.deviceCommand.findUnique({ where: { id: commandId } }));
+        assert.equal(await prisma.outboxEvent.count({ where: { aggregateId: commandId } }), 0);
+        assert.equal(notified, 0);
+      } finally {
+        if (scenario === 'policy') await prisma.businessSetting.update({ where, data: { value: saved.value } });
+      }
+    },
+  );
+
+  test('fresh authentication and confirmation authorize once, then publish, ACK and finish independently', async () => {
+    const { deviceId, customerId } = await plantTenant({});
+    const commandId = 'CP07-FORWARD';
+    const h = handlers();
+    const send = (actor: ActorContext, confirmed = true) =>
+      h.createCommand(
+        req(actor, {
+          params: { deviceId },
+          body: confirmed ? body(commandId) : { command, commandId, timeoutSec: 60 },
+        }),
+      );
+    assert.equal((await send(stale)).status, 403);
+    assert.equal((await send(recent, false)).status, 400);
+    assert.equal(await prisma.deviceCommand.count({ where: { deviceId } }), 0);
+    const authorized = await send(recent);
+    assert.equal(authorized.status, 201);
+    assertOpenApiResponse('createDeviceCommand', 201, authorized.body);
+    assert.equal((authorized.body as DataBody).data.status, 'AUTHORIZED');
+    const repeated = await send(recent);
+    assert.equal(repeated.status, 200);
+    assert.isTrue((repeated.body as DataBody).data.replayed);
+    assert.equal(await prisma.deviceCommand.count({ where: { deviceId } }), 1);
+    assert.equal(
+      await prisma.outboxEvent.count({ where: { aggregateId: commandId, eventType: 'COMMAND_PUBLISH_REQUESTED' } }),
+      1,
+    );
+    const mqttCalls: string[] = [];
+    const publish = () =>
+      publishCommand(
+        {
+          client: prisma,
+          now: () => NOW,
+          mqtt: {
+            publish: async (input) => {
+              assert.equal(input.topic, 'bnx/device/' + deviceId + '/cmd');
+              assert.equal(input.qos, 1);
+              const envelope = JSON.parse(input.payload);
+              assert.equal(envelope.data.command, command);
+              mqttCalls.push(envelope.meta.id);
+              return { providerMessageId: 'local-only' };
+            },
+          },
+        },
+        commandId,
+      );
+    assert.equal((await publish()).status, 'PUBLISHED');
+    assert.equal((await publish()).status, 'REPLAYED_PUBLISHED');
+    assert.deepEqual(mqttCalls, [commandId]);
+    assert.equal(await prisma.commandAck.count({ where: { commandId } }), 0);
+    const ack = createAckHandler({ client: prisma, now: () => new Date(NOW.getTime() + 3000) });
+    const receive = (seq: number, result?: string) => {
+      const ts = new Date(NOW.getTime() + 1000 * seq).toISOString();
+      const messageId = 'CP07-ACK-' + seq;
+      const data = { objectType: 'COMMAND', commandId, command, ...(result ? { result, executeTimeMs: 900 } : {}) };
+      const payload = { meta: { id: messageId, ts, seq }, data };
+      return ack({
+        envelope: {
+          iotTopic: 'bnx/device/' + deviceId + '/ack',
+          iotDeviceId: deviceId,
+          iotType: 'ack',
+          iotReceivedAt: Date.parse(ts),
+          iotPrincipal: 'test-device',
+          payload,
+        },
+        rawBody: JSON.stringify(payload),
+        rawPayload: payload,
+        normalizedPayload: payload,
+        device: {
+          deviceId,
+          customerId,
+          lifecycleStatus: 'Active',
+          certificateId: 'test-cert',
+          certificateFingerprint: 'f'.repeat(64),
+        },
+        messageId,
+        occurredAt: ts,
+        data,
+        audit: null,
+      });
+    };
+    assert.equal((await receive(1)).toStatus, 'ACKNOWLEDGED');
+    assert.equal((await receive(2, 'SUCCESS')).toStatus, 'SUCCEEDED');
+    assert.equal(await prisma.commandAck.count({ where: { commandId } }), 2);
+  });
+
+  test('renewal stays authorized until the new deadline and only for the same customer', async () => {
+    const { deviceId } = await plantTenant({});
+    const license = await prisma.license.findFirstOrThrow({ where: { deviceId } });
+    const h = handlers();
+    const send = (id: string) => h.createCommand(req(recent, { params: { deviceId }, body: body(id) }));
+    await prisma.license.update({ where: { id: license.id }, data: { status: 'ExpiringSoon' } });
+    assert.equal((await send('CP07-BEFORE')).status, 201);
+    const validTo = new Date(license.validTo.getTime() + 86400000);
+    await renewLicenseById({ client: prisma, now: () => NOW, signingKey: 'local-only' }, superAdmin, {
+      licenseId: license.id,
+      newValidTo: validTo,
+    });
+    assert.equal((await send('CP07-RENEWED')).status, 201);
+    const at = (time: Date, id: string) =>
+      handlers(time).createCommand(
+        req({ ...superAdmin, authenticatedAt: time.toISOString() }, { params: { deviceId }, body: body(id) }),
+      );
+    assert.equal((await at(license.validTo, 'CP07-OLD-END')).status, 201);
+    assert.equal((await at(validTo, 'CP07-NEW-END')).status, 403);
+    const other = await prisma.customer.create({ data: { name: 'CP07 B' } });
+    await prisma.device.update({ where: { id: deviceId }, data: { customerId: other.id } });
+    await prisma.license.update({ where: { id: license.id }, data: { status: 'Active' } });
+    assert.equal((await send('CP07-MISMATCH')).status, 403);
+    assert.equal(await prisma.deviceCommand.count({ where: { deviceId } }), 3);
   });
 });
