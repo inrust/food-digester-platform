@@ -18,6 +18,7 @@
  * - 入口假设：Envelope 结构（meta+data）已由 Ingress 按 ack.schema.json 校验；
  *   本 Handler 仍对 OTA 业务字段做防御性校验。
  */
+import { otaAckDiagnostic } from '@fdp/database';
 import type { OtaCampaignDeps } from '../admin/ota-campaign/service.js';
 import { recordTargetStatus } from '../admin/ota-campaign/service.js';
 import { resolveOtaArchiveCustomerId } from './dispatch-store.js';
@@ -79,8 +80,7 @@ export async function handleOtaAck(deps: OtaAckHandlerDeps, input: OtaAckInput):
   if (typeof status !== 'string' || !(OTA_ACK_STATUSES as readonly string[]).includes(status)) {
     return reject('INVALID_ACK');
   }
-  const errorCode = typeof data.errorCode === 'string' ? data.errorCode : null;
-  const message = typeof data.message === 'string' ? data.message : null;
+  const { errorCode, message } = otaAckDiagnostic(status, data.errorCode, data.message);
 
   const otaTargets = (deps.client as unknown as Record<string, unknown>).otaTarget as {
     findFirst(args: { where: Record<string, unknown> }): Promise<TargetRow | null>;

@@ -20,7 +20,7 @@ afterAll(async () => {
   await pg.close();
 });
 
-async function plantTarget(status = 'NOTIFIED'): Promise<{ deviceId: string; customerId: string; targetId: string }> {
+async function plantTarget(status = 'NOTIFIED', existingCampaignId?: string) {
   seq += 1;
   const customer = await prisma.customer.create({ data: { name: `OTA ACK ${seq}` } });
   const deviceId = `dev-ota-ack-${seq}`;
@@ -36,6 +36,14 @@ async function plantTarget(status = 'NOTIFIED'): Promise<{ deviceId: string; cus
       customerId: customer.id,
     },
   });
+  const campaignId = existingCampaignId ?? (await plantCampaign()).id;
+  const target = await prisma.otaTarget.create({
+    data: { campaignId, deviceId, batchNo: existingCampaignId ? 2 : 1, status },
+  });
+  return { deviceId, customerId: customer.id, targetId: target.id, campaignId };
+}
+
+async function plantCampaign() {
   const firmware = await prisma.firmwarePackage.create({
     data: {
       version: `1.0.${seq}`,
@@ -48,7 +56,7 @@ async function plantTarget(status = 'NOTIFIED'): Promise<{ deviceId: string; cus
       uploadedBy: 'admin',
     },
   });
-  const campaign = await prisma.otaCampaign.create({
+  return prisma.otaCampaign.create({
     data: {
       name: `Campaign ${seq}`,
       packageId: firmware.id,
@@ -57,10 +65,6 @@ async function plantTarget(status = 'NOTIFIED'): Promise<{ deviceId: string; cus
       createdBy: 'admin',
     },
   });
-  const target = await prisma.otaTarget.create({
-    data: { campaignId: campaign.id, deviceId, batchNo: 1, status },
-  });
-  return { deviceId, customerId: customer.id, targetId: target.id };
 }
 
 function otaAck(
@@ -166,4 +170,61 @@ describe('DEC-015 OTA ACK', () => {
     );
     await expectQuarantine(() => handle(otaAck(ctx, 23, 'DOWNLOADING', { commandId: 'CMD-X' })), 'INVALID_ENVELOPE');
   });
+});
+
+test('OTA 联调：接收端将下载失败原因写回任务，历史、审计和归档不留下载凭据', async () => {
+  const ctx = await plantTarget('DOWNLOADING');
+  const handle = createAckHandler({ client: prisma });
+  const failure = otaAck(ctx, 31, 'FAILED', {
+    errorCode: 'DOWNLOAD_INTERRUPTED',
+    message: 'Network interrupted token=fixture-private',
+  });
+  await handle(failure);
+  assert.equal((await handle(failure)).outcome, 'DUPLICATE_SKIPPED');
+  const target = await prisma.otaTarget.findUniqueOrThrow({ where: { id: ctx.targetId } });
+  assert.equal(target.failureCode, 'DOWNLOAD_INTERRUPTED');
+  assert.equal(target.failureReason, 'Network interrupted token=[REDACTED]');
+  const history = await prisma.otaStatusHistory.findMany({ where: { targetId: ctx.targetId } });
+  const audit = await prisma.auditLog.findMany({ where: { objectId: ctx.targetId } });
+  const archive = await prisma.outboxEvent.findMany({ where: { aggregateId: ctx.targetId } });
+  assert.lengthOf(history, 1);
+  assert.lengthOf(audit, 1);
+  assert.lengthOf(archive, 1);
+  assert.notInclude(JSON.stringify([history, audit, archive]), 'fixture-private');
+});
+
+test('OTA 联调：摘要不符后拒绝直接进入安装，等待显式重试', async () => {
+  const ctx = await plantTarget('DOWNLOADING');
+  const handle = createAckHandler({ client: prisma });
+  await handle(otaAck(ctx, 35, 'FAILED', { errorCode: 'HASH_MISMATCH' }));
+  await expectQuarantine(() => handle(otaAck(ctx, 36, 'INSTALLING')), 'INVALID_OTA_STATE');
+  const target = await prisma.otaTarget.findUniqueOrThrow({ where: { id: ctx.targetId } });
+  assert.equal(target.status, 'FAILED');
+  assert.equal(target.failureCode, 'HASH_MISMATCH');
+  assert.equal(await prisma.otaStatusHistory.count({ where: { targetId: ctx.targetId, toStatus: 'INSTALLING' } }), 0);
+});
+
+test('OTA 联调：灰度成功不结束任务，最终批次已批准且全部成功才完成一次', async () => {
+  const first = await plantTarget('INSTALLING');
+  const handle = createAckHandler({ client: prisma });
+  const { campaignId } = first;
+  const campaign = () => prisma.otaCampaign.findUniqueOrThrow({ where: { id: campaignId } });
+  await handle(otaAck(first, 41, 'SUCCEEDED'));
+  assert.equal((await campaign()).status, 'RUNNING');
+  const second = await plantTarget('INSTALLING', campaignId);
+  const third = await plantTarget('INSTALLING', campaignId);
+  await prisma.otaCampaign.update({
+    where: { id: campaignId },
+    data: { finalRolloutApprovedAt: new Date(TS), finalRolloutApprovedBy: 'test-admin', finalRolloutEligibleCount: 3 },
+  });
+  await handle(otaAck(second, 42, 'SUCCEEDED'));
+  assert.equal((await campaign()).status, 'RUNNING');
+  const last = otaAck(third, 43, 'SUCCEEDED');
+  await handle(last);
+  assert.equal((await campaign()).status, 'COMPLETED');
+  assert.equal((await handle(last)).outcome, 'DUPLICATE_SKIPPED');
+  assert.equal((await handle(otaAck(third, 44, 'SUCCEEDED'))).action, 'ota-event-only');
+  await expectQuarantine(() => handle(otaAck(third, 45, 'DOWNLOADING')), 'INVALID_OTA_STATE');
+  assert.equal(await prisma.auditLog.count({ where: { objectId: campaignId, action: 'ota.campaign.complete' } }), 1);
+  assert.equal((await prisma.otaTarget.findUniqueOrThrow({ where: { id: third.targetId } })).status, 'SUCCEEDED');
 });

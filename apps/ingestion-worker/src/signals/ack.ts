@@ -15,6 +15,7 @@
  * 功能边界：不负责设备执行与定时器运维调度（timeout evaluator 见 cloud-api admin/command/timeout.ts）。
  */
 import type { DbClient } from '@fdp/database';
+import { applyOtaTargetTransition, otaAckDiagnostic } from '@fdp/database';
 import { ackResultForStorage, classifyAck } from '@fdp/domain';
 import type { AckWireResult } from '@fdp/domain';
 import { canTransitionOtaStatus, isOtaWireStatus } from '@fdp/contracts/mqtt/ota-status-channel-policy.js';
@@ -88,17 +89,6 @@ interface AuditDelegate {
   create(args: { data: Record<string, unknown> }): Promise<unknown>;
 }
 
-interface OtaTargetRow {
-  readonly id: string;
-  readonly deviceId: string;
-  readonly status: string;
-}
-
-interface OtaTargetDelegate {
-  findFirst(args: { where: Record<string, unknown> }): Promise<OtaTargetRow | null>;
-  updateMany(args: { where: Record<string, unknown>; data: Record<string, unknown> }): Promise<{ count: number }>;
-}
-
 interface OtaHistoryDelegate {
   create(args: { data: Record<string, unknown> }): Promise<unknown>;
 }
@@ -113,10 +103,6 @@ function commandAcks(client: DbClient): AckDelegate {
 
 function auditLogs(client: DbClient): AuditDelegate {
   return (client as unknown as Record<string, unknown>).auditLog as AuditDelegate;
-}
-
-function otaTargets(client: DbClient): OtaTargetDelegate {
-  return (client as unknown as Record<string, unknown>).otaTarget as OtaTargetDelegate;
 }
 
 function otaHistory(client: DbClient): OtaHistoryDelegate {
@@ -141,8 +127,7 @@ async function handleOtaTargetAck(deps: AckHandlerDeps, message: ValidatedMessag
       'OTA_TARGET ack requires otaTargetId and valid status',
     );
   }
-  const errorCode = asString(data.errorCode) ?? null;
-  const ackMessage = asString(data.message) ?? null;
+  const { errorCode, message: ackMessage } = otaAckDiagnostic(status, data.errorCode, data.message);
   const meta = message.envelope.payload.meta as Record<string, unknown>;
   const seq = Number(meta.seq);
   const deviceId = message.device.deviceId;
@@ -156,7 +141,7 @@ async function handleOtaTargetAck(deps: AckHandlerDeps, message: ValidatedMessag
     receivedAtMs: message.envelope.iotReceivedAt,
     business: async (tx) => {
       const customerId = requireCustomerId(message.device.customerId);
-      const target = await otaTargets(tx).findFirst({ where: { id: otaTargetId } });
+      const target = await tx.otaTarget.findFirst({ where: { id: otaTargetId } });
       if (!target) {
         throw quarantineError(
           'UNKNOWN_OTA_TARGET',
@@ -178,11 +163,14 @@ async function handleOtaTargetAck(deps: AckHandlerDeps, message: ValidatedMessag
       const sameStatus = target.status === status;
       if (!sameStatus) {
         const terminal = ['SUCCEEDED', 'FAILED', 'ROLLED_BACK'].includes(status);
-        const { count } = await otaTargets(tx).updateMany({
-          where: { id: target.id, deviceId, status: target.status },
-          data: { status, completedAt: terminal ? occurredAt : null },
+        const applied = await applyOtaTargetTransition(tx, target, {
+          status,
+          completedAt: terminal ? occurredAt : null,
+          updatedAt: now,
+          failureCode: status === 'FAILED' ? errorCode : null,
+          failureReason: status === 'FAILED' ? ackMessage : null,
         });
-        if (count !== 1) {
+        if (!applied) {
           throw quarantineError('INVALID_OTA_STATE', 'data.status', 'OTA target state changed concurrently');
         }
       }

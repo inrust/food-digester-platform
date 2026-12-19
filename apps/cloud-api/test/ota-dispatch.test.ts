@@ -20,7 +20,7 @@ import { createDeviceApiLambdaHandler } from '../src/runtime/device-lambda.js';
  *   未通知过的 PENDING 设备不发取消通知）；
  * - 不存在第二条未登记回传通道（topic-catalog：ota 仅下行，无 ota/status 上行 Topic）。
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,6 +32,9 @@ import {
   OTA_DOWNLOAD_URL_TTL_SECONDS,
   buildOtaPayload,
   createAdminOtaCampaignHandlers,
+  createAdminOtaPackageHandlers,
+  createAdminDeviceHandlers,
+  buildSignaturePayload,
   dispatchOtaCampaign,
   handleOtaAck,
   otaMessageIdOf,
@@ -39,6 +42,11 @@ import {
   redeemOtaDownloadGrant,
 } from '../src/index.js';
 import type { AdminHttpRequest, OtaPublisherDeps } from '../src/index.js';
+import type { SecurePackageService } from '@fdp/auth';
+import policy from '@fdp/contracts/security/ota-package-signature-policy.json' with { type: 'json' };
+import { createIngestionHandler } from '../../ingestion-worker/src/ingest/handler.js';
+import { createBusinessDispatcher } from '../../ingestion-worker/src/ingest/dispatcher.js';
+import { assertOpenApiResponse } from './openapi-response.js';
 import { createTestDb } from './helpers.js';
 // @ts-expect-error -- contracts/mqtt/validator.mjs 为无类型声明的 ESM 校验器（CT 测试专用）
 import { SchemaRegistry, validate } from '../../../contracts/mqtt/validator.mjs';
@@ -579,7 +587,7 @@ describe('BE-OTA-03 ACK 状态接收（DEC-015 唯一通道）', () => {
         otaTargetId: target.id,
         status: 'FAILED',
         errorCode: 'HASH_MISMATCH',
-        message: 'sha mismatch',
+        message: 'sha mismatch token=fixture-private',
       }),
     });
     assert.equal(res.applied, true);
@@ -587,6 +595,9 @@ describe('BE-OTA-03 ACK 状态接收（DEC-015 唯一通道）', () => {
       where: { targetId: target.id, toStatus: 'FAILED' },
     });
     assert.equal((history?.detail as Record<string, unknown>)?.errorCode, 'HASH_MISMATCH');
+    assert.equal((history?.detail as Record<string, unknown>)?.message, 'sha mismatch token=[REDACTED]');
+    const archive = await prisma.outboxEvent.findMany({ where: { eventType: 'ARCHIVE', aggregateId: target.id } });
+    assert.notInclude(JSON.stringify(archive), 'fixture-private');
 
     // 管理员重试 → PENDING → 重新下发 → 重新回报 SUCCEEDED
     const h = createAdminOtaCampaignHandlers({ client: prisma, now: () => NOW });
@@ -794,4 +805,241 @@ describe('QA-02 OTA REST full contract through real Handler and Lambda', () => {
     );
     assert.equal((await broken(request)).status, 500);
   });
+});
+
+/** 验收方案第 11 项。使用不可执行的本地样本和临时密钥，不连接 AWS 或真实设备。 */
+test('OTA 工厂联调：签名包、灰度下发、下载中断重试、MQTT ACK 和心跳版本回读', async () => {
+  const before = '3.1.0',
+    version = '3.1.1';
+  const sample = (v: string) => Buffer.from('FDP OTA local non-executable fixture ' + v + '\n');
+  const bytes = sample(version);
+  const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex');
+  const sha256 = digest(bytes);
+  const objects = new Map<string, Buffer>();
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const now = () => NOW;
+  const storage = {
+    async statObject(key: string) {
+      const obj = objects.get(key);
+      return obj ? { sizeBytes: obj.length } : null;
+    },
+    async computeSha256(key: string) {
+      const obj = objects.get(key);
+      return obj ? digest(obj) : null;
+    },
+  };
+  const packages = createAdminOtaPackageHandlers({
+    client: prisma,
+    now,
+    storage,
+    uploadUrlSigner: { signUpload: ({ key }) => 'https://local.test/' + key },
+    signaturePolicy: {
+      getSignatureAlgorithm: () => policy.signature.algorithm,
+      getSignatureEncoding: () => policy.signature.encoding,
+      getSignaturePayloadFields: () => policy.payload.fields,
+      getSignatureTrustRoot: () => policy.signature.trustRoot,
+    },
+    signatureVerifier: {
+      algorithmId: policy.signature.algorithm,
+      verify: ({ payload, signature }) =>
+        verify('sha256', Buffer.from(payload), publicKey, Buffer.from(signature, 'base64')),
+    },
+  });
+  const campaigns = createAdminOtaCampaignHandlers({ client: prisma, now });
+  const deviceId = await plantDevice(),
+    peer = await plantDevice();
+  const upload = async (v: string, content: Buffer, expected: number) => {
+    const original = sample(v);
+    const input = { model: MODEL, packageType: 'FIRMWARE', version: v, sha256: digest(original) };
+    const payload = buildSignaturePayload(policy.payload.fields, input);
+    const signature = sign('sha256', Buffer.from(payload), privateKey).toString('base64');
+    const session = await packages.createUploadSession(
+      req(operator, { body: { ...input, signature, sizeBytes: original.length } }),
+    );
+    assert.equal(session.status, 201);
+    assertOpenApiResponse('createFirmwareUpload', session.status, session.body);
+    const { packageId, objectKey } = (session.body as { data: { packageId: string; objectKey: string } }).data;
+    objects.set(objectKey, content);
+    const completed = await packages.completeUpload(req(operator, { params: { packageId } }));
+    assert.equal(completed.status, expected);
+    assertOpenApiResponse('completeFirmwareUpload', completed.status, completed.body);
+    return packageId;
+  };
+  const start = (packageId: string) =>
+    campaigns.createCampaign(req(operator, { body: { name: 'OTA factory local', packageId, deviceIds: [deviceId] } }));
+  const corrupt = sample('3.1.2');
+  corrupt[0] = 0;
+  const rejected = await upload('3.1.2', corrupt, 400);
+  assert.equal((await start(rejected)).status, 400);
+  assert.equal(await prisma.otaCampaign.count({ where: { packageId: rejected } }), 0);
+  const packageId = await upload(version, bytes, 200);
+  const created = await start(packageId);
+  assert.equal(created.status, 201);
+  assertOpenApiResponse('createOtaCampaign', created.status, created.body);
+  const { campaignId } = (created.body as { data: { campaignId: string } }).data;
+  const params = { campaignId };
+  const readTarget = async () => {
+    const res = await campaigns.listTargets(req(operator, { params }));
+    assertOpenApiResponse('listOtaTargets', res.status, res.body);
+    const targets = (
+      res.body as {
+        data: {
+          targetId: string;
+          deviceId: string;
+          status: string;
+          failureCode: string | null;
+          failureReason: string | null;
+        }[];
+      }
+    ).data;
+    assert.lengthOf(targets, 1);
+    assert.equal(targets[0]!.deviceId, deviceId);
+    return targets[0]!;
+  };
+  const { targetId } = await readTarget();
+  const identity = async (id: string) => {
+    const clientCertPem =
+      '-----BEGIN CERTIFICATE-----\n' + Buffer.from('local-' + id).toString('base64') + '\n-----END CERTIFICATE-----';
+    await prisma.deviceCertificate.create({
+      data: {
+        id: 'cert-' + id,
+        deviceId: id,
+        fingerprint: certificateFingerprintFromPem(clientCertPem),
+        status: 'ACTIVE',
+        notBefore: new Date('2026-01-01Z'),
+        notAfter: new Date('2027-01-01Z'),
+      },
+    });
+    return { clientCertPem };
+  };
+  const selected = await identity(deviceId),
+    other = await identity(peer);
+  const unexpected = (): never => {
+    throw new Error('Unexpected call outside OTA scope');
+  };
+  const quarantined: string[] = [];
+  const ingest = createIngestionHandler({
+    client: prisma,
+    quarantine: {
+      async send(row) {
+        quarantined.push(row.errorType);
+      },
+    },
+    onValidated: createBusinessDispatcher({
+      client: prisma,
+      now,
+      securePackage: {} as SecurePackageService,
+      certificateRevoker: { revokeCertificate: unexpected },
+      mediaStorage: storage,
+      mediaUploadPolicy: {
+        getMediaTypes: unexpected,
+        getMaxSizeKb: unexpected,
+        getDailyUploadQuotaPerDevice: unexpected,
+        getUploadUrlTtlSeconds: unexpected,
+        getDownloadUrlTtlSeconds: unexpected,
+      },
+    }),
+  });
+  const report = async (type: 'heartbeat' | 'ack', seq: number, data: Record<string, unknown>) => {
+    const id = 'OTA-LOCAL-' + seq;
+    const ts = new Date(NOW.getTime() + seq * 1000);
+    const body = JSON.stringify({
+      iotTopic: 'bnx/device/' + deviceId + '/' + type,
+      iotDeviceId: deviceId,
+      iotType: type,
+      iotReceivedAt: ts.getTime(),
+      iotPrincipal: 'arn:aws:iot:local:0:cert/cert-' + deviceId,
+      meta: { id, ts: ts.toISOString(), seq },
+      data,
+    });
+    const result = await ingest({ Records: [{ messageId: id, body }] });
+    assert.deepEqual(result.batchItemFailures, []);
+    assert.deepEqual(quarantined, []);
+  };
+  const heartbeat = (seq: number, firmwareVersion: string, uptimeSeconds: number) =>
+    report('heartbeat', seq, {
+      deviceStatus: 'ONLINE',
+      uptimeSeconds,
+      firmwareVersion,
+      operationalStatus: 'ACTIVE',
+      machineRunning: false,
+      machineMode: 'IDLE',
+      licenseStatus: 'ACTIVE',
+      networkType: '4G',
+      networkStatus: 'CONNECTED',
+      sensorOverallStatus: 'NORMAL',
+    });
+  const ack = (seq: number, status: string, extra: Record<string, unknown> = {}) =>
+    report('ack', seq, { objectType: 'OTA_TARGET', otaTargetId: targetId, status, ...extra });
+  const devices = createAdminDeviceHandlers({ client: prisma, now });
+  const readFirmware = async () => {
+    const res = await devices.detail(req(operator, { params: { deviceId } }));
+    assert.equal(res.status, 200);
+    return (res.body as { data: { firmware: { source: string; version: string } } }).data.firmware;
+  };
+  await heartbeat(1, before, 3600);
+  assert.deepEqual(await readFirmware(), { version: before, source: 'HEARTBEAT' });
+
+  const { deps, published } = fakePorts();
+  const dispatch = async () => {
+    assert.equal((await dispatchOtaCampaign(deps, campaignId)).publishedCount, 1);
+    const packet = published.at(-1)!;
+    assert.equal(packet.topic, otaTopicOf(deviceId));
+    const { meta, data } = JSON.parse(packet.payload);
+    assert.equal(meta.id, otaMessageIdOf(targetId));
+    assert.equal(data.mandatory, false);
+    assert.equal(data.version, version);
+    assert.equal(data.sha256, sha256);
+    const url = new URL(data.downloadUrl);
+    const key = decodeURIComponent(url.pathname.split('/').at(-2)!);
+    assert.equal(key, targetId);
+    return { params: { targetId: key }, query: { token: url.searchParams.get('token')! }, requestId: 'ota-download' };
+  };
+  const download = createDeviceOtaDownloadHandler({
+    client: prisma,
+    now,
+    objectUrlSigner: { signDownload: ({ key }) => 'https://local.test/' + key },
+  });
+  const initial = await dispatch();
+  assert.equal((await download({ ...initial, identity: other })).status, 403);
+  await ack(2, 'DOWNLOADING');
+  assert.equal((await download({ ...initial, identity: selected })).status, 307);
+  const interrupted = () => ack(3, 'FAILED', { errorCode: 'DOWNLOAD_INTERRUPTED', message: 'Network interrupted' });
+  await interrupted();
+  assert.include(await readTarget(), {
+    status: 'FAILED',
+    failureCode: 'DOWNLOAD_INTERRUPTED',
+    failureReason: 'Network interrupted',
+  });
+  const retried = await campaigns.retryCampaign(req(operator, { params, body: { targetIds: [targetId] } }));
+  assert.equal(retried.status, 200);
+  assert.include(await readTarget(), { status: 'PENDING', failureCode: null, failureReason: null });
+  const retry = await dispatch();
+  await interrupted();
+  assert.include(await readTarget(), { status: 'NOTIFIED', failureCode: null, failureReason: null });
+  assert.isTrue(initial.query.token !== retry.query.token);
+  assert.equal((await download({ ...initial, identity: selected })).status, 409);
+  await ack(4, 'DOWNLOADING');
+  const res = await download({ ...retry, identity: selected });
+  assert.equal(res.status, 307);
+  assert.equal((await download({ ...retry, identity: selected })).status, 409);
+  const received = objects.get(new URL(res.headers!.location!).pathname.slice(1))!;
+  assert.equal(digest(received), sha256);
+  await ack(5, 'INSTALLING');
+  await ack(6, 'SUCCEEDED');
+  await ack(6, 'SUCCEEDED');
+  assert.equal((await readTarget()).status, 'SUCCEEDED');
+  assert.equal(await prisma.otaStatusHistory.count({ where: { targetId, toStatus: 'SUCCEEDED' } }), 1);
+  assert.equal((await dispatchOtaCampaign(deps, campaignId)).publishedCount, 0);
+  assert.lengthOf(published, 2);
+  // ACK 本身不包含已安装版本。必须独立读到下一次心跳，不能从目标版本推断。
+  assert.equal((await readFirmware()).version, before);
+  await heartbeat(7, version, 15);
+  assert.deepEqual(await readFirmware(), { version, source: 'HEARTBEAT' });
+  const campaign = await campaigns.getCampaign(req(operator, { params }));
+  assert.equal((campaign.body as { data: { status: string } }).data.status, 'RUNNING');
+  if (process.env['FDP_OTA_LOCAL_RECEIPT'] === '1') {
+    const receipt = { packageId, campaignId, targetId, deviceId, peer, before, version, sha256 };
+    process.stdout.write('OTA_LOCAL_RECEIPT ' + JSON.stringify(receipt) + '\n');
+  }
 });

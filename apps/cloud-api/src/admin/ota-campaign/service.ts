@@ -3,11 +3,11 @@
  *
  * Campaign 状态机（DB-01 封闭集合）：创建即 RUNNING（首批随创建进入下发队列）；
  * RUNNING⇄PAUSED；RUNNING/PAUSED/DRAFT→CANCELLED（级联未完成 target → CANCELLED）；
- * 最终全量扩批已批准且全部 target SUCCEEDED → 自动 COMPLETED（recordTargetStatus 内评估）。
+ * 最终全量扩批已批准且全部 target SUCCEEDED → 自动 COMPLETED（applyOtaTargetTransition 内评估）。
  *
  * Target 状态机（DB-01 封闭集合）：PENDING → NOTIFIED → DOWNLOADING → INSTALLING →
  * SUCCEEDED/FAILED/ROLLED_BACK；FAILED →(retry)→ PENDING；CANCELLED 为终态。
- * 设备回报状态经 recordTargetStatus 推进（DEC-015：ACK 为唯一通道，BE-OTA-03 复用）。
+ * DEC-015：ACK 为唯一通道。recordTargetStatus 与 ingestion-worker 共用目标、任务状态写入逻辑。
  *
  * 规则：
  * - 首批强制恰好 1 台（灰度）；扩大批次仅 RUNNING、单批最多 500 台；覆盖全部合格设备的
@@ -28,7 +28,8 @@ import {
   decodeKeysetCursor,
   encodeKeysetCursor,
   normalizeLimit,
-  recordAudit,
+  applyOtaTargetTransition,
+  otaAckDiagnostic,
   sanitizeAuditPayload,
 } from '@fdp/database';
 import type { ActorContext } from '@fdp/auth';
@@ -798,26 +799,16 @@ export async function recordTargetStatus(
   if (!allowed.includes(toStatus as OtaTargetStatus)) {
     throw otaCampaignConflict(`Illegal target transition: ${target.status} → ${toStatus}`);
   }
-  const rawCode = typeof detail?.['errorCode'] === 'string' ? detail['errorCode'].trim() : '';
-  const failureCode = toStatus === 'FAILED' ? (/^[A-Za-z0-9_.-]{1,64}$/.test(rawCode) ? rawCode : 'OTA_FAILED') : null;
-  const rawReason = typeof detail?.['message'] === 'string' ? detail['message'].trim() : '';
-  const scrubbedReason = rawReason
-    .replace(/\bBearer\s+\S+/gi, '[REDACTED]')
-    .replace(
-      /\b(password|passcode|secret|token|credential|api[_-]?key|access[_-]?key|authorization|cookie|session|jwt)\s*[:=]\s*[^\s,;]+/gi,
-      '$1=[REDACTED]',
-    );
-  const sanitizedReason = sanitizeAuditPayload(scrubbedReason);
-  const failureReason =
-    toStatus === 'FAILED' && typeof sanitizedReason === 'string' && sanitizedReason !== ''
-      ? sanitizedReason.slice(0, 500)
-      : null;
+  const diagnostic = otaAckDiagnostic(toStatus, detail?.['errorCode'], detail?.['message']);
+  const failureCode = toStatus === 'FAILED' ? diagnostic.errorCode : null;
+  const failureReason = toStatus === 'FAILED' ? diagnostic.message : null;
   const sanitizedDetail =
     detail === undefined
       ? null
       : sanitizeAuditPayload({
           ...detail,
-          ...(rawReason === '' ? {} : { message: scrubbedReason.slice(0, 500) }),
+          ...('errorCode' in detail ? { errorCode: diagnostic.errorCode } : {}),
+          ...('message' in detail ? { message: diagnostic.message } : {}),
         });
   return audited<OtaTargetView>(
     deps.client,
@@ -834,17 +825,15 @@ export async function recordTargetStatus(
       },
     },
     async (tx) => {
-      const claimed = await targets(tx).updateMany({
-        where: { id: targetId, status: target.status },
-        data: {
-          status: toStatus,
-          failureCode,
-          failureReason,
-          ...(TERMINAL_TARGET_STATUSES.includes(toStatus as OtaTargetStatus) ? { completedAt: now } : {}),
-          updatedAt: now,
-        },
+      const completedAt = TERMINAL_TARGET_STATUSES.includes(toStatus as OtaTargetStatus) ? now : null;
+      const applied = await applyOtaTargetTransition(tx, target, {
+        status: toStatus,
+        failureCode,
+        failureReason,
+        completedAt,
+        updatedAt: now,
       });
-      if (claimed.count !== 1) {
+      if (!applied) {
         throw otaCampaignConflict('The target status changed concurrently');
       }
       await targetHistory(tx).create({
@@ -857,38 +846,12 @@ export async function recordTargetStatus(
           createdAt: now,
         },
       });
-      // 最终全量扩批已批准且全部 SUCCEEDED → Campaign 自动 COMPLETED（同事务审计）。
-      if (toStatus === 'SUCCEEDED') {
-        const campaign = (await campaigns(tx).findFirst({
-          where: { id: target.campaignId },
-        })) as unknown as OtaCampaignRow | null;
-        const remaining = await targets(tx).findMany({
-          where: { campaignId: target.campaignId, status: { notIn: ['SUCCEEDED'] } },
-        });
-        if (campaign?.finalRolloutApprovedAt && remaining.length === 0) {
-          const completed = await campaigns(tx).updateMany({
-            where: { id: target.campaignId, status: { in: ['RUNNING', 'PAUSED'] } },
-            data: { status: 'COMPLETED', updatedAt: now },
-          });
-          if (completed.count === 1) {
-            await recordAudit(tx, {
-              objectType: 'ota_campaign',
-              objectId: target.campaignId,
-              action: 'ota.campaign.complete',
-              result: 'SUCCESS',
-              reason: 'approved final rollout: all targets SUCCEEDED',
-              actorId: 'system:ota-ack',
-              customerId: null,
-            });
-          }
-        }
-      }
       return {
         ...toTargetView(target),
         status: toStatus,
         failureCode,
         failureReason,
-        completedAt: TERMINAL_TARGET_STATUSES.includes(toStatus as OtaTargetStatus) ? now.toISOString() : null,
+        completedAt: completedAt?.toISOString() ?? null,
         updatedAt: now.toISOString(),
       };
     },
