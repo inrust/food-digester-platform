@@ -521,22 +521,16 @@ async function assembleSnapshot(
   }
 
   // Device Users 域：仅本 Customer + ACTIVE 分配到本设备（租户不串线；未分配 Customer → 空）
-  const syncUsers = assignmentView ? await listDeviceUsersForSync(deps, assignmentView.customerId) : [];
-  const deviceUsers: SyncDeviceUserView[] = syncUsers
-    .map((u) => {
-      const grant = u.assignments.find((a) => a.deviceId === device.id);
-      return grant
-        ? {
-            userId: u.userId,
-            username: u.username,
-            displayName: u.displayName,
-            passwordHash: u.passwordHash,
-            status: u.status,
-          }
-        : null;
-    })
-    .filter((u): u is SyncDeviceUserView => u !== null);
-  const deliveredUsers = syncUsers.filter((u) => u.assignments.some((assignment) => assignment.deviceId === device.id));
+  const deliveredUsers = assignmentView ? await listDeviceUsersForSync(deps, assignmentView.customerId, device.id) : [];
+  const deviceUsers: SyncDeviceUserView[] = deliveredUsers.map(
+    ({ userId, username, displayName, passwordHash, status }) => ({
+      userId,
+      username,
+      displayName,
+      passwordHash,
+      status,
+    }),
+  );
 
   // 有效优先和历史回退共用同一归属条件，未分配时不查询旧客户授权。
   const licenseRows = assignmentView

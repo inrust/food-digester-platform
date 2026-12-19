@@ -17,7 +17,16 @@ import { afterAll, beforeAll, describe, test } from 'vitest';
 import { assert } from 'vitest';
 import type { PrismaClient } from '@fdp/database';
 import { certificateFingerprintFromPem } from '@fdp/auth';
-import { DEVICE_SYNC_ERROR_HTTP_STATUS, createDeviceSyncHandler } from '../src/index.js';
+import { createRedactingLogger } from '@fdp/observability';
+import { createNotificationPublisher } from '../../ingestion-worker/src/outbox/notification-publisher.js';
+import type { DeviceSyncSnapshot } from '../src/device/sync.js';
+import type { DeviceUserDetailView } from '../src/admin/device-user/service.js';
+import {
+  createAdminDeviceUserHandlers,
+  verifyDeviceUserPassword,
+  DEVICE_SYNC_ERROR_HTTP_STATUS,
+  createDeviceSyncHandler,
+} from '../src/index.js';
 import type { DeviceSyncHandlerDeps } from '../src/index.js';
 import { createTestDb } from './helpers.js';
 import { createAdminConfigurationHandlers } from '../src/admin/configuration/handler.js';
@@ -75,6 +84,7 @@ interface PlantOptions {
   readonly alias?: string | null;
   readonly withAssignment?: boolean;
   readonly customerName?: string;
+  readonly customerId?: string;
   readonly model?: string;
   readonly lastHeartbeatAt?: Date | null;
 }
@@ -88,7 +98,9 @@ async function plantDevice(options: PlantOptions = {}): Promise<PlantedDevice> {
   let customerId: string | null = null;
   let siteId: string | null = null;
   if (withAssignment) {
-    const customer = await prisma.customer.create({ data: { name: options.customerName ?? `Customer SYNC ${n}` } });
+    const customer = options.customerId
+      ? { id: options.customerId }
+      : await prisma.customer.create({ data: { name: options.customerName ?? `Customer SYNC ${n}` } });
     const site = await prisma.site.create({
       data: { customerId: customer.id, name: `Site SYNC ${n}`, region: 'CN-East', subregion: 'Shanghai' },
     });
@@ -842,4 +854,188 @@ test('D/T11 R19 authenticated devices pull versioned JSON and only matching rece
   assert.notProperty(disabled, 'configurationDelivery');
   assert.deepEqual(disabled.configuration, ownSettings);
   assert.equal((await read()).appliedAt?.toISOString(), after.toISOString());
+});
+
+test('CP-09 改密后全量拉取、离线连续轮换、重复同步、同客户设备隔离与交付证据', async () => {
+  const target = await plantDevice();
+  const customerId = target.customerId!;
+  const peer = await plantDevice({ customerId });
+  const actor = {
+    actorId: 'cp09-admin',
+    username: 'cp09-admin',
+    actorType: 'customer',
+    roles: ['CustomerAdmin'],
+    customerId,
+    tokenUse: 'access',
+  } as const;
+  const request = { actor, requestId: 'cp09-admin', headers: {}, query: { scopeDeviceId: target.deviceId } };
+  const admin = createAdminDeviceUserHandlers({ client: prisma, now });
+  const assertSafe = (value: unknown) => {
+    assert.isFalse(
+      /cp09-private-|passwordHash|\$argon2id\$|"password"\s*:/i.test(JSON.stringify(value)),
+      'management data must not contain credentials',
+    );
+  };
+  const create = async (device: PlantedDevice, username: string) => {
+    const created = await admin.create({
+      ...request,
+      query: { scopeDeviceId: device.deviceId },
+      body: { username, password: 'cp09-private-' + username },
+    });
+    assert.equal(created.status, 201);
+    assertSafe(created.body);
+    return dataOf(created).data.deviceUserId as string;
+  };
+  const first = await create(target, 'morning');
+  const second = await create(target, 'evening');
+  const other = await create(peer, 'peer');
+  const params = { deviceUserId: first };
+  const detail = async () => {
+    const result = await admin.detail({ ...request, params });
+    assert.equal(result.status, 200);
+    assertSafe(result.body);
+    const { data } = result.body as { data: DeviceUserDetailView };
+    assert.lengthOf(data.syncStates, 1);
+    const state = data.syncStates[0]!;
+    assert.equal(state.deviceApplyStatus, 'NOT_REPORTED');
+    return state;
+  };
+  const rotate = async (version: number, status = 200) => {
+    const result = await admin.update({
+      ...request,
+      params,
+      headers: { 'If-Match': String(version) },
+      body: { password: 'cp09-private-v' + (version + 1), reason: '定期轮换' },
+    });
+    assert.equal(result.status, status);
+    assertSafe(result.body);
+    if (status === 200) assert.equal(dataOf(result).data.version, version + 1);
+  };
+  let at = NOW.getTime();
+  const sync = checkedCreateDeviceSyncHandler({
+    client: prisma,
+    now: () => new Date(at),
+    maintenanceSyncIntervalSeconds: MAINTENANCE_SYNC_SECONDS,
+  });
+  const pull = async (device: PlantedDevice, lastSyncTime?: string) => {
+    at += 1000;
+    const res = await sync({
+      identity: { clientCertPem: device.pem },
+      requestId: 'cp09-sync',
+      body: lastSyncTime ? { lastSyncTime } : {},
+    });
+    assert.equal(res.status, 200);
+    const snapshot = res.body as DeviceSyncSnapshot;
+    assert.isFalse(JSON.stringify(snapshot).includes('cp09-private-'));
+    return snapshot;
+  };
+  const messages: { topic: string; payload: string; qos: number }[] = [];
+  const publisher = createNotificationPublisher({
+    client: prisma,
+    batchSize: 500,
+    sender: {
+      async publish(message) {
+        messages.push(message);
+      },
+    },
+  });
+  await publisher.publishPendingBatch();
+  messages.length = 0;
+  const original = await pull(target);
+  const unchanged = await pull(peer);
+  assert.deepEqual(
+    unchanged.deviceUsers.map((u) => u.userId),
+    [other],
+  );
+  const verifier = (snapshot: DeviceSyncSnapshot, id: string) =>
+    snapshot.deviceUsers.find((u) => u.userId === id)!.passwordHash;
+  assert.isTrue(await verifyDeviceUserPassword(verifier(original, first), 'cp09-private-morning'));
+  await rotate(1);
+  const pending = await detail();
+  assert.equal(pending.notificationStatus, 'PENDING');
+  assert.equal(pending.snapshotStatus, 'NOT_SERVED');
+  const batch = await publisher.publishPendingBatch();
+  assert.equal(batch.failed + batch.retried, 0);
+  assert.lengthOf(messages, 1);
+  assert.equal(messages[0]!.topic, 'bnx/device/' + target.deviceId + '/notification');
+  assert.equal(messages[0]!.qos, 1);
+  assert.deepEqual(JSON.parse(messages[0]!.payload).data, { type: 'USERS_CHANGED', action: 'SYNC' });
+  assertSafe(messages);
+  const published = await detail();
+  assert.equal(published.notificationStatus, 'PUBLISHED');
+  assert.equal(published.snapshotStatus, 'NOT_SERVED');
+  const full = await pull(target, original.snapshotAt);
+  assert.notEqual(full.etag, original.etag);
+  const checkFull = (snapshot: DeviceSyncSnapshot) => {
+    assert.sameMembers(
+      snapshot.deviceUsers.map((u) => u.userId),
+      [first, second],
+    );
+    assert.isTrue(verifier(snapshot, second) === verifier(original, second), 'unchanged account keeps its verifier');
+  };
+  checkFull(full);
+  assert.isTrue(await verifyDeviceUserPassword(verifier(full, first), 'cp09-private-v2'));
+  assert.isFalse(await verifyDeviceUserPassword(verifier(full, first), 'cp09-private-morning'));
+  assert.isTrue(await verifyDeviceUserPassword(verifier(full, second), 'cp09-private-evening'));
+  assert.equal((await detail()).snapshotStatus, 'SERVED');
+
+  // 中间不执行发布和设备拉取，过期版本的写入也不能覆盖新密码。
+  await rotate(2);
+  await rotate(3);
+  await rotate(2, 409);
+  const offline = await detail();
+  assert.equal(offline.entityVersion, 4);
+  assert.equal(offline.snapshotStatus, 'NOT_SERVED');
+  const resumed = await pull(target, full.snapshotAt);
+  checkFull(resumed);
+  assert.notEqual(resumed.etag, full.etag);
+  const current = verifier(resumed, first);
+  for (const suffix of ['morning', 'v2', 'v3', 'v4']) {
+    assert.equal(await verifyDeviceUserPassword(current, 'cp09-private-' + suffix), suffix === 'v4');
+  }
+  const served = await detail();
+  assert.equal(served.deliveredEntityVersion, 4);
+  assert.equal(served.notificationStatus, 'PENDING');
+  assert.equal(served.snapshotStatus, 'SERVED');
+  await publisher.publishPendingBatch();
+  const repeated = await pull(target, resumed.snapshotAt);
+  checkFull(repeated);
+  assert.equal(repeated.etag, resumed.etag);
+  assert.isTrue(verifier(repeated, first) === current);
+  const confirmed = await detail();
+  assert.equal(confirmed.snapshotStatus, 'ACKNOWLEDGED');
+  assert.equal(confirmed.deliveredEntityVersion, 4);
+  assert.equal(confirmed.deviceReportedLastSyncAt, resumed.snapshotAt);
+  assert.equal((await pull(peer, unchanged.snapshotAt)).etag, unchanged.etag);
+  assert.lengthOf(messages, 3);
+  assert.isTrue(messages.every((m) => m.topic === 'bnx/device/' + target.deviceId + '/notification'));
+  const receipts = await prisma.deviceUserSyncReceipt.findMany({
+    where: { deviceUserId: first },
+    orderBy: { entityVersion: 'asc' },
+  });
+  assert.deepEqual(
+    receipts.map((r) => r.entityVersion),
+    [1, 2, 4],
+  );
+  const audit = await prisma.auditLog.findMany({ where: { customerId, objectType: 'deviceUser' } });
+  assert.lengthOf(
+    audit.filter((row) => row.action === 'device.user.update' && row.result === 'SUCCESS'),
+    3,
+  );
+  assertSafe(audit);
+  assertSafe(await prisma.outboxEvent.findMany({ where: { aggregateId: { in: [first, second, other] } } }));
+  const list = await admin.list(request);
+  assert.equal(list.status, 200);
+  assert.lengthOf(dataOf(list).data, 2);
+  assertSafe(list.body);
+  // 用内存接收端验证日志中间件对嵌套验证材料及改密请求的脱敏。
+  const capture = (value: unknown) => {
+    const output = JSON.stringify(value);
+    assert.isFalse(/cp09-private-|\$argon2id\$/.test(output));
+    assert.equal(output.split('[REDACTED]').length - 1, 3);
+  };
+  createRedactingLogger({ debug: capture, info: capture, warn: capture, error: capture }).info({
+    password: 'cp09-private-v4',
+    deviceUsers: repeated.deviceUsers,
+  });
 });

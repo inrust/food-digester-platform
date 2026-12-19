@@ -92,7 +92,7 @@
       },
       {
         "file": "admin-device-user-api.json",
-        "sha256": "5dfa0e1ee9ee9a4fb54be904b70c890b6eefd78f7c475bb11ea4584526320adb",
+        "sha256": "a7ef4e527f709f3d53866684f5b374c69af16aa860deaf3b05d0dad504f587d0",
         "status": "implemented"
       },
       {
@@ -172,7 +172,7 @@
       },
       {
         "file": "device-sync-api.json",
-        "sha256": "94fc5ff25e4596494554488c0dd83ccf51d337c012cc9c3c49271279545d8c78",
+        "sha256": "405f2e6a3889dc798f3edb8d41df2eda5a268a464d58f986800e56b9b1c12c08",
         "status": "implemented"
       },
       {
@@ -18868,7 +18868,7 @@
           "deviceApplyStatus"
         ],
         "additionalProperties": false,
-        "description": "分别报告实体版本、USERS_CHANGED Outbox 投递、版本化 Sync 快照交付/后续 lastSyncTime 确认和设备应用阶段。SERVED 只表示服务端已生成响应，ACKNOWLEDGED 表示后续 Sync 报告的 lastSyncTime 已覆盖该响应；当前协议没有本地应用确认回执，因此不得把 PUBLISHED/SERVED/ACKNOWLEDGED 解释为已应用。",
+        "description": "分别报告实体版本、USERS_CHANGED Outbox 投递、版本化 Sync 快照交付/后续 lastSyncTime 确认和设备应用阶段。仅展示版本不低于该设备最新通知版本的快照。较早版本的确认不会沿用，新版尚未提供时为 NOT_SERVED，交付版本和时间均为 null。SERVED 只表示服务端已生成响应，ACKNOWLEDGED 表示后续 Sync 报告的 lastSyncTime 已覆盖该响应；当前协议没有本地应用确认回执，因此不得把 PUBLISHED/SERVED/ACKNOWLEDGED 解释为已应用。",
         "properties": {
           "deviceId": {
             "type": "string",
@@ -23383,6 +23383,7 @@
           },
           "deviceUsers": {
             "type": "array",
+            "description": "当前客户下有效分配给本设备且具备验证材料的全部有效账户。改密、离线恢复和重复拉取均返回完整列表，lastSyncTime 不裁剪账户。",
             "items": {
               "$ref": "#/components/schemas/DeviceSyncApi__SyncDeviceUser"
             }

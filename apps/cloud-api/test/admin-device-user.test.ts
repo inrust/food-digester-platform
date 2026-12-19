@@ -277,11 +277,11 @@ describe('完整链路：创建→修改→分配→撤销→停用', () => {
     );
 
     // Sync 读取路径：ACTIVE 用户含 ACTIVE 分配
-    let sync = await listDeviceUsersForSync({ client: prisma, now }, customerId);
-    assert.ok(sync.some((s) => s.userId === userId && s.assignments.some((a) => a.deviceId === d1)));
+    let sync = await listDeviceUsersForSync({ client: prisma, now }, customerId, d1);
+    assert.ok(sync.some((s) => s.userId === userId));
 
     await h.disable(writeReq(superAdmin, 2, { params: { deviceUserId: userId }, body: { reason: '停用' } }));
-    sync = await listDeviceUsersForSync({ client: prisma, now }, customerId);
+    sync = await listDeviceUsersForSync({ client: prisma, now }, customerId, d1);
     assert.ok(!sync.some((s) => s.userId === userId), '停用用户不进入新 Sync');
 
     // 停用后不可更新/新分配
@@ -704,4 +704,117 @@ test('B/T07 R10 R17 device scope isolates details and makes create plus assignme
     200,
   );
   assert.equal((await prisma.deviceUser.findUniqueOrThrow({ where: { id } })).status, 'DISABLED');
+});
+
+test('CP-09 转客后残留的分配不向新客户的设备投递改密通知，同一客户共享的有效分配仍各收到一条', async () => {
+  const h = handlers();
+  const customerId = await plantCustomer();
+  const [deviceId, shared, transferred] = await Promise.all([
+    plantDevice(customerId),
+    plantDevice(customerId),
+    plantDevice(customerId),
+  ]);
+  const params = { deviceUserId: (await createUser(h, customerId)).deviceUserId as string };
+  const assigned = await h.assign(
+    writeReq(superAdmin, 1, {
+      params,
+      body: { deviceIds: [deviceId, shared, transferred], reason: '分配' },
+    }),
+  );
+  assert.equal(assigned.status, 201);
+  await prisma.device.update({ where: { id: transferred }, data: { customerId: await plantCustomer() } });
+  const rotated = await h.update(
+    writeReq(superAdmin, 2, {
+      query: { scopeDeviceId: deviceId },
+      params,
+      body: { password: 'cp09-test-rotation', reason: '定期轮换' },
+    }),
+  );
+  assert.equal(rotated.status, 200);
+  assert.equal(await usersChangedCount(deviceId), 2);
+  assert.equal(await usersChangedCount(shared), 2);
+  assert.equal(await usersChangedCount(transferred), 1);
+});
+
+test('CP-09 改密后旧版确认不能充当新版交付，时间相同时按版本判断通知和快照', async () => {
+  const h = handlers();
+  const customerId = await plantCustomer();
+  const deviceId = await plantDevice(customerId);
+  const query = { scopeDeviceId: deviceId };
+  const created = await h.create(
+    req(superAdmin, { query, body: { username: 'cp09-status', password: DEVICE_PASSWORD } }),
+  );
+  assert.equal(created.status, 201);
+  const deviceUserId = (created.body as DataBody).data.deviceUserId as string;
+  const params = { deviceUserId };
+  const state = async () => {
+    const res = await h.detail(req(superAdmin, { query, params }));
+    assert.equal(res.status, 200);
+    assertOpenApiResponse('getDeviceUser', res.status, res.body);
+    return ((res.body as DataBody).data.syncStates as Record<string, unknown>[])[0]!;
+  };
+  await prisma.deviceUserSyncReceipt.create({
+    data: {
+      id: 'cp09-z-old',
+      deviceId,
+      deviceUserId,
+      entityVersion: 1,
+      servedAt: NOW,
+      acknowledgedAt: NOW,
+      deviceReportedLastSyncAt: NOW,
+    },
+  });
+  assert.equal((await state()).snapshotStatus, 'ACKNOWLEDGED');
+  const result = await h.update(
+    writeReq(superAdmin, 1, { params, query, body: { password: 'cp09-new-credential', reason: '轮换' } }),
+  );
+  assert.equal(result.status, 200);
+  const pending = await state();
+  assert.equal(pending.entityVersion, 2);
+  assert.equal(pending.snapshotStatus, 'NOT_SERVED');
+  assert.isNull(pending.deliveredEntityVersion);
+  assert.isNull(pending.snapshotServedAt);
+  assert.isNull(pending.deviceReportedLastSyncAt);
+  assert.equal(pending.deviceApplyStatus, 'NOT_REPORTED');
+  await prisma.deviceUserSyncReceipt.create({
+    data: { id: 'cp09-a-new', deviceId, deviceUserId, entityVersion: 2, servedAt: NOW },
+  });
+  const events = await prisma.outboxEvent.findMany({ where: { aggregateId: deviceUserId } });
+  for (const event of events) {
+    const version = (event.payload as { entityVersion: number }).entityVersion;
+    await prisma.outboxEvent.update({
+      where: { id: event.id },
+      data: { id: version === 1 ? 'cp09-z-event' : 'cp09-a-event', createdAt: NOW },
+    });
+  }
+  const served = await state();
+  assert.equal(served.entityVersion, 2);
+  assert.equal(served.deliveredEntityVersion, 2);
+  assert.equal(served.snapshotStatus, 'SERVED');
+  assert.equal(served.deviceApplyStatus, 'NOT_REPORTED');
+});
+
+test('CP-09 误将新密码或验证材料填进原因时审计遮蔽，正常原因保留', async () => {
+  const h = handlers();
+  const customerId = await plantCustomer();
+  const query = { scopeDeviceId: await plantDevice(customerId) };
+  const created = await h.create(
+    req(superAdmin, {
+      query,
+      body: { username: 'cp09-audit', password: DEVICE_PASSWORD, reason: '复制了 ' + DEVICE_PASSWORD },
+    }),
+  );
+  assert.equal(created.status, 201);
+  const params = { deviceUserId: (created.body as DataBody).data.deviceUserId as string };
+  for (const [index, reason] of ['误填 cp09-private-audit-1', '误填 ' + DEVICE_USER_PHC, '定期轮换'].entries()) {
+    const version = index + 1;
+    const result = await h.update(
+      writeReq(superAdmin, version, { query, params, body: { password: 'cp09-private-audit-' + version, reason } }),
+    );
+    assert.equal(result.status, 200);
+  }
+  const rows = await prisma.auditLog.findMany({ where: { customerId, objectType: 'deviceUser' } });
+  assert.lengthOf(rows, 4);
+  assert.equal(rows.filter((r) => r.reason === '[REDACTED]').length, 3);
+  assert.equal(rows.filter((r) => r.reason === '定期轮换').length, 1);
 });

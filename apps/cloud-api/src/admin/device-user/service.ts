@@ -13,7 +13,7 @@
  * - 批量分配/撤销：单事务全成或全败；部分唯一索引 device_user_assignments_one_active 兜底。
  */
 import type { DbClient } from '@fdp/database';
-import { audited } from '@fdp/database';
+import { audited, REDACTED } from '@fdp/database';
 import type { ActorContext } from '@fdp/auth';
 import {
   deviceUserConflict,
@@ -103,10 +103,29 @@ interface AssignmentRow {
   readonly revokedAt: Date | null;
 }
 
+// 管理端只读取账户资料，不读取设备用于本地登录的验证材料。
+const ADMIN_USER_SELECT = {
+  id: true,
+  customerId: true,
+  username: true,
+  displayName: true,
+  status: true,
+  version: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+function accountAuditReason(reason: string | undefined, submittedPassword?: string): string | null {
+  if (!reason) return null;
+  const password = submittedPassword?.trim();
+  if ((password && reason.includes(password)) || reason.includes('$argon2id$')) return REDACTED;
+  return reason;
+}
+
 interface DeviceUserDelegate {
   findFirst(args: Record<string, unknown>): Promise<UserRow | null>;
   findMany(args: Record<string, unknown>): Promise<(UserRow & { assignments: { deviceId: string }[] })[]>;
-  create(args: { data: Record<string, unknown> }): Promise<UserRow>;
+  create(args: { data: Record<string, unknown>; select: typeof ADMIN_USER_SELECT }): Promise<UserRow>;
   updateMany(args: { where: Record<string, unknown>; data: Record<string, unknown> }): Promise<{ count: number }>;
 }
 
@@ -173,7 +192,7 @@ function toAssignmentView(row: AssignmentRow): DeviceUserAssignmentView {
 
 /** 加载用户并做租户校验（Customer 角色跨 Customer → 404）。 */
 async function loadUser(client: DbClient, actor: ActorContext, deviceUserId: string): Promise<UserRow> {
-  const row = await users(client).findFirst({ where: { id: deviceUserId } });
+  const row = await users(client).findFirst({ select: ADMIN_USER_SELECT, where: { id: deviceUserId } });
   if (!row) throw deviceUserNotFound();
   if (actor.actorType === 'customer' && row.customerId !== actor.customerId) throw deviceUserNotFound();
   return row;
@@ -238,10 +257,19 @@ async function enqueueUsersChanged(
   });
 }
 
-/** 用户当前 ACTIVE 分配的设备 ID 集合。 */
-async function activeDeviceIds(tx: DbClient, deviceUserId: string): Promise<string[]> {
-  const rows = await assignments(tx).findMany({ where: { deviceUserId, status: 'ACTIVE' } });
-  return rows.map((r) => r.deviceId);
+/** 转客后可能仍有旧的 ACTIVE 用户分配，改密通知只能发给仍归该客户的设备。 */
+async function activeDeviceIds(tx: DbClient, user: UserRow): Promise<string[]> {
+  const grants = await tx.deviceUserAssignment.findMany({
+    where: { deviceUserId: user.id, customerId: user.customerId, status: 'ACTIVE' },
+    select: { deviceId: true },
+  });
+  if (!grants.length) return [];
+  const devices = await tx.device.findMany({
+    where: { id: { in: grants.map(({ deviceId }) => deviceId) }, customerId: user.customerId },
+    select: { id: true },
+    orderBy: { id: 'asc' },
+  });
+  return devices.map(({ id }) => id);
 }
 
 /** 版本条件更新（If-Match 乐观锁 + 同步版本递增）；漂移 → 409。 */
@@ -300,7 +328,7 @@ export async function createDeviceUser(
         objectType: 'deviceUser',
         objectId: customerId,
         action: 'device.user.create',
-        reason: input.reason ?? null,
+        reason: accountAuditReason(input.reason, input.password),
         ...auditActor(actor),
         customerId,
         afterValue: {
@@ -312,6 +340,7 @@ export async function createDeviceUser(
       async (tx) => {
         await assertUserDevice(tx, actor, device?.id, customerId);
         const row = await users(tx).create({
+          select: ADMIN_USER_SELECT,
           data: {
             customerId,
             username: input.username.trim(),
@@ -365,7 +394,7 @@ export async function updateDeviceUser(
       objectType: 'deviceUser',
       objectId: row.id,
       action: 'device.user.update',
-      reason: input.reason,
+      reason: accountAuditReason(input.reason, input.password),
       ...auditActor(actor),
       customerId: row.customerId,
       beforeValue: { version: input.ifMatchVersion },
@@ -378,10 +407,10 @@ export async function updateDeviceUser(
       if (passwordHash !== undefined) data.passwordHash = passwordHash;
       await bumpVersion(tx, row, input.ifMatchVersion, data);
       // 验证材料轮换/资料变更 → 通知全部已分配设备
-      for (const deviceId of await activeDeviceIds(tx, row.id)) {
+      for (const deviceId of await activeDeviceIds(tx, row)) {
         await enqueueUsersChanged(tx, deviceId, row.id, row.version + 1);
       }
-      const fresh = await users(tx).findFirst({ where: { id: row.id } });
+      const fresh = await users(tx).findFirst({ select: ADMIN_USER_SELECT, where: { id: row.id } });
       if (!fresh) throw deviceUserNotFound();
       return toView(fresh);
     },
@@ -412,10 +441,10 @@ export async function disableDeviceUser(
     async (tx) => {
       await assertUserDevice(tx, actor, input.deviceId, row.customerId, row.id);
       await bumpVersion(tx, row, input.ifMatchVersion, { status: 'DISABLED' });
-      for (const deviceId of await activeDeviceIds(tx, row.id)) {
+      for (const deviceId of await activeDeviceIds(tx, row)) {
         await enqueueUsersChanged(tx, deviceId, row.id, row.version + 1);
       }
-      const fresh = await users(tx).findFirst({ where: { id: row.id } });
+      const fresh = await users(tx).findFirst({ select: ADMIN_USER_SELECT, where: { id: row.id } });
       if (!fresh) throw deviceUserNotFound();
       return toView(fresh);
     },
@@ -635,7 +664,10 @@ export async function listDeviceUsers(
           }
         : {}),
     },
-    include: { assignments: { where: inScope ?? { status: 'ACTIVE' }, select: { deviceId: true } } },
+    select: {
+      ...ADMIN_USER_SELECT,
+      assignments: { where: inScope ?? { status: 'ACTIVE' }, select: { deviceId: true } },
+    },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: 200,
   });
@@ -680,7 +712,8 @@ export async function getDeviceUser(
     (deps.client as unknown as Record<string, unknown>).deviceUserSyncReceipt as SyncReceiptDelegate
   ).findMany({
     where: { deviceUserId: row.id, ...(device ? { deviceId: device.id } : {}) },
-    orderBy: [{ servedAt: 'desc' }, { id: 'desc' }],
+    orderBy: [{ entityVersion: 'desc' }, { servedAt: 'desc' }],
+    distinct: ['deviceId'],
     take: 500,
   });
   const latestReceiptByDevice = new Map<string, (typeof receipts)[number]>();
@@ -691,14 +724,20 @@ export async function getDeviceUser(
   for (const event of events) {
     const payload = event.payload as { deviceId?: unknown; entityVersion?: unknown } | null;
     const deviceId = typeof payload?.deviceId === 'string' ? payload.deviceId : null;
-    if (deviceId === null || (device && deviceId !== device.id) || latestByDevice.has(deviceId)) continue;
+    if (deviceId === null || (device && deviceId !== device.id)) continue;
+    // 连续改密时通知和回执时间可能相同，按账户版本确定先后。
+    const entityVersion = typeof payload?.entityVersion === 'number' ? payload.entityVersion : null;
+    const previous = latestByDevice.get(deviceId);
+    if (previous && (previous.entityVersion ?? 0) >= (entityVersion ?? 0)) continue;
     const status = ['PENDING', 'PUBLISHED', 'FAILED'].includes(event.status)
       ? (event.status as 'PENDING' | 'PUBLISHED' | 'FAILED')
       : 'PENDING';
-    const receipt = latestReceiptByDevice.get(deviceId);
+    const latest = latestReceiptByDevice.get(deviceId);
+    // 给其他设备增加分配也会递增版本，因此更高版本的快照同样覆盖本次通知。
+    const receipt = latest && entityVersion !== null && latest.entityVersion < entityVersion ? undefined : latest;
     latestByDevice.set(deviceId, {
       deviceId,
-      entityVersion: typeof payload?.entityVersion === 'number' ? payload.entityVersion : null,
+      entityVersion,
       notificationStatus: status,
       notificationPublishedAt: event.publishedAt?.toISOString() ?? null,
       deliveredEntityVersion: receipt?.entityVersion ?? null,
@@ -735,11 +774,6 @@ export async function getDeviceUser(
 
 // ---------- Sync 读取路径（BE-SYNC-01 消费） ----------
 
-export interface DeviceUserSyncAssignment {
-  readonly deviceId: string;
-  readonly assignedAt: string;
-}
-
 export interface DeviceUserSyncEntry {
   readonly userId: string;
   readonly version: number;
@@ -747,40 +781,31 @@ export interface DeviceUserSyncEntry {
   readonly displayName: string;
   readonly passwordHash: string;
   readonly status: 'ACTIVE';
-  /** ACTIVE 分配的设备（含授权时间，供 Sync 按设备过滤）。 */
-  readonly assignments: readonly DeviceUserSyncAssignment[];
 }
 
-interface SyncUserRow extends UserRow {
-  readonly passwordHash: string;
-  readonly assignments: readonly { deviceId: string; assignedAt: Date }[];
-}
-
-/** Device Users 域同步读取：仅 ACTIVE 用户 + ACTIVE 分配（停用用户不进入新 Sync）。 */
-export async function listDeviceUsersForSync(deps: DeviceUserDeps, customerId: string): Promise<DeviceUserSyncEntry[]> {
-  const rows = (await users(deps.client).findMany({
-    where: { customerId, status: 'ACTIVE', passwordHash: { not: null } },
-    select: {
-      id: true,
-      customerId: true,
-      username: true,
-      displayName: true,
-      status: true,
-      version: true,
-      createdAt: true,
-      updatedAt: true,
-      passwordHash: true,
-      assignments: { where: { status: 'ACTIVE' }, select: { deviceId: true, assignedAt: true } },
+/** 只从数据库取本设备的完整有效账户列表，避免读取同客户其他设备的验证材料。 */
+export async function listDeviceUsersForSync(
+  deps: DeviceUserDeps,
+  customerId: string,
+  deviceId: string,
+): Promise<DeviceUserSyncEntry[]> {
+  if (!customerId || !deviceId) return [];
+  const rows = await deps.client.deviceUser.findMany({
+    where: {
+      customerId,
+      status: 'ACTIVE',
+      passwordHash: { not: null },
+      assignments: { some: { customerId, deviceId, status: 'ACTIVE' } },
     },
+    select: { id: true, username: true, displayName: true, version: true, passwordHash: true },
     orderBy: { id: 'asc' },
-  })) as unknown as SyncUserRow[];
-  return rows.map((r) => ({
-    userId: r.id,
-    version: r.version,
-    username: r.username,
-    displayName: r.displayName ?? r.username,
-    passwordHash: r.passwordHash,
+  });
+  return rows.map((row) => ({
+    userId: row.id,
+    version: row.version,
+    username: row.username,
+    displayName: row.displayName ?? row.username,
+    passwordHash: row.passwordHash!,
     status: 'ACTIVE',
-    assignments: r.assignments.map((a) => ({ deviceId: a.deviceId, assignedAt: a.assignedAt.toISOString() })),
   }));
 }

@@ -42,6 +42,7 @@ export async function fetchDeviceUsers(
   const query = params.toString();
   const response = await api.request<{ data: DeviceUserListItemView[] }>(
     `/admin/device-users${query === '' ? '' : `?${query}`}`,
+    { cache: 'no-store' },
   );
   return response.data;
 }
@@ -74,7 +75,7 @@ export async function fetchDeviceUser(
 ): Promise<DeviceUserDetailView> {
   const response = await api.request<{ data: DeviceUserDetailView }>(
     scopedPath(`/admin/device-users/${encodeURIComponent(deviceUserId)}`, scopeDeviceId),
-    signal === undefined ? undefined : { signal },
+    { cache: 'no-store', ...(signal === undefined ? {} : { signal }) },
   );
   return response.data;
 }
