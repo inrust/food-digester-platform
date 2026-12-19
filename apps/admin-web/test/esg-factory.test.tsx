@@ -1,0 +1,473 @@
+/** 工厂验收第 12 项。使用同一份本地上报核对原始记录、聚合、API、两页渲染与异步 CSV。 */
+import { afterAll, assert, beforeAll, test } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { computeAuditHash } from '@fdp/contracts/mqtt/payload-normalization.js';
+import type { ActorContext } from '@fdp/auth';
+import { createTestDb } from '../../cloud-api/test/helpers.js';
+import { createAdminEsgHandlers } from '../../cloud-api/src/admin/esg/handler.js';
+import { processEsgExportJob } from '../../cloud-api/src/admin/esg/export-service.js';
+import { validateRecord } from '../../ingestion-worker/src/ingest/pipeline.js';
+import { createReportHandler } from '../../ingestion-worker/src/report/handler.js';
+import { createTelemetryHandler } from '../../ingestion-worker/src/telemetry/handler.js';
+import { createAggregationWorker } from '../../summary-worker/src/aggregation/worker.js';
+import { aggregationWindow } from '../../summary-worker/src/runtime/summary-entry.js';
+import { EsgDevicesPage, deviceReportFilter, type EsgDeviceAppliedQuery } from '../src/pages/esg/EsgDevicesPage.js';
+import { EsgOverviewPage } from '../src/pages/esg/EsgOverviewPage.js';
+import { aggregateDailySummaries, aggregateDeviceReports, zonedDateRangeToUtc } from '../src/pages/esg/esg-state.js';
+import type { EsgCalculationVersionView, EsgDailySummaryView, EsgReportView } from '../src/pages/esg/types.js';
+
+const deviceId = 'ESG-LOCAL';
+const from = '2026-08-31T00:00:00.000Z';
+const to = '2026-09-01T23:59:59.999Z';
+const period = { from: new Date(from), to: new Date(to) };
+const customerId = 'esg-local-customer';
+const actor: ActorContext = {
+  actorId: 'esg-local-admin',
+  username: 'esg-local',
+  actorType: 'customer',
+  roles: ['CustomerAdmin'],
+  customerId,
+  tokenUse: 'access',
+};
+const siteId = 'esg-local-site';
+const request = { actor, headers: {}, requestId: 'esg-local' };
+const source = [
+  {
+    reportType: 'CYCLE',
+    periodStartTime: '2026-08-31T08:00:00Z',
+    periodEndTime: '2026-08-31T09:00:00Z',
+    feedingWeightKg: 10.123,
+    dischargeWeightKg: 3.001,
+    reductionWeightKg: 7.122,
+    cycleCount: 1,
+    processingDurationMinutes: 59.6,
+    averagePowerKw: 2.456,
+    energyConsumptionKwh: 2.456,
+    averageO2Pct: 20.4,
+    averageCo2Ppm: 430,
+    averageCh4Ppm: 11,
+    averageN2oPpm: 1.4,
+    carbonReductionKg: 3.456,
+    carbonReductionMethod: 'DEFAULT_V1',
+    dataCompletenessPct: 98.75,
+    missingRecordCount: 1,
+  },
+  {
+    reportType: 'CYCLE',
+    periodStartTime: '2026-08-31T23:30:00Z',
+    periodEndTime: '2026-09-01T00:30:00Z',
+    feedingWeightKg: 4.002,
+    dischargeWeightKg: 1.001,
+    reductionWeightKg: 3.001,
+    energyConsumptionKwh: 1.111,
+    carbonReductionKg: 1.111,
+    carbonReductionMethod: 'DEFAULT_V1',
+    dataCompletenessPct: 90,
+    missingRecordCount: 2,
+  },
+  {
+    reportType: 'CYCLE',
+    periodStartTime: '2026-09-01T01:00:00Z',
+    periodEndTime: '2026-09-01T02:00:00Z',
+    feedingWeightKg: 0,
+    energyConsumptionKwh: 0,
+  },
+] as const;
+let db: Awaited<ReturnType<typeof createTestDb>>;
+
+async function message(
+  type: 'report' | 'telemetry',
+  seq: number,
+  data: Record<string, unknown>,
+  ts = '2026-09-01T03:00:00Z',
+) {
+  const meta = { id: type.toUpperCase() + '-' + deviceId + '-' + seq, ts, seq };
+  return validateRecord(
+    { client: db.prisma },
+    JSON.stringify({
+      iotDeviceId: deviceId,
+      iotTopic: 'bnx/device/' + deviceId + '/' + type,
+      iotType: type,
+      iotReceivedAt: Date.parse(ts),
+      iotPrincipal: 'arn:aws:iot:local:0:cert/cert-esg-local',
+      meta,
+      data,
+      audit: { hash: computeAuditHash({ meta, data }) },
+    }),
+  );
+}
+
+const stored = new Map<string, string>();
+function api() {
+  const deps = {
+    client: db.prisma,
+    now: () => new Date('2026-09-02T00:00:00Z'),
+    urlTtlSeconds: 900,
+    storage: {
+      async put(file: { key: string; body: string }) {
+        stored.set(file.key, file.body);
+      },
+    },
+    urlSigner: { sign: () => 'https://local.test/exports' },
+  };
+  return { ...createAdminEsgHandlers(deps), deps };
+}
+async function csv(dataset: 'REPORTS' | 'DAILY_SUMMARY', filters: Record<string, string>) {
+  const h = api();
+  const created = await h.createExport({ ...request, body: { dataset, ...filters } });
+  assert.equal(created.status, 202);
+  const { exportId } = (created.body as { data: { exportId: string } }).data;
+  const job = await processEsgExportJob(h.deps, exportId);
+  assert.equal(job.status, 'COMPLETED');
+  const file = stored.get('esg-exports/' + exportId + '.csv')!;
+  // 本样本只有标识、数值和日期，没有需要转义的字段。
+  assert.notInclude(file, '"');
+  const [header, ...lines] = file.trimEnd().split('\r\n');
+  const fields = header!.split(',');
+  assert.lengthOf(lines, job.rowCount!);
+  const rows = lines.map((line) => Object.fromEntries(line.split(',').map((value, i) => [fields[i]!, value])));
+  return { rows, exportId };
+}
+async function read(range = { from, to }) {
+  const h = api();
+  const query = { deviceId, ...range };
+  const reports = await h.listReports({ ...request, query });
+  const summary = await h.listDailySummary({ ...request, query: { customerId, ...range } });
+  const versions = await h.listCalculationVersions(request);
+  for (const response of [reports, summary, versions]) assert.equal(response.status, 200);
+  return {
+    reports: (reports.body as { data: EsgReportView[] }).data.sort((a, b) =>
+      a.periodStartTime.localeCompare(b.periodStartTime),
+    ),
+    summary: (summary.body as { data: EsgDailySummaryView[] }).data.sort((a, b) =>
+      a.summaryDate.localeCompare(b.summaryDate),
+    ),
+    versions: (versions.body as { data: EsgCalculationVersionView[] }).data,
+  };
+}
+
+function plantDevice(id: string, site: string) {
+  return db.prisma.device.create({
+    data: {
+      id,
+      serialNumber: id,
+      customerId,
+      siteId: site,
+      model: 'BNX-300',
+      hardwareVersion: 'HW1',
+      manufacturer: 'Local',
+      manufactureDate: new Date('2026-01-01Z'),
+      lifecycleStatus: 'Active',
+    },
+  });
+}
+
+beforeAll(async () => {
+  db = await createTestDb();
+  const prisma = db.prisma;
+  await prisma.customer.create({ data: { id: customerId, name: 'ESG Local' } });
+  await prisma.site.create({ data: { id: siteId, customerId, name: 'Local' } });
+  await plantDevice(deviceId, siteId);
+  await prisma.deviceCertificate.create({
+    data: {
+      id: 'cert-esg-local',
+      deviceId,
+      fingerprint: 'd'.repeat(64),
+      status: 'ACTIVE',
+      notBefore: new Date('2026-01-01Z'),
+      notAfter: new Date('2027-01-01Z'),
+    },
+  });
+  const report = createReportHandler({ client: prisma });
+  for (const [i, row] of source.entries()) {
+    const result = await report(await message('report', i + 1, row));
+    assert.equal(result.reportStatus, 'created');
+  }
+  assert.equal((await report(await message('report', 1, source[0]))).outcome, 'DUPLICATE_SKIPPED');
+  assert.equal((await report(await message('report', 4, source[0]))).reportStatus, 'duplicate');
+  const telemetry = createTelemetryHandler({ client: prisma });
+  for (const [seq, n2oPpm] of [
+    [1, 1],
+    [3, 2],
+  ] as const) {
+    await telemetry(
+      await message('telemetry', seq, { n2oPpm, powerConsumptionKw: 3 }, '2026-08-31T08:0' + seq + ':00Z'),
+    );
+  }
+  const worker = createAggregationWorker({ client: prisma });
+  for (let i = 0; i < 2; i++) assert.equal((await worker.recomputeWindow(period)).esgUpserted, 2);
+}, 60_000);
+afterAll(async () => {
+  try {
+    if (process.env['FDP_ESG_LOCAL_RECEIPT'] === '1') await compareBoundaries();
+  } finally {
+    await db.prisma.$disconnect();
+    await db.pg.close();
+  }
+});
+
+test('原始上报、重复投递和计算方法可核对，遥测与报告分开统计', async () => {
+  const prisma = db.prisma;
+  const rows = await prisma.esgReport.findMany({ where: { deviceId }, orderBy: { periodStartTime: 'asc' } });
+  const archives = await prisma.outboxEvent.findMany({ where: { aggregateId: deviceId, eventType: 'ARCHIVE' } });
+  const raw = archives.map((event) => event.payload as Record<string, unknown>).filter((p) => p.topicType === 'report');
+  assert.lengthOf(raw, 3);
+  assert.lengthOf(rows, 3);
+  for (const [i, row] of rows.entries()) {
+    assert.equal(row.sourceMessageId, 'REPORT-ESG-LOCAL-' + (i + 1));
+    const archive = raw.find((p) => (p.columns as Record<string, unknown>).sourceMessageId === row.sourceMessageId)!;
+    const original = JSON.parse(String(archive.rawBody));
+    assert.deepEqual(original.data, source[i]);
+    assert.equal(archive.auditHash, computeAuditHash(original));
+    assert.equal(archive.attestation, 'NONE');
+  }
+  const daily = await prisma.telemetryDaily.findFirstOrThrow({ where: { deviceId } });
+  assert.equal(daily.sampleCount, 2);
+  assert.equal(daily.completenessPct?.toNumber(), 66.67);
+  assert.equal(daily.missingRecordCount, 1);
+  assert.deepEqual((daily.metrics as Record<string, unknown>).n2oPpm, { avg: 1.5, min: 1, max: 2, count: 2 });
+  const { reports, summary, versions } = await read();
+  assert.include(reports[0], {
+    reportId: rows[0]!.id,
+    processingMinutes: 60,
+    avgN2oPpm: 1.4,
+    carbonReductionMethod: 'DEFAULT_V1',
+    calculationVersionId: null,
+  });
+  const version = versions.find((v) => v.versionId === summary[0]!.calculationVersionId);
+  assert.equal(version?.version, 'aggregator@2.0.0');
+  assert.equal(summary[1]!.calculationVersionId, version?.versionId);
+});
+
+test('按 UTC 起点归日，跨日不拆分，字段缺省与显式零分开，周和月由相同输入重算', async () => {
+  const { summary, reports } = await read();
+  assert.lengthOf(reports, 3);
+  assert.lengthOf(summary, 2);
+  assert.include(summary[0], {
+    summaryDate: from,
+    feedingWeightKg: 14.125,
+    dischargeWeightKg: 4.002,
+    reductionWeightKg: 10.123,
+    powerConsumptionKwh: 3.567,
+    carbonReductionKg: 4.567,
+    dataCompletenessPct: 94.38,
+    missingRecordCount: 3,
+  });
+  assert.include(summary[1], {
+    summaryDate: '2026-09-01T00:00:00.000Z',
+    feedingWeightKg: 0,
+    dischargeWeightKg: null,
+    reductionWeightKg: null,
+    powerConsumptionKwh: 0,
+    carbonReductionKg: null,
+    dataCompletenessPct: null,
+  });
+  assert.isNull(reports[2]!.missingRecordCount);
+  const [august, september] = aggregateDailySummaries(summary, 'month');
+  assert.equal(august!.carbonReductionKg, 4.567);
+  assert.isNull(september!.carbonReductionKg);
+  const week = aggregateDeviceReports(reports, 'week');
+  assert.lengthOf(week, 1);
+  assert.include(week[0], { bucket: '2026-W36', avgN2oPpm: 1.4, avgCompletenessPct: 94.375 });
+  assert.closeTo(week[0]!.carbonReductionKg!, 4.567, 1e-9);
+  assert.equal(aggregateDailySummaries(summary, 'week')[0]!.avgCompletenessPct, 94.38);
+});
+
+function renderPages(
+  { summary, reports, versions }: Awaited<ReturnType<typeof read>>,
+  scope: EsgDeviceAppliedQuery['scope'] = { region: null, subregion: null, siteId: null, deviceId },
+) {
+  const common = {
+    role: 'CustomerAdmin',
+    timeZone: 'UTC',
+    period: 'day',
+    versions,
+    exportJob: null,
+    onPeriodChange: () => {},
+    onRefresh: () => {},
+    onApply: () => {},
+    onCheckExport: () => {},
+    onExport: async () => {},
+  } as const;
+  const overview = renderToStaticMarkup(
+    <EsgOverviewPage
+      {...common}
+      rows={summary}
+      appliedQuery={{ customerId, from, to }}
+      isCustomerRole
+      customerOptions={[]}
+    />,
+  );
+  const devices = renderToStaticMarkup(
+    <EsgDevicesPage
+      {...common}
+      rows={reports}
+      deviceScope={{
+        [deviceId]: { region: 'East', subregion: 'E1' },
+        PEER: { region: 'East', subregion: 'E1' },
+        NORTH: { region: 'North', subregion: 'N1' },
+      }}
+      scopeOptions={{ regions: [], subregions: [], sites: [], devices: [] }}
+      applied={{ scope, from, to }}
+    />,
+  );
+  return { overview, devices };
+}
+
+test('相同上报经过两页渲染与异步 CSV，逐字段复核明细和日汇总，记录展示精度', async () => {
+  const data = await read();
+  const { overview, devices } = renderPages(data);
+  for (const markup of [overview, devices]) {
+    assert.include(markup, '非第三方核证');
+    for (const cell of ['14.1千克', '4.0千克', '10.1千克', '3.57 kWh', '4.6千克', '94.4%', '0.00 kWh'])
+      assert.include(markup, cell);
+  }
+  assert.include(overview, 'aggregator@2.0.0');
+  assert.include(devices, 'N2O');
+  assert.include(devices, '>1 ppm<');
+  const reports = await csv('REPORTS', { deviceId, from, to });
+  const summary = await csv('DAILY_SUMMARY', { customerId, from, to });
+  for (const [result, list, key] of [
+    [reports, data.reports, 'periodStartTime'],
+    [summary, data.summary, 'summaryDate'],
+  ] as const) {
+    result.rows.sort((a, b) => a[key]!.localeCompare(b[key]!));
+    assert.deepEqual(
+      result.rows,
+      list.map((row) =>
+        Object.fromEntries(Object.entries(row).map(([field, value]) => [field, value === null ? '' : String(value)])),
+      ),
+    );
+  }
+  assert.include(reports.rows[0], {
+    avgN2oPpm: '1.4',
+    carbonReductionMethod: 'DEFAULT_V1',
+    carbonReductionKg: '3.456',
+  });
+  assert.include(summary.rows[0], {
+    powerConsumptionKwh: '3.567',
+    carbonReductionKg: '4.567',
+    dataCompletenessPct: '94.38',
+  });
+  assert.include(summary.rows[1], { powerConsumptionKwh: '0', carbonReductionKg: '', dataCompletenessPct: '' });
+  if (process.env['FDP_ESG_LOCAL_RECEIPT'] === '1') {
+    process.stdout.write(
+      'ESG_LOCAL_RECEIPT ' +
+        JSON.stringify({
+          deviceId,
+          reportIds: data.reports.map((r) => r.reportId),
+          versionId: data.summary[0]!.calculationVersionId,
+          reportsCsv: reports.exportId,
+          summaryCsv: summary.exportId,
+          missingCountWhenAbsent: data.summary[1]!.missingRecordCount,
+        }) +
+        '\n',
+    );
+  }
+});
+
+test('上海 9 月 1 日筛选使用相同 UTC 范围，逐表核对明细起点及日桶起点', async () => {
+  const range = zonedDateRangeToUtc('2026-09-01', '2026-09-01', 'Asia/Shanghai')!;
+  assert.deepEqual(range, { from: '2026-08-31T16:00:00.000Z', to: '2026-09-01T15:59:59.999Z' });
+  const { reports, summary } = await read(range);
+  assert.deepEqual(
+    reports.map((row) => row.periodStartTime),
+    ['2026-08-31T23:30:00.000Z', '2026-09-01T01:00:00.000Z'],
+  );
+  assert.include(
+    summary.map((r) => r.summaryDate),
+    '2026-09-01T00:00:00.000Z',
+  );
+  const reportFile = await csv('REPORTS', { deviceId, ...range });
+  const summaryFile = await csv('DAILY_SUMMARY', { customerId, ...range });
+  assert.sameMembers(
+    reportFile.rows.map((r) => r.reportId),
+    reports.map((r) => r.reportId),
+  );
+  assert.sameMembers(
+    summaryFile.rows.map((r) => r.summaryDate),
+    summary.map((r) => r.summaryDate),
+  );
+});
+
+// 本轮只核验，不将待决定的业务规则或已发现的偏差固定成产品验收期望。
+// 在全部常规断言结束后，使用即将销毁的本地数据库复测边界，输出可与方案逐项核对的实际值。
+async function compareBoundaries() {
+  const prisma = db.prisma;
+  const worker = createAggregationWorker({ client: prisma });
+  const baseline = await read();
+  const localDay = await read(zonedDateRangeToUtc('2026-09-01', '2026-09-01', 'Asia/Shanghai')!);
+  const window = aggregationWindow(new Date('2026-09-02T12:00:00Z'));
+  await worker.recomputeWindow(window);
+  const afterWindow = await read();
+  await worker.recomputeWindow(period);
+  const restored = await read();
+  const report = createReportHandler({ client: prisma });
+  const hourly = await report(await message('report', 5, { ...source[0], reportType: 'HOURLY' }));
+  assert.equal(hourly.reportStatus, 'created');
+  await worker.recomputeWindow(period);
+  const mixed = await read();
+
+  // 同站另一台设备、另一地区的一台设备各放一份报告，对照界面范围与导出快照。
+  const siteB = await prisma.site.create({ data: { customerId, name: 'North' } });
+  for (const [id, site] of [
+    ['PEER', siteId],
+    ['NORTH', siteB.id],
+  ] as const) {
+    await plantDevice(id, site);
+    await prisma.esgReport.create({
+      data: {
+        deviceId: id,
+        siteId: site,
+        customerId,
+        reportType: 'CYCLE',
+        periodStartTime: new Date(from),
+        periodEndTime: new Date('2026-08-31T01:00:00Z'),
+        feedingWeightKg: 1,
+      },
+    });
+  }
+  const devices = (ids: string[]) => [...new Set(ids)].sort();
+  const both = { siteId, deviceId, from, to };
+  const filtered = await api().listReports({ ...request, query: both });
+  assert.equal(filtered.status, 200);
+  const scope = { region: 'East', subregion: null, siteId: null, deviceId: null };
+  const region = deviceReportFilter({
+    scope,
+    from,
+    to,
+  });
+  const wire = Object.fromEntries(
+    Object.entries(region).filter((pair): pair is [string, string] => typeof pair[1] === 'string'),
+  );
+  const regionalList = await api().listReports({ ...request, query: wire });
+  assert.equal(regionalList.status, 200);
+  const regionRows = (regionalList.body as { data: EsgReportView[] }).data;
+  const regionalPage = renderPages({ ...mixed, reports: regionRows }, scope).devices;
+  const shown = devices(regionRows.map((r) => r.deviceId)).filter((id) =>
+    regionalPage.includes('data-testid="esg-device-row-' + id + '-'),
+  );
+  assert.deepEqual(shown, [deviceId, 'PEER']);
+  const receipt = {
+    shanghaiSep1: {
+      reportStarts: localDay.reports.map((r) => r.periodStartTime),
+      summaryDays: localDay.summary.map((r) => r.summaryDate),
+      reportsKg: aggregateDeviceReports(localDay.reports, 'day').map((r) => r.feedingWeightKg),
+      summaryKg: localDay.summary.map((r) => r.feedingWeightKg),
+    },
+    aug31FeedingKg: {
+      full: baseline.summary[0]!.feedingWeightKg,
+      windowFrom: window.from,
+      partial: afterWindow.summary[0]!.feedingWeightKg,
+      restored: restored.summary[0]!.feedingWeightKg,
+      cyclePlusHourly: mixed.summary[0]!.feedingWeightKg,
+    },
+    siteAndDevice: {
+      requested: deviceId,
+      list: devices((filtered.body as { data: EsgReportView[] }).data.map((r) => r.deviceId)),
+      csv: devices((await csv('REPORTS', both)).rows.map((r) => r.deviceId!)),
+    },
+    regionOnly: { shown, wire, csv: devices((await csv('REPORTS', wire)).rows.map((r) => r.deviceId!)) },
+  };
+  process.stdout.write('ESG_LOCAL_COMPARISON ' + JSON.stringify(receipt) + '\n');
+}
