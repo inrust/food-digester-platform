@@ -7,6 +7,7 @@ import {
   withLiveImageIoLifetime,
 } from '@fdp/database';
 import type { DbClient, Prisma } from '@fdp/database';
+import { currentOperationalStatus } from '@fdp/domain';
 import type { LiveImageAccess, LiveImageAuthorizationGuard, LiveImageAuthorizationScope } from './storage.js';
 import { assertLiveImageViewer, LiveImageLeaseError } from './service.js';
 
@@ -30,7 +31,7 @@ export class PostgresLiveImageAuthorization implements LiveImageAuthorizationGua
       deviceId,
       customerId: device.customerId,
       lifecycleStatus: device.lifecycleStatus,
-      operationalStatus: device.latestState?.operationalStatus ?? null,
+      operationalStatus: currentOperationalStatus(device.customerId, device.latestState),
       ...(actor ? { actor } : {}),
     };
   }

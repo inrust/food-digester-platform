@@ -130,6 +130,14 @@ export const EN: Readonly<Record<string, string>> = {
   'liveImage.exhausted':
     'Automatic retries have stopped after three attempts. Check the connection before reconnecting.',
   'liveImage.retry': 'Reconnect',
+  'liveImage.noCustomer': 'Assign the device to a customer, then refresh the device status.',
+  'liveImage.lifecycleUnavailable':
+    'Preview requires an active device or one under maintenance. Check its lifecycle status.',
+  'liveImage.noStatus': 'No valid operating status yet. Check the device network and refresh after the next heartbeat.',
+  'liveImage.statusUnavailable':
+    'Preview is unavailable in this operating state. Refresh when the device is active or under maintenance.',
+  'liveImage.waitingHint':
+    'Checking for new images automatically. If none arrive, check the device network and camera.',
   'liveImage.title': 'Device image preview',
   'liveImage.description': 'Open a viewing session and wait for the device to upload a new image.',
   'liveImage.open': 'Open image preview',
@@ -484,6 +492,14 @@ export const EN: Readonly<Record<string, string>> = {
   'cmpT07.disableAccountDescription': 'Disabling {username} stops the account from being used on all assigned devices.',
   'deviceWorkbench.chooseDevice': 'Choose a device in Device Groups',
   'deviceWorkbench.openMedia': 'View archived media',
+  'media.archive.expired': 'The archive link has expired or has an invalid expiry time. Refresh archived records.',
+  'media.archive.mismatch': 'The link does not match the archived record. Refresh archived records.',
+  'media.archive.forbidden':
+    'You do not have permission to view this media. Contact an administrator to check read access.',
+  'media.archive.unavailable': 'The media is unavailable or outside your access scope. Refresh archived records.',
+  'media.archive.linkFailed': 'Could not get the media link. Refresh archived records to retry.',
+  'media.archive.loadFailed':
+    'Could not load the media. Refresh archived records to retry, then check the network and file format if needed.',
   'media.archive.description': 'View media already captured by the device.',
   'media.archive.refresh': 'Refresh archived records',
   'deviceGroups.filters.more': 'More filters',

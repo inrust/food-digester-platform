@@ -199,7 +199,7 @@ describe('GET /admin/devices/{deviceId}（详情：字段来源与敏感材料�
       siteId: site.id,
       lifecycleStatus: 'Active',
       alias: '食堂一号机',
-      operationalStatus: 'Active',
+      operationalStatus: 'ACTIVE', // Historical MQTT casing must still select and render as Active.
       heartbeatOffsetMs: -60_000,
     });
     const cert = await plantCertificate(device.id, 'ACTIVE');
@@ -270,7 +270,7 @@ describe('GET /admin/devices（列表：四轴组合筛选互不覆盖）', () =
       customerId: customer.id,
       siteId: site.id,
       lifecycleStatus: 'Active',
-      operationalStatus: 'Active',
+      operationalStatus: 'ACTIVE', // Historical MQTT casing must still select and render as Active.
       heartbeatOffsetMs: -60_000,
     });
     await plantLicense(target.id, customer.id, 'Active');

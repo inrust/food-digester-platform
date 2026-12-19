@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/http-client.js';
+import { hasPermission } from '@fdp/auth/browser';
+import type { SessionSnapshot } from '../../session/session-manager.js';
+import type { DeviceView } from './types.js';
+import { deviceLabel } from './device-identity.js';
 import { Button } from '../../components/ui.js';
 import { ApiClientError } from '../../api/errors.js';
 import { Icon } from '../../components/Icon.js';
@@ -7,6 +11,60 @@ import { TimeText } from '../../components/TimeText.js';
 import { useI18n } from '../../i18n/i18n.js';
 import { imageErrorReason, startImagePreview } from './live-image-session.js';
 import type { ImagePreviewState } from './live-image-session.js';
+
+export function DeviceImagePreview({
+  api,
+  session,
+  device,
+  onRefresh,
+}: {
+  readonly api: ApiClient;
+  readonly session: SessionSnapshot;
+  readonly device: DeviceView;
+  readonly onRefresh: () => void;
+}) {
+  const { t } = useI18n();
+  if (
+    (session.customerId !== null && session.customerId !== device.customer?.id) ||
+    !session.roles.some((role) => hasPermission(role, 'device:read')) ||
+    !session.roles.some((role) => hasPermission(role, 'media:read'))
+  )
+    return null;
+  const eligible = ['Active', 'Maintenance'];
+  const reason = !device.customer
+    ? 'liveImage.noCustomer'
+    : !eligible.includes(device.lifecycleStatus)
+      ? 'liveImage.lifecycleUnavailable'
+      : !device.operationalStatus
+        ? 'liveImage.noStatus'
+        : !eligible.includes(device.operationalStatus)
+          ? 'liveImage.statusUnavailable'
+          : null;
+  if (reason) {
+    return (
+      <section className="live-image-preview" data-testid="live-image-unavailable" aria-label={t('liveImage.title')}>
+        <header className="live-image-heading">
+          <h3>
+            <Icon name="camera" />
+            {t('liveImage.title')}
+          </h3>
+          <p role="status">{t(reason)}</p>
+        </header>
+        <Button type="button" onClick={onRefresh}>
+          {t('deviceConsole.refreshStatus')}
+        </Button>
+      </section>
+    );
+  }
+  return (
+    <LiveImagePreview
+      key={JSON.stringify([session.username, session.roles, device.customer?.id])}
+      api={api}
+      deviceId={device.id}
+      label={deviceLabel(device)}
+    />
+  );
+}
 
 function PreviewInstance({
   api,
@@ -131,6 +189,7 @@ function PreviewInstance({
           <p role="status" className="live-image-status">
             {t(`liveImage.${status}`)}
           </p>
+          {visible && state.status === 'waiting' ? <p>{t('liveImage.waitingHint')}</p> : null}
           {visible && state.status === 'ready' ? (
             <p>
               {t('liveImage.captured')} <TimeText iso={state.frame.capturedAt} />

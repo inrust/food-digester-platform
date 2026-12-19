@@ -7,7 +7,7 @@ import type { Role } from '@fdp/auth/browser';
 import { hasPermission } from '@fdp/auth/browser';
 import { DEFAULT_AUDIT_LOG_SORT } from '@fdp/contracts/rest/admin-audit-sort.js';
 import type { AuditLogSort } from '@fdp/contracts/rest/admin-audit-sort.js';
-import { LiveImagePreview } from '../pages/devices/LiveImagePreview.js';
+import { DeviceImagePreview } from '../pages/devices/LiveImagePreview.js';
 import type { ApiClient } from '../api/http-client.js';
 import { useDevicePicker } from './device-picker.js';
 import { useCursorController } from './cursor-controller.js';
@@ -376,7 +376,11 @@ export function DeviceOperateController({
           throw new Error(translate('deviceOperate.invalidTarget'));
         }
         if (active && currentRequests.current.targetRequest === targetRequest) {
-          setTarget({ request: targetRequest, device, media: consoleView.latestMedia });
+          setTarget({
+            request: targetRequest,
+            device,
+            media: consoleView.device.deviceId === id && device.customer ? consoleView.latestMedia : null,
+          });
         }
       })
       .catch((error: unknown) => {
@@ -445,19 +449,7 @@ export function DeviceOperateController({
       targetError={currentTarget?.error}
       onRetryTarget={refreshTarget}
       liveImagePreview={
-        selected &&
-        selected.customer !== null &&
-        ['Active', 'Maintenance'].includes(selected.lifecycleStatus) &&
-        ['Active', 'Maintenance'].includes(selected.operationalStatus ?? '') &&
-        session.roles.some((role) => hasPermission(role, 'device:read')) &&
-        session.roles.some((role) => hasPermission(role, 'media:read')) ? (
-          <LiveImagePreview
-            key={`${session.username}:${session.customerId}:${session.roles.join(',')}:${selected.id}`}
-            api={api}
-            deviceId={selected.id}
-            label={deviceLabel(selected)}
-          />
-        ) : null
+        selected ? <DeviceImagePreview api={api} session={session} device={selected} onRefresh={refreshTarget} /> : null
       }
       onSubmitCommand={async (id, input) => {
         if (id !== selected?.id || currentRequests.current.targetRequest !== targetRequest) {

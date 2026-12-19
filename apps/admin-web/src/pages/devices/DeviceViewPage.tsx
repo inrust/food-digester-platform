@@ -12,7 +12,8 @@ import { translate } from '../../i18n/i18n.js';
  * - 不同设备切换：内容容器以 deviceId 为 key 强制重建，无数据残留；
  * - 403 → 明确无权状态（ErrorNotice）。
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { ApiClientError } from '../../api/errors.js';
 import type { ReactNode } from 'react';
 import { ConsumableGauge } from '../../components/ConsumableGauge.js';
 import { ErrorNotice } from '../../components/ErrorNotice.js';
@@ -31,6 +32,7 @@ import type {
   DeviceActivityView,
   DeviceConsoleView,
   DeviceView,
+  LatestMediaView,
   MediaDownloadUrlView,
   ObservedBlockView,
 } from './types.js';
@@ -51,7 +53,7 @@ export type ConsoleState =
     };
 export type MediaState =
   | {
-      readonly status: 'idle' | 'loading' | 'empty';
+      readonly status: 'idle' | 'loading' | 'empty' | 'forbidden';
     }
   | {
       readonly status: 'error';
@@ -240,6 +242,60 @@ function ConsoleTelemetry({ console: view, device }: { console: DeviceConsoleVie
   );
 }
 
+function ArchivePreview({ latest, media }: { latest: LatestMediaView; media: MediaDownloadUrlView }) {
+  const expiresAt = Date.parse(media.downloadUrlExpiresAt);
+  const [expired, setExpired] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!Number.isFinite(expiresAt)) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const checkExpiry = () => {
+      const remaining = expiresAt - Date.now();
+      if (remaining <= 0) setExpired(true);
+      else timer = setTimeout(checkExpiry, Math.min(remaining, 2_147_483_647));
+    };
+    checkExpiry();
+    return () => clearTimeout(timer);
+  }, [expiresAt]);
+  if (latest.mediaId !== media.mediaId) return <p role="alert">{translate('media.archive.mismatch')}</p>;
+  if (!Number.isFinite(expiresAt) || expired || expiresAt <= Date.now())
+    return <p role="alert">{translate('media.archive.expired')}</p>;
+  if (failed || !media.downloadUrl || !['IMAGE', 'VIDEO'].includes(latest.mediaType))
+    return <p role="alert">{translate('media.archive.loadFailed')}</p>;
+  return latest.mediaType === 'IMAGE' ? (
+    <img
+      src={media.downloadUrl}
+      alt={translate('page.1c15ad1458b0')}
+      onError={() => setFailed(true)}
+      data-testid="media-image"
+    />
+  ) : (
+    <video
+      src={media.downloadUrl}
+      controls
+      preload="metadata"
+      onError={() => setFailed(true)}
+      data-testid="media-video"
+    />
+  );
+}
+
+function ArchiveLinkError({ error }: { error: unknown }) {
+  const apiError = error instanceof ApiClientError ? error : null;
+  const reason =
+    apiError?.status === 403
+      ? 'media.archive.forbidden'
+      : apiError?.status === 404
+        ? 'media.archive.unavailable'
+        : 'media.archive.linkFailed';
+  return (
+    <p role="alert">
+      {translate(reason)}
+      {apiError?.requestId ? <span className="error-request-id"> requestId: {apiError.requestId}</span> : null}
+    </p>
+  );
+}
+
 function ConsoleDetails({
   console: view,
   device,
@@ -393,7 +449,9 @@ function ConsoleDetails({
           {translate('page.da3f0b21a6c2')}
         </h4>
         <p className="field-hint">{translate('media.archive.description')}</p>
-        {view.latestMedia !== null ? (
+        {mediaState.status === 'forbidden' ? (
+          <p role="alert">{translate('media.archive.forbidden')}</p>
+        ) : view.latestMedia !== null && mediaState.status !== 'empty' ? (
           <div data-testid="media-latest">
             <span>
               {view.latestMedia.mediaType}
@@ -401,12 +459,9 @@ function ConsoleDetails({
               <TimeText iso={view.latestMedia.captureTime} />
             </span>
             {mediaState.status === 'loading' ? <p role="status">{translate('page.c312345fe133')}</p> : null}
-            {mediaState.status === 'error' ? <ErrorNotice error={mediaState.error} onRefresh={onRefresh} /> : null}
-            {mediaState.status === 'ready' && view.latestMedia.mediaType === 'IMAGE' ? (
-              <img src={mediaState.media.downloadUrl} alt={translate('page.1c15ad1458b0')} data-testid="media-image" />
-            ) : null}
-            {mediaState.status === 'ready' && view.latestMedia.mediaType === 'VIDEO' ? (
-              <video src={mediaState.media.downloadUrl} controls preload="metadata" data-testid="media-video" />
+            {mediaState.status === 'error' ? <ArchiveLinkError error={mediaState.error} /> : null}
+            {mediaState.status === 'ready' ? (
+              <ArchivePreview key={view.latestMedia.mediaId} latest={view.latestMedia} media={mediaState.media} />
             ) : null}
           </div>
         ) : (

@@ -49,6 +49,14 @@ export function normalizeOperationalStatus(value: unknown): OperationalStatus | 
   }
 }
 
+/** A transfer can leave the last heartbeat of the previous customer in place. */
+export function currentOperationalStatus(
+  customerId: string | null,
+  state: { readonly customerId: string | null; readonly operationalStatus: string | null } | null,
+): OperationalStatus | null {
+  return state?.customerId === customerId ? normalizeOperationalStatus(state.operationalStatus) : null;
+}
+
 export type ActorType = 'ADMIN' | 'DEVICE' | 'SYSTEM';
 
 export interface Actor {

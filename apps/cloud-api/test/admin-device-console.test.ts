@@ -865,3 +865,45 @@ test('console phase telemetry correlates request IDs after scope validation and 
   }
   assert.notInclude(JSON.stringify(rows), 'passwordHash');
 });
+
+test('CP-05 console returns only the latest available media of the current customer after reassignment', async () => {
+  const deviceId = 'con-cp05';
+  await plantDevice(deviceId, customerAId, '1.0');
+  const addPhoto = (id: string, customerId: string, offset: number, status = 'AVAILABLE') =>
+    prisma.mediaObject.create({
+      data: {
+        id,
+        deviceId,
+        customerId,
+        status,
+        mediaType: 'IMAGE',
+        objectPath: 'media/' + id + '.jpg',
+        fileName: id + '.jpg',
+        sha256: 'd'.repeat(64),
+        sizeKb: 100,
+        captureTime: new Date(NOW.getTime() + offset),
+      },
+    });
+  const h = createAdminDeviceConsoleHandlers(deps());
+  const read = (actor: ActorContext) => h.getDeviceConsole(req(actor, { params: { deviceId } }));
+  const view = async (actor: ActorContext) => {
+    const result = await read(actor);
+    assert.equal(result.status, 200);
+    assertOpenApiResponse('getDeviceConsole', result.status, result.body);
+    return (result.body as DataBody).data;
+  };
+  await addPhoto('cp05-a', customerAId, 0);
+  await prisma.device.update({ where: { id: deviceId }, data: { customerId: customerBId } });
+  assert.equal((await read(custActor(customerAId))).status, 404);
+  assert.isNull((await view(custActor(customerBId))).latestMedia);
+  assert.isNull((await view(superAdmin)).latestMedia);
+  await addPhoto('cp05-b', customerBId, -1000);
+  await addPhoto('cp05-deleted', customerBId, 1000, 'DELETED');
+  await prisma.deviceLatestState.create({ data: { deviceId, customerId: customerBId, operationalStatus: 'ACTIVE' } });
+  const current = await view(custActor(customerBId));
+  assert.equal(current.latestMedia.mediaId, 'cp05-b');
+  assert.equal(current.device.operationalStatus, 'Active');
+  assert.equal((await view(superAdmin)).latestMedia.mediaId, 'cp05-b');
+  await prisma.device.update({ where: { id: deviceId }, data: { customerId: null } });
+  assert.isNull((await view(superAdmin)).latestMedia);
+});

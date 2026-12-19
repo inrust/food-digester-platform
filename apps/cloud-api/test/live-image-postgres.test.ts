@@ -84,7 +84,10 @@ beforeEach(async () => {
     where: { id: 'camera' },
     data: { customerId: 'customer-a', lifecycleStatus: 'Active' },
   });
-  await db.prisma.deviceLatestState.update({ where: { deviceId: 'camera' }, data: { operationalStatus: 'Active' } });
+  await db.prisma.deviceLatestState.update({
+    where: { deviceId: 'camera' },
+    data: { operationalStatus: 'Active', customerId: 'customer-a' },
+  });
   await db.prisma.deviceCertificate.update({ where: { id: 'cert' }, data: { status: 'ACTIVE', revokedAt: null } });
   await db.prisma.user.update({
     where: { id: 'user-a' },
@@ -384,4 +387,29 @@ test('device and user revocation preserve unrelated device streams; JSON data ca
   } finally {
     await db.prisma.device.delete({ where: { id: other } });
   }
+});
+
+test.each(['ACTIVE', 'MAINTENANCE'])(
+  'CP-05 accepts persisted MQTT operational status %s for live images',
+  async (operationalStatus) => {
+    await db.prisma.deviceLatestState.update({ where: { deviceId: 'camera' }, data: { operationalStatus } });
+    const lease = await leases.renewViewer(actor, 'camera', viewer);
+    await expect(leases.getDeviceState({ clientCertPem: pem })).resolves.toMatchObject({
+      state: 'ACTIVE',
+      streamId: lease.streamId,
+    });
+  },
+);
+
+test.each(['SUSPENDED', 'unknown'])('CP-05 denies operational status %s', async (operationalStatus) => {
+  await db.prisma.deviceLatestState.update({ where: { deviceId: 'camera' }, data: { operationalStatus } });
+  await expect(leases.renewViewer(actor, 'camera', viewer)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+});
+
+test('CP-05 a previous customer heartbeat cannot enable live preview after transfer', async () => {
+  const where = { id: 'camera' };
+  await db.prisma.device.update({ where, data: { customerId: 'customer-b' } });
+  await db.prisma.deviceLatestState.update({ where: { deviceId: 'camera' }, data: { customerId: 'customer-b' } });
+  await db.prisma.device.update({ where, data: { customerId: 'customer-a' } });
+  await expect(leases.renewViewer(actor, 'camera', viewer)).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });

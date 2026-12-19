@@ -310,13 +310,20 @@ export async function routeP0Apis(page: Page, options: { alarmRows?: boolean } =
       data: {
         mediaId: 'media-p1',
         downloadUrl: 'https://media.example.test/latest.png',
-        downloadUrlExpiresAt: '2026-09-10T00:15:00Z',
+        downloadUrlExpiresAt: new Date(Date.now() + 900_000).toISOString(),
       },
       meta: {},
     }),
   );
   await page.route('https://media.example.test/latest.png', (route) =>
-    route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgo=', 'base64') }),
+    route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      body: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=',
+        'base64',
+      ),
+    }),
   );
   await page.route('**/api/v1/admin/licenses**', (route) => {
     const url = new URL(route.request().url());

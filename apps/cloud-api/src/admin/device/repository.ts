@@ -13,7 +13,7 @@
  *
  * N+1 控制：列表 = 1 次 device.findMany（关系 include）+ 1 次 contractDevice.findMany（IN 页内 id）。
  */
-import { LIFECYCLE_STATUSES, LICENSE_STATUSES, OPERATIONAL_STATUSES } from '@fdp/domain';
+import { currentOperationalStatus, LIFECYCLE_STATUSES, LICENSE_STATUSES, OPERATIONAL_STATUSES } from '@fdp/domain';
 import type { DbClient } from '@fdp/database';
 import { decodeKeysetCursor, encodeKeysetCursor, normalizeLimit } from '@fdp/database';
 import type { Page } from '@fdp/database';
@@ -284,7 +284,7 @@ export function toDeviceDto(
     customer: row.customer,
     site: row.site,
     lifecycleStatus: row.lifecycleStatus,
-    operationalStatus: row.latestState?.operationalStatus ?? null,
+    operationalStatus: currentOperationalStatus(row.customerId, row.latestState),
     connectivity: deriveConnectivity(row.latestState?.lastHeartbeatAt ?? null, now, thresholdMs),
     lastHeartbeatAt: row.latestState?.lastHeartbeatAt?.toISOString() ?? null,
     certificate: certificate
@@ -424,7 +424,10 @@ export function buildDeviceListWhere(options: DeviceListOptions): Record<string,
   if (options.deviceIds !== undefined) and.push({ id: { in: [...options.deviceIds] } });
   if (options.region) and.push({ site: { region: options.region } });
   if (options.subregion) and.push({ site: { subregion: options.subregion } });
-  if (options.operationalStatus) and.push({ latestState: { operationalStatus: options.operationalStatus } });
+  if (options.operationalStatus)
+    and.push({
+      latestState: { operationalStatus: { in: [options.operationalStatus, options.operationalStatus.toUpperCase()] } },
+    });
   if (options.connectivity) {
     const thresholdTime = new Date(options.now.getTime() - options.connectivityThresholdMs);
     if (options.connectivity === 'ONLINE') {

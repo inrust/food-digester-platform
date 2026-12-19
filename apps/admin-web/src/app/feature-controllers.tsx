@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Role } from '@fdp/auth/browser';
 import { hasPermission } from '@fdp/auth/browser';
 import { createMediaDownloadUrl } from '../pages/media/media-api.js';
-import { LiveImagePreview } from '../pages/devices/LiveImagePreview.js';
+import { DeviceImagePreview } from '../pages/devices/LiveImagePreview.js';
 import { ApiClientError } from '../api/errors.js';
 import type { ApiClient } from '../api/http-client.js';
 import { collectAll } from './collect-all.js';
@@ -116,29 +116,32 @@ export function DeviceViewController({
   readonly onNavigate: Navigate;
 }) {
   const picker = useDevicePicker(api, session.customerId);
-  const [device, setDevice] = useState<DeviceView | null>(null);
+  const [loadedDevice, setDevice] = useState<DeviceView | null>(null);
   const [consoleState, setConsoleState] = useState<ConsoleState>({ status: 'idle' });
   const [mediaState, setMediaState] = useState<MediaState>({ status: 'idle' });
   const [activityState, setActivityState] = useState<ActivityState>({ status: 'idle' });
   const selectedId = useRef<string | null>(null);
   const generation = useRef(0);
-  const [previewDeviceId, setPreviewDeviceId] = useState<string | null>(null);
   const requestedId = queryId(search);
   const customerId = session.customerId;
+  const canReadMedia = session.roles.some((role) => hasPermission(role, 'media:read'));
+  const device =
+    loadedDevice?.id === requestedId && (customerId === null || loadedDevice.customer?.id === customerId)
+      ? loadedDevice
+      : null;
   const loadConsole = useCallback(
     async (deviceId: string) => {
       const request = ++generation.current;
       selectedId.current = deviceId;
-      setDevice(null);
-      setPreviewDeviceId(deviceId);
+      // Keep an open viewer during same-device refresh. A different selection unmounts it immediately.
+      setDevice((previous) => (previous?.id === deviceId ? previous : null));
       setConsoleState({ status: 'loading' });
       setMediaState({ status: 'loading' });
       setActivityState({ status: 'loading' });
       try {
-        const [nextDevice, consoleView, activities] = await Promise.all([
+        const [nextDevice, consoleView] = await Promise.all([
           fetchDevice(api, deviceId),
           fetchDeviceConsole(api, deviceId),
-          fetchDeviceActivities(api, deviceId),
         ]);
         if (generation.current !== request) return;
         if (
@@ -150,8 +153,17 @@ export function DeviceViewController({
         }
         setDevice(nextDevice);
         setConsoleState({ status: 'ready', console: consoleView });
-        setActivityState({ status: 'ready', items: activities.items, nextCursor: activities.nextCursor });
-        if (consoleView.latestMedia === null) setMediaState({ status: 'empty' });
+        void fetchDeviceActivities(api, deviceId).then(
+          (activities) => {
+            if (generation.current === request)
+              setActivityState({ status: 'ready', items: activities.items, nextCursor: activities.nextCursor });
+          },
+          (error: unknown) => {
+            if (generation.current === request) setActivityState({ status: 'error', error });
+          },
+        );
+        if (!canReadMedia) setMediaState({ status: 'forbidden' });
+        else if (consoleView.latestMedia === null || !nextDevice.customer) setMediaState({ status: 'empty' });
         else {
           void fetchMediaDownloadUrl(api, consoleView.latestMedia.mediaId).then(
             (media) => {
@@ -164,19 +176,19 @@ export function DeviceViewController({
         }
       } catch (error) {
         if (generation.current === request) {
+          setDevice(null);
           setConsoleState({ status: 'error', error });
           setActivityState({ status: 'error', error });
           setMediaState({ status: 'error', error });
         }
       }
     },
-    [api, customerId],
+    [api, customerId, canReadMedia],
   );
   useEffect(() => {
     if (requestedId === null && selectedId.current !== null) {
       generation.current += 1;
       selectedId.current = null;
-      setPreviewDeviceId(null);
       setDevice(null);
       setConsoleState({ status: 'idle' });
       setMediaState({ status: 'idle' });
@@ -202,22 +214,7 @@ export function DeviceViewController({
           }
         : {})}
       liveImagePreview={
-        device &&
-        device.id === previewDeviceId &&
-        device.customer !== null &&
-        (session.customerId === null || session.customerId === device.customer.id) &&
-        ['Active', 'Maintenance'].includes(device.lifecycleStatus) &&
-        ['Active', 'Maintenance'].includes(device.operationalStatus ?? '') &&
-        consoleState.status !== 'error' &&
-        session.roles.some((role) => hasPermission(role, 'device:read')) &&
-        session.roles.some((role) => hasPermission(role, 'media:read')) ? (
-          <LiveImagePreview
-            key={`${session.username}:${session.customerId}:${session.roles.join(',')}:${device.id}`}
-            api={api}
-            deviceId={device.id}
-            label={deviceLabel(device)}
-          />
-        ) : null
+        device ? <DeviceImagePreview api={api} session={session} device={device} onRefresh={refreshConsole} /> : null
       }
       deviceEvents={
         device && device.id === requestedId && session.roles.some((role) => hasPermission(role, 'alarm:read')) ? (
@@ -231,8 +228,8 @@ export function DeviceViewController({
           />
         ) : null
       }
-      consoleState={consoleState}
-      mediaState={mediaState}
+      consoleState={consoleState.status === 'ready' && !device ? { status: 'loading' } : consoleState}
+      mediaState={canReadMedia ? mediaState : { status: 'forbidden' }}
       activityState={activityState}
       filterOptions={picker.options}
       pickerState={picker.state}

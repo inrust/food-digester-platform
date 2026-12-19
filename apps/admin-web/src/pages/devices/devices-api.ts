@@ -55,6 +55,7 @@ export async function fetchDevice(api: ApiClient, deviceId: string, signal?: Abo
 export async function fetchDeviceConsole(api: ApiClient, deviceId: string): Promise<DeviceConsoleView> {
   const response = await api.request<{ data: DeviceConsoleView }>(
     `/admin/devices/${encodeURIComponent(deviceId)}/console`,
+    { cache: 'no-store' },
   );
   return response.data;
 }
@@ -75,6 +76,7 @@ export async function fetchDeviceActivities(
 export async function fetchMediaDownloadUrl(api: ApiClient, mediaId: string): Promise<MediaDownloadUrlView> {
   const response = await api.request<{ data: MediaDownloadUrlView }>(
     `/admin/media/${encodeURIComponent(mediaId)}/download-url`,
+    { cache: 'no-store' },
   );
   return response.data;
 }

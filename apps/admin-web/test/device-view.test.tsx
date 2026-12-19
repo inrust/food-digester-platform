@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, assert, test } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { ApiClientError } from '../src/api/errors.js';
 import { DeviceViewPage } from '../src/pages/devices/DeviceViewPage.js';
@@ -282,4 +282,37 @@ test('403 无权设备返回明确状态；加载与空选择可读', () => {
 
   renderPage({ consoleState: { status: 'idle' } });
   assert.ok(screen.getByText('请选择设备后点击“应用”'));
+});
+
+test('CP-05 归档视频保留手动播放，加载失败时移除播放器并提示刷新', () => {
+  const latestMedia = { mediaId: 'm-video', mediaType: 'VIDEO', captureTime: '2026-09-06T01:00:00Z' };
+  renderPage({
+    consoleState: { status: 'ready', console: makeConsole('dev-001', { latestMedia }) },
+    mediaState: {
+      status: 'ready',
+      media: {
+        mediaId: latestMedia.mediaId,
+        downloadUrl: 'https://media.example.test/video',
+        downloadUrlExpiresAt: new Date(Date.now() + 60000).toISOString(),
+      },
+    },
+  });
+  const player = screen.getByTestId('media-video') as HTMLVideoElement;
+  assert.isTrue(player.controls);
+  assert.isFalse(player.autoplay);
+  fireEvent.error(player);
+  assert.isNull(screen.queryByTestId('media-video'));
+  assert.include(within(screen.getByTestId('console-media')).getByRole('alert').textContent, '刷新归档记录');
+});
+
+test.each([404, 500])('CP-05 归档链接返回 %s 时只显示处理建议和请求编号', (status) => {
+  renderPage({
+    mediaState: { status: 'error', error: new ApiClientError(status, 'ERROR', 'private detail', 'cp05-sign') },
+  });
+  const panel = within(screen.getByTestId('console-media'));
+  const notice = panel.getByRole('alert').textContent ?? '';
+  assert.include(notice, status === 404 ? '不可用' : '未能获取');
+  assert.include(notice, 'cp05-sign');
+  assert.notInclude(notice, 'private detail');
+  assert.isNull(panel.queryByRole('img'));
 });

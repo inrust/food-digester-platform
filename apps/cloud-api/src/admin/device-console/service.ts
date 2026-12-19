@@ -16,7 +16,7 @@ import { observeDataPathPhase, setDataPathMessage } from '@fdp/observability';
  * - contract：contract_devices ACTIVE 关联 → contracts 摘要（无关联为 null）；
  * - esgLast7Days：esg_daily_summary 按 generatedAt 的 UTC 日历日向前 7 个固定日槽
  *   （升序；无聚合行日槽指标为 null——部分缺失返回明确空值）；
- * - latestMedia：media_objects 按 captureTime 倒序取最新非 DELETED 一条（DEC-009：
+ * - latestMedia：按当前客户、设备和 AVAILABLE 状态取采集时间最新的一条（DEC-009：
  *   仅最新一张，非实时流）；无数据稳定返回 null，不阻塞 P1 核心查询。
  *
  * 通用规则：
@@ -29,6 +29,8 @@ import { observeDataPathPhase, setDataPathMessage } from '@fdp/observability';
  */
 import type { DbClient } from '@fdp/database';
 import type { ActorContext } from '@fdp/auth';
+import { hasPermission } from '@fdp/auth';
+import { currentOperationalStatus } from '@fdp/domain';
 import { DEFAULT_CONNECTIVITY_THRESHOLD_MS, deriveConnectivity, firmwareReadout } from '../device/repository.js';
 import type { FirmwareReadout } from '../device/repository.js';
 import { consoleNotFound } from './errors.js';
@@ -332,12 +334,13 @@ export async function getDeviceConsole(
         orderBy: { summaryDate: 'asc' },
       }),
     ) as unknown as Promise<EsgDailyRow[]>,
-    observeDataPathPhase('console-media', () =>
-      table(client, 'mediaObject').findFirst({
-        where: { deviceId, status: { not: 'DELETED' } },
-        orderBy: { captureTime: 'desc' },
-      }),
-    ) as unknown as Promise<MediaRow | null>,
+    observeDataPathPhase('console-media', async () => {
+      if (!device.customerId || !actor.roles.some((role) => hasPermission(role, 'media:read'))) return null;
+      return table(client, 'mediaObject').findFirst({
+        where: { deviceId, customerId: device.customerId, status: 'AVAILABLE' },
+        orderBy: [{ captureTime: 'desc' }, { id: 'desc' }],
+      }) as Promise<MediaRow | null>;
+    }),
   ]);
 
   // 心跳类块：observedAt = lastHeartbeatAt；stale = 超 DEC-024 冻结的连接阈值
@@ -390,7 +393,7 @@ export async function getDeviceConsole(
       alias: device.alias,
       model: device.model,
       lifecycleStatus: device.lifecycleStatus,
-      operationalStatus: state?.operationalStatus ?? null,
+      operationalStatus: currentOperationalStatus(device.customerId, state),
       connectivity,
       licenseStatus: state?.licenseStatus ?? null,
       firmwareVersion: firmware?.version ?? null,
