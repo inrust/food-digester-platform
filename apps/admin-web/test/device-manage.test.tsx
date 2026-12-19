@@ -540,6 +540,25 @@ test('轮换请求结果展示（等待设备领取，无私钥）', () => {
 
 // ---------- Assignment ----------
 
+test('CP-01 未结束授权阻止转客时，分配弹窗保留原因且不提示成功', async () => {
+  const user = userEvent.setup();
+  const message = 'Close the existing license before transferring the device to another customer';
+  const { calls } = renderPage({
+    device: makeDevice({ lifecycleStatus: 'Assigned' }),
+    onAssign: async () => {
+      throw new ApiClientError(409, 'CONFLICT', message, 'cp-01');
+    },
+  });
+  await user.click(screen.getByTestId('action-assign'));
+  const dialog = within(screen.getByTestId('assign-dialog'));
+  await user.selectOptions(dialog.getByTestId('assign-customer'), 'cust-2');
+  await user.selectOptions(dialog.getByTestId('assign-site'), 'site-2');
+  await user.click(dialog.getByTestId('assign-submit'));
+  assert.ok(await dialog.findByText(message));
+  assert.isNull(screen.queryByTestId('action-notice'));
+  assert.equal(calls.refreshed, 0);
+});
+
 test('分配：站点选项随客户过滤；未选齐禁用提交；成功后回源刷新历史', async () => {
   const user = userEvent.setup();
   const { calls } = renderPage({ device: makeDevice({ lifecycleStatus: 'Assigned' }) });

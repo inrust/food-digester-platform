@@ -2,7 +2,7 @@
 /**
  * FE-08 授权管理页测试：
  * - 列表：设备当前授权摘要 + NoLicense“无授权”；筛选应用/重置；
- * - 状态矩阵：Draft→签发、Issued→激活、Active→撤销、ExpiringSoon→续期、
+ * - 状态矩阵：Draft→签发或撤销、Issued→激活或撤销、Active→撤销、ExpiringSoon→续期、
  *   Renewed/Revoked 无动作；Auditor 只读（无创建按钮、动作全禁）；
  * - E2E 状态流：NoLicense→创建 Draft→签发→激活；续期；到期展示；撤销（强制原因）；
  * - 两个有效 License：创建遇 409 CONFLICT 错误可读（后端 message 原样呈现）；
@@ -158,10 +158,10 @@ test('筛选：草稿筛选经搜索应用；重置清空', async () => {
 
 // ---------- 状态矩阵 ----------
 
-test('状态矩阵：Draft 仅签发；Issued 仅激活；Active 仅撤销；ExpiringSoon 仅续期；Renewed/Revoked 无动作', () => {
+test('状态矩阵：允许在签发和激活前撤销，续期与终态仍按原权限展示', () => {
   const cases: [LicenseView['status'], string[]][] = [
-    ['Draft', ['license-issue']],
-    ['Issued', ['license-activate']],
+    ['Draft', ['license-issue', 'license-revoke']],
+    ['Issued', ['license-activate', 'license-revoke']],
     ['Active', ['license-revoke']],
     ['ExpiringSoon', ['license-renew']],
     ['Renewed', []],
@@ -263,10 +263,12 @@ test('续期：ExpiringSoon → 新到期日期校验（须晚于当前）→ Re
 
 // ---------- 撤销 ----------
 
-test('撤销：强制原因（空原因禁止确认）→ Revoked；操作后回源', async () => {
+test.each(['Draft', 'Issued', 'Active'] as const)('%s 撤销必须填写原因，成功后回源', async (status) => {
   const user = userEvent.setup();
   const { calls } = renderPage({
-    detail: detailOf(makeLicense({ status: 'Active', signature: 'sig', effective: true })),
+    detail: detailOf(
+      makeLicense({ status, signature: status === 'Draft' ? null : 'sig', effective: status !== 'Draft' }),
+    ),
   });
   await user.click(screen.getByTestId('license-revoke'));
   const dialog = screen.getByTestId('confirm-dialog');

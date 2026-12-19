@@ -4,9 +4,9 @@ import { translate } from '../../i18n/i18n.js';
  *
  * 事实源：admin-license-api.json（BE-LIC-01）状态机——
  * create(Draft) → issue(Issued) → activate(Active，要求已到 validFrom)
- * Active→ExpiringSoon/Expired、ExpiringSoon→Expired、Renewed→Active 为 SYSTEM 时间派生
+ * Active→ExpiringSoon、Issued/Active/ExpiringSoon/Renewed→Expired、Renewed→Active 为 SYSTEM 时间派生
  * （evaluate 接口是 SYSTEM/测试通道，不在管理页面暴露）；续期 ExpiringSoon→Renewed；
- * 吊销 Active/Expired→Revoked（强制原因）。Revoked 为终态。
+ * 吊销 Draft/Issued/Active/Expired→Revoked（强制原因）。Revoked 为终态。
  * 权限：license:write = PlatformSuperAdmin/PlatformOperator（AUTH-01）。
  */
 import { hasPermission } from '@fdp/auth/browser';
@@ -16,8 +16,8 @@ import type { EntitlementCode, LicenseStatus } from './types.js';
 export type LicenseAction = 'issue' | 'activate' | 'renew' | 'revoke';
 /** 状态 → 契约允许的管理员动作（时间派生迁移非管理员动作，不在矩阵内）。 */
 export const LICENSE_ACTION_MATRIX: Readonly<Record<LicenseStatus, readonly LicenseAction[]>> = {
-  Draft: ['issue'],
-  Issued: ['activate'],
+  Draft: ['issue', 'revoke'],
+  Issued: ['activate', 'revoke'],
   Active: ['revoke'],
   ExpiringSoon: ['renew'],
   Renewed: [],

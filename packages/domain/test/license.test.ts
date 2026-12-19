@@ -148,6 +148,16 @@ describe('非法迁移与执行者', () => {
     expect(LICENSE_TRANSITIONS.Revoked).toEqual([]);
   });
 
+  test.each(['Draft', 'Issued'] as const)('CP-01 转客前撤销 %s 仅限有权限且填写原因的管理员', (status) => {
+    const current = license(status);
+    const reason = { reason: '转客' };
+    expect(transitionLicense(current, 'Revoked', ADMIN, reason).historyEntry.reason).toBe('转客');
+    expect(() => transitionLicense(current, 'Revoked', ADMIN)).toThrow(/原因/);
+    for (const actor of [SYSTEM, DEVICE]) {
+      expect(() => transitionLicense(current, 'Revoked', actor, reason)).toThrow(LicenseStateError);
+    }
+  });
+
   test('发放/续期/撤销仅管理员；激活仅 SYSTEM/DEVICE', () => {
     expect(() => transitionLicense(license('Draft'), 'Issued', DEVICE)).toThrow(LicenseStateError);
     expect(() => transitionLicense(license('Issued'), 'Active', ADMIN)).toThrow(LicenseStateError);

@@ -12,8 +12,8 @@
  * - License 签名字段供 Sync：Issue/Renew 时以注入签名密钥对规范载荷计算 HMAC-SHA256
  *   （base64url），Draft 无签名；签名机制由 DEC-020 冻结，密钥由 Secrets Manager/KMS 注入；
  * - 并发：licenses.version 条件更新（版本漂移 → 409）；
- * - 时间派生不实现定时扫描：evaluateLicense(licenseId, at) 可测试服务方法（SYSTEM actor：
- *   Active→ExpiringSoon/Expired、ExpiringSoon→Expired、Renewed→Active 结算）；activate 端点
+ * - 到期扫描和单条评估共用状态迁移、审计与通知（SYSTEM actor：
+ *   已签发授权到期、Active→ExpiringSoon、Renewed→Active 结算）；activate 端点
  *   以 SYSTEM actor 执行 Issued→Active（要求已到 validFrom）。
  *
  * 功能边界：Entitlement 在创建 Draft 时配置（REST/签名为 REMOTE_CONTROL/OTA/ESG_REPORTING，
@@ -21,9 +21,17 @@
  * 不提供运行中 License 的 Entitlement 变更（需新任务定义迁移语义）。
  */
 import { hardwareIdContains } from '../device/repository.js';
+import { EFFECTIVE_LICENSE_STATUSES } from '../customer/repository.js';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { DbClient } from '@fdp/database';
-import { audited, decodeKeysetCursor, encodeKeysetCursor, normalizeLimit } from '@fdp/database';
+import {
+  audited,
+  decodeKeysetCursor,
+  encodeKeysetCursor,
+  normalizeLimit,
+  recordAudit,
+  withTransaction,
+} from '@fdp/database';
 import type { Page } from '@fdp/database';
 import {
   createLicenseDraft,
@@ -41,7 +49,7 @@ import { licenseConflict, licenseNotFound, licenseStateNotAllowed, licenseValida
 
 export const LICENSE_CHANGED_NOTIFICATION = 'LICENSE_CHANGED' as const;
 /** 创建 Draft 的阻断集合：设备存在任一非终态 License 时不可再建（含 Draft，避免草稿堆积）。 */
-export const BLOCKING_LICENSE_STATUSES = ['Draft', 'Issued', 'Active', 'ExpiringSoon', 'Renewed'] as const;
+export const BLOCKING_LICENSE_STATUSES = ['Draft', ...EFFECTIVE_LICENSE_STATUSES] as const;
 
 /** 源契约 wire code 与历史内部存储码的唯一边界映射。 */
 export function entitlementToWire(code: string): string {
@@ -682,7 +690,7 @@ export async function renewLicenseById(
   return { ...view, replayed: false };
 }
 
-/** Revoke：Active/Expired → Revoked（强制原因）。 */
+/** Revoke：Draft/Issued/Active/Expired → Revoked（强制原因）。 */
 export async function revokeLicense(
   deps: LicenseDeps,
   actor: ActorContext,
@@ -717,11 +725,7 @@ export interface EvaluateResult {
   readonly changed: boolean;
 }
 
-/**
- * 可测试的时间派生入口（不实现定时扫描，由调用方触发）：
- * Active→ExpiringSoon/Expired、ExpiringSoon→Expired（DOM-02 evaluateLicenseAt，SYSTEM）；
- * Renewed→Active 结算（SYSTEM，续期生效）。
- */
+/** 单条评估除到期外还支持到期预警及续期结算。到期优先，禁止先把已过期的续签转回 Active。 */
 export async function evaluateLicense(
   deps: LicenseDeps,
   actor: ActorContext,
@@ -730,14 +734,11 @@ export async function evaluateLicense(
 ): Promise<EvaluateResult> {
   const row = await loadLicense(deps.client, licenseId);
   const snapshot = toSnapshot(row);
-
-  let effects: LicenseTransitionEffects | null = null;
-  if (snapshot.status === 'Renewed') {
-    // 续期结算：Renewed → Active（SYSTEM）
-    effects = transitionLicense(snapshot, 'Active', { actorType: 'SYSTEM', actorId: actor.actorId });
-  } else {
-    effects = evaluateLicenseAt(snapshot, at);
-  }
+  const effects =
+    evaluateLicenseAt(snapshot, at) ??
+    (snapshot.status === 'Renewed'
+      ? transitionLicense(snapshot, 'Active', { actorType: 'SYSTEM', actorId: actor.actorId })
+      : null);
   if (!effects) return { view: toView(row, at), changed: false };
 
   const view = await audited<LicenseView>(
@@ -751,11 +752,52 @@ export async function evaluateLicense(
       actorRole: actor.roles[0],
       customerId: row.customerId,
       beforeValue: { status: row.status },
-      afterValue: effects.auditEvent.afterValue as unknown as object,
+      afterValue: effects.auditEvent.afterValue,
     },
-    async (tx) => toView(await applyTransition(tx, effects as LicenseTransitionEffects, row, {}, at), at),
+    async (tx) => toView(await applyTransition(tx, effects, row, {}, at), at),
   );
   return { view, changed: true };
+}
+
+/** 只扫描已过期的非终态授权。每条单独提交，重放及并发续期都在设备锁内重新判断。 */
+export async function expireDueLicenses(client: DbClient, at: Date = new Date()): Promise<{ expired: number }> {
+  const due = { status: { in: [...EFFECTIVE_LICENSE_STATUSES] }, validTo: { lte: at } };
+  const candidates = await client.license.findMany({
+    where: due,
+    select: { id: true, deviceId: true },
+    orderBy: [{ validTo: 'asc' }, { id: 'asc' }],
+    take: 50,
+  });
+  let expired = 0;
+  const errors: unknown[] = [];
+  for (const candidate of candidates) {
+    try {
+      const changed = await withTransaction(client, async (tx) => {
+        await tx.$queryRaw`SELECT id FROM devices WHERE id = ${candidate.deviceId} FOR UPDATE`;
+        const row = await tx.license.findFirst({
+          where: { ...candidate, ...due },
+          include: { entitlements: true },
+        });
+        if (!row) return false;
+        const effects = evaluateLicenseAt(toSnapshot(row), at);
+        if (effects?.to !== 'Expired') return false;
+        await applyTransition(tx, effects, row, {}, at);
+        await recordAudit(tx, {
+          ...effects.auditEvent,
+          actorRole: 'SYSTEM',
+          customerId: row.customerId,
+          beforeValue: { status: row.status },
+          result: 'SUCCESS',
+        });
+        return true;
+      });
+      if (changed) expired += 1;
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length) throw new AggregateError(errors, 'License expiry evaluation failed');
+  return { expired };
 }
 
 /** 详情（license:read）。 */

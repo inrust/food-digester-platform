@@ -11,7 +11,7 @@
  * - 每次真实变更恰好生成一个 ASSIGNMENT_CHANGED Notification（经 Outbox，下行分发器投递）；
  * - 幂等：相同目标重放无写入；设备行锁串行化并发分配，异目标冲突返回 409；
  * - 内联新站点与分配同事务；现有站点必须启用，由行锁保护站点状态和删除约束；
- * - 功能边界：不自动创建 License（BE-LIC 任务）。
+ * - 转客前必须结束原授权，不自动撤销、转移或创建 License。
  *
  * 审计：DOM-03 audited（device.assignment.assign），SUCCESS 与业务同事务，失败记 FAILURE；
  * 首次分配的 DOM-01 状态历史（lifecycle Onboarded→Assigned）同事务落库。
@@ -21,6 +21,7 @@ import { audited, recordAudit } from '@fdp/database';
 import { transitionLifecycle } from '@fdp/domain';
 import { AuthError, requirePermission } from '@fdp/auth';
 import type { ActorContext } from '@fdp/auth';
+import { BLOCKING_LICENSE_STATUSES } from '../license/service.js';
 import { createSite, parseSiteCreate } from '../site/service.js';
 import type { SiteCreateInput } from '../site/service.js';
 import { lockSite } from '../site/repository.js';
@@ -214,7 +215,13 @@ export async function assignDevice(
       }
       if (site.status !== 'ACTIVE') throw assignmentConflict('The site must be reactivated before assignment');
       const current = await loadCurrentAssignment(tx, input.deviceId);
-      if (current && current.customerId === input.customerId && current.siteId === siteId) {
+      if (
+        current &&
+        current.customerId === input.customerId &&
+        current.siteId === siteId &&
+        fresh.customerId === current.customerId &&
+        fresh.siteId === current.siteId
+      ) {
         return toView(current, fresh.lifecycleStatus, null, true);
       }
     }
@@ -225,6 +232,15 @@ export async function assignDevice(
       fresh.siteId !== device.siteId
     ) {
       throw assignmentConflict('The device assignment changed concurrently; refresh and retry');
+    }
+    // 与创建 License 使用同一设备锁。转客不得隐式撤销或改写原客户的授权。
+    if (fresh.customerId !== input.customerId) {
+      const pending = await tx.license.findFirst({
+        where: { deviceId: input.deviceId, status: { in: [...BLOCKING_LICENSE_STATUSES] } },
+        select: { id: true },
+      });
+      if (pending)
+        throw assignmentConflict('Close the existing license before transferring the device to another customer');
     }
     const lease = await tx.contractDevice.findFirst({
       where: {
@@ -283,10 +299,11 @@ export async function assignDevice(
       if (count === 0) throw assignmentConflict('The device state was changed concurrently; refresh and retry');
     }
 
-    // 闭合当前授权窗口（Authorization Window），开启新窗口
+    // 新旧授权窗口共用同一个边界。
+    const assignedAt = now();
     await assignments(tx).updateMany({
       where: { deviceId: device.id, status: 'ACTIVE' },
-      data: { status: 'ENDED', endedAt: now() },
+      data: { status: 'ENDED', endedAt: assignedAt },
     });
     const row = await assignments(tx).create({
       data: {
@@ -295,6 +312,7 @@ export async function assignDevice(
         siteId,
         status: 'ACTIVE',
         assignedBy: actor.actorId,
+        assignedAt,
         reason,
       },
     });
@@ -362,7 +380,7 @@ export async function listAssignmentHistory(
 ): Promise<AssignmentView[]> {
   const rows = await assignments(client).findMany({
     where: { deviceId },
-    orderBy: [{ assignedAt: 'desc' }, { id: 'desc' }],
+    orderBy: [{ assignedAt: 'desc' }, { status: 'asc' }, { id: 'desc' }],
     take: 50,
   });
   return rows.map((row) => toView(row, lifecycleStatus, null, false));

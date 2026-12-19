@@ -9,7 +9,7 @@
  * - POST /api/v1/admin/licenses/{licenseId}/issue     Draft→Issued（生成签名）
  * - POST /api/v1/admin/licenses/{licenseId}/activate  Issued→Active（SYSTEM 激活，要求已到 validFrom）
  * - POST /api/v1/admin/licenses/{licenseId}/renew     ExpiringSoon→Renewed（延长 validTo + 重签；幂等回放）
- * - POST /api/v1/admin/licenses/{licenseId}/revoke    Active/Expired→Revoked（强制原因）
+ * - POST /api/v1/admin/licenses/{licenseId}/revoke    Draft/Issued/Active/Expired→Revoked（强制原因）
  * - POST /api/v1/admin/licenses/{licenseId}/evaluate  可测试时间派生（at 可注入；SYSTEM）
  * - GET  /api/v1/admin/licenses/{licenseId}           详情（含 signature 供 Sync）
  * - GET  /api/v1/admin/licenses/{licenseId}/history   状态历史

@@ -213,6 +213,8 @@ curl --cert device-cert.pem --key device-private-key.pem \
 
 关键约束：
 
+- 收到 `ASSIGNMENT_CHANGED` 或 `LICENSE_CHANGED` 通知后重新拉取全量快照。仅在设备、客户、站点与当前有效分配一致时，才会下发该设备在该客户名下的 License。转客后若 `license` 为 `null`，上位机应清除缓存的旧授权、签名和权益。若认证后归属发生变化，Sync 返回 `409 CONFLICT`，应重新请求完整快照。
+- 同一客户的历史授权可能随快照返回。撤销后或达到 `signaturePayload.validTo` 时，`effective` 为 `false`，即使定时任务尚未把状态更新为 `EXPIRED`，也应停止使用该授权。重复收到通知时按最新快照覆盖本地状态。
 - License 状态：`NO_LICENSE`、`DRAFT`、`ISSUED`、`ACTIVE`、`EXPIRING_SOON`、`RENEWED`、`EXPIRED`、`REVOKED`；Entitlement 仅为 `REMOTE_CONTROL`、`OTA`、`ESG_REPORTING`。
 - `operationalStatus.operationalStatus` 仅返回 `Active`、`Maintenance`、`Suspended`、`Retired` 或 `null`。Heartbeat 的 MQTT `ACTIVE` / `SUSPENDED` / `RETIRED` 在写入最新态时映射为 REST/领域规范值；读取历史大写记录时同样映射。该归一不更改设备生命周期、License 状态或 MQTT 报文。修复后，同一稳定快照使用历史值或规范值时 ETag 一致；修复前大写响应对应的旧 ETag 可发生一次变化，服务仍返回完整快照。
 - Device User `passwordHash` 是设备本地专用 Argon2id PHC 值，不是 Cognito 或云端账号密码 Hash。当前服务仅下发本 Customer 下 `ACTIVE` 且有效分配到本设备的用户；已停用、未分配或其他客户用户不进入快照。验证材料不得写入通用日志或公开审计附件。

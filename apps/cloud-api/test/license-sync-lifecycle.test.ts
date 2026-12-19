@@ -1,11 +1,22 @@
+import { createAdminDeviceAssignmentHandlers } from '../src/admin/device-assignment/handler.js';
 import { contractHandler } from '../../../contracts/testing/device-contract.js';
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, test, assert } from 'vitest';
-import { certificateFingerprintFromPem } from '@fdp/auth';
+import { afterAll, beforeAll, test, assert, expect } from 'vitest';
+import { certificateFingerprintFromPem, verifyDeviceCertificate } from '@fdp/auth';
 import { createTestDb } from './helpers.js';
 import { createDeviceSyncHandler } from '../src/device/sync-handler.js';
-import { type DeviceSyncSnapshot, parseSyncRequest } from '../src/device/sync.js';
-import { signLicensePayload } from '../src/admin/license/service.js';
+import { buildDeviceSyncSnapshot, type DeviceSyncSnapshot, parseSyncRequest } from '../src/device/sync.js';
+import { createNotificationPublisher } from '../../ingestion-worker/src/outbox/notification-publisher.js';
+import { assignDevice } from '../src/admin/device-assignment/service.js';
+import {
+  createDraftLicense,
+  issueLicense,
+  revokeLicense,
+  evaluateLicense,
+  renewLicenseById,
+  expireDueLicenses,
+  signLicensePayload,
+} from '../src/admin/license/service.js';
 import { createAdminLicenseHandlers } from '../src/admin/license/handler.js';
 const NOW = new Date('2026-10-04T10:00:00.123Z');
 let clock = NOW;
@@ -101,7 +112,7 @@ async function fixture() {
         status,
       },
     });
-  return { device, license, certificate, call, serve, confirm };
+  return { device, license, certificate, pem, call, serve, confirm };
 }
 
 const admin = {
@@ -330,4 +341,211 @@ test('future and expired licenses do not activate through the administrator oper
   await db.prisma.license.update({ where: { id: f.license.id }, data: { validTo: new Date(NOW.getTime() - 1) } });
   assert.equal((await activate(f.license.id)).status, 409);
   assert.equal(await lifecycle(f.device.id), 'Assigned');
+});
+
+const owner = { ...admin, roles: [...admin.roles] };
+async function transferTarget(deviceId: string) {
+  const customer = await db.prisma.customer.create({ data: { name: 'Customer B' } });
+  const site = await db.prisma.site.create({ data: { customerId: customer.id, name: 'Site B' } });
+  return { deviceId, customerId: customer.id, siteId: site.id };
+}
+
+test('CP-01 issued license blocks transfer without closing the assignment or notifying B', async () => {
+  const f = await fixture();
+  const target = await transferTarget(f.device.id);
+  const api = createAdminDeviceAssignmentHandlers({ client: db.prisma, now: () => clock });
+  const res = await api.assign({
+    actor: owner,
+    params: { deviceId: target.deviceId },
+    headers: {},
+    requestId: randomUUID(),
+    body: { customerId: target.customerId, siteId: target.siteId },
+  });
+  assert.equal(res.status, 409);
+  assert.match((res.body as { error: { message: string } }).error.message, /license/i);
+  const snapshot = await f.serve();
+  assert.equal(snapshot.assignment?.customerId, f.device.customerId);
+  assert.equal(snapshot.license?.licenseId, f.license.id);
+  assert.equal(await db.prisma.deviceAssignment.count({ where: { deviceId: target.deviceId } }), 1);
+  assert.equal(
+    await db.prisma.outboxEvent.count({ where: { aggregateId: target.deviceId, eventType: 'ASSIGNMENT_CHANGED' } }),
+    0,
+  );
+});
+
+test('CP-01 a stale assignment cannot bypass the transfer guard as an idempotent replay', async () => {
+  const f = await fixture();
+  const target = { deviceId: f.device.id, customerId: f.license.customerId, siteId: f.device.siteId! };
+  const { customerId, siteId } = await transferTarget(f.device.id);
+  await db.prisma.device.update({ where: { id: f.device.id }, data: { customerId, siteId } });
+  for (const status of ['Issued', 'Active', 'ExpiringSoon', 'Renewed']) {
+    await activeLicense(f, status);
+    await expect(assignDevice(db.prisma, owner, target, () => clock)).rejects.toMatchObject({ code: 'CONFLICT' });
+    assert.isNull((await f.serve()).license);
+  }
+});
+
+test('CP-01 pre-existing mismatched assignment and license never disclose a previous owner’s license', async () => {
+  const f = await fixture();
+  const target = await transferTarget(f.device.id);
+  const { customerId, siteId } = target;
+  await db.prisma.device.update({ where: { id: target.deviceId }, data: { customerId, siteId } });
+  const inconsistent = await f.serve();
+  assert.isNull(inconsistent.assignment);
+  assert.isNull(inconsistent.license);
+  await db.prisma.deviceAssignment.updateMany({ where: { deviceId: target.deviceId }, data: { customerId, siteId } });
+  for (const status of ['Issued', 'Revoked', 'Draft']) {
+    await activeLicense(f, status);
+    const snapshot = await f.serve();
+    assert.equal(snapshot.assignment?.customerId, customerId);
+    assert.isNull(snapshot.license);
+    assert.notInclude(JSON.stringify(snapshot), f.license.id);
+  }
+});
+
+const licenseDeps = () => ({ client: db.prisma, signingKey: KEY, now: () => clock });
+
+/** Use the real notification publisher with a local recording transport. Other fixtures share this database. */
+async function notifications(deviceId: string) {
+  const events: string[] = [];
+  const publisher = createNotificationPublisher({
+    client: db.prisma,
+    batchSize: 500,
+    sender: {
+      async publish(input) {
+        if (input.topic !== `bnx/device/${deviceId}/notification`) return;
+        assert.equal(input.qos, 1);
+        const { data } = JSON.parse(input.payload);
+        assert.equal(data.action, 'SYNC');
+        events.push(data.type);
+      },
+    },
+  });
+  const result = await publisher.publishPendingBatch();
+  assert.equal(result.retried + result.failed, 0);
+  return events;
+}
+
+test('CP-01 explicit revoke, transfer and reissue keep certificate, owner, signature and notifications consistent', async () => {
+  const f = await fixture();
+  const target = await transferTarget(f.device.id);
+  const stale = await verifyDeviceCertificate(db.prisma, { clientCertPem: f.pem }, { now: clock });
+  await revokeLicense(licenseDeps(), owner, { licenseId: f.license.id, auditReason: 'customer transfer' });
+  const revoked = await f.serve();
+  assert.equal(revoked.license?.status, 'REVOKED');
+  assert.equal(revoked.license?.effective, false);
+  assert.deepEqual(await notifications(target.deviceId), ['LICENSE_CHANGED']);
+  const [during, transfer] = await Promise.all([f.call(), assignDevice(db.prisma, owner, target, () => clock)]);
+  assert.equal(transfer.notification, 'ASSIGNMENT_CHANGED');
+  if (during.status === 200) {
+    const s = during.body as DeviceSyncSnapshot;
+    if (s.assignment?.customerId === target.customerId) assert.isNull(s.license);
+    else {
+      assert.equal(s.assignment?.customerId, f.device.customerId);
+      assert.equal(s.license?.signaturePayload.customerId, f.device.customerId);
+    }
+  } else assert.equal(during.status, 409);
+  await expect(
+    buildDeviceSyncSnapshot({ client: db.prisma, now: () => clock, maintenanceSyncIntervalSeconds: 900 }, stale, {
+      lastSyncTime: null,
+    }),
+  ).rejects.toMatchObject({ code: 'CONFLICT' });
+  assert.equal((await assignDevice(db.prisma, owner, target, () => clock)).replayed, true);
+  assert.deepEqual(await notifications(target.deviceId), ['ASSIGNMENT_CHANGED']);
+  const unlicensed = await f.serve();
+  assert.equal(unlicensed.assignment?.siteId, target.siteId);
+  assert.equal(unlicensed.assignment?.customerId, target.customerId);
+  assert.isNull(unlicensed.license);
+  assert.notInclude(JSON.stringify(unlicensed), revoked.license!.signature!);
+  const draft = await createDraftLicense(licenseDeps(), owner, {
+    deviceId: target.deviceId,
+    validFrom: NOW,
+    validTo: f.license.validTo,
+    entitlements: ['OTA_UPDATE'],
+  });
+  const issued = await issueLicense(licenseDeps(), owner, { licenseId: draft.licenseId });
+  assert.equal((await activate(issued.licenseId)).status, 200);
+  assert.deepEqual(await notifications(target.deviceId), Array(3).fill('LICENSE_CHANGED'));
+  const fresh = await f.serve();
+  assert.equal(fresh.assignment?.customerName, 'Customer B');
+  assert.equal(fresh.assignment?.siteName, 'Site B');
+  assert.equal(fresh.license?.signaturePayload.customerId, target.customerId);
+  assert.equal(fresh.license?.signaturePayload.deviceId, target.deviceId);
+  assert.equal(fresh.license?.signature, issued.signature);
+  assert.equal(fresh.license?.validTo, issued.validTo);
+  assert.equal(fresh.license?.status, 'ACTIVE');
+  assert.equal(fresh.license?.effective, true);
+  assert.deepEqual(fresh.license?.entitlements, ['OTA']);
+});
+
+test('CP-01 draft blocks a customer transfer, but same-customer site changes remain possible', async () => {
+  const f = await fixture();
+  await activeLicense(f, 'Draft');
+  const site = await db.prisma.site.create({ data: { customerId: f.license.customerId, name: 'Another site' } });
+  await assignDevice(
+    db.prisma,
+    owner,
+    { deviceId: f.device.id, customerId: site.customerId, siteId: site.id },
+    () => clock,
+  );
+  const target = await transferTarget(f.device.id);
+  await expect(assignDevice(db.prisma, owner, target, () => clock)).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(revokeLicense(licenseDeps(), owner, { licenseId: f.license.id })).rejects.toMatchObject({
+    code: 'VALIDATION_FAILED',
+  });
+  await revokeLicense(licenseDeps(), owner, { licenseId: f.license.id, auditReason: 'cancel draft' });
+  await assignDevice(db.prisma, owner, target, () => clock);
+  assert.isNull((await f.serve()).license);
+});
+
+test('CP-01 assignment time window excludes future and ended records from Sync', async () => {
+  const f = await fixture();
+  for (const data of [{ assignedAt: new Date(clock.getTime() + 1) }, { assignedAt: NOW, endedAt: NOW }]) {
+    await db.prisma.deviceAssignment.updateMany({ where: { deviceId: f.device.id }, data });
+    const result = await f.serve();
+    assert.isNull(result.assignment);
+    assert.isNull(result.license);
+    assert.deepEqual(result.deviceUsers, []);
+  }
+});
+
+test('CP-01 renewal changes signed validity, natural expiry is immediate and notified only once', async () => {
+  const f = await fixture();
+  const licenseId = f.license.id;
+  assert.equal((await activate(licenseId)).status, 200);
+  await evaluateLicense(licenseDeps(), owner, licenseId, clock);
+  const before = await f.serve();
+  assert.equal(before.license?.status, 'EXPIRING_SOON');
+  await notifications(f.device.id);
+  const newValidTo = new Date(f.license.validTo.getTime() + 86400000);
+  await db.prisma.deviceCertificate.update({
+    where: { id: f.certificate.id },
+    data: { notAfter: new Date(newValidTo.getTime() + 86400000) },
+  });
+  const renewed = await renewLicenseById(licenseDeps(), owner, { licenseId, newValidTo });
+  assert.deepEqual(await notifications(f.device.id), ['LICENSE_CHANGED']);
+  clock = f.license.validTo;
+  await expireDueLicenses(db.prisma, clock);
+  const after = await f.serve();
+  assert.equal(after.license?.signature, renewed.signature);
+  assert.notEqual(after.license?.signature, before.license?.signature);
+  assert.equal(after.license?.signaturePayload.validTo, newValidTo.toISOString());
+  assert.isTrue(after.license!.effective);
+  assert.deepEqual(await notifications(f.device.id), []);
+  clock = newValidTo;
+  assert.isFalse((await f.serve()).license!.effective);
+  await Promise.all([expireDueLicenses(db.prisma, clock), expireDueLicenses(db.prisma, clock)]);
+  const expired = await f.serve();
+  assert.equal(expired.license?.status, 'EXPIRED');
+  assert.isFalse(expired.license!.effective);
+  assert.deepEqual(await notifications(f.device.id), ['LICENSE_CHANGED']);
+  assert.deepEqual(await expireDueLicenses(db.prisma, clock), { expired: 0 });
+  assert.deepEqual(await notifications(f.device.id), []);
+  assert.equal(await db.prisma.licenseHistory.count({ where: { licenseId, toStatus: 'Expired' } }), 1);
+  assert.equal(
+    await db.prisma.auditLog.count({
+      where: { objectId: licenseId, action: 'license.Renewed_to_Expired', result: 'SUCCESS' },
+    }),
+    1,
+  );
 });

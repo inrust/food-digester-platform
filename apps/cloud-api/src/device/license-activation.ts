@@ -1,7 +1,7 @@
 import { recordAudit, type DbClient } from '@fdp/database';
 import { licenseStateNotAllowed } from '../admin/license/errors.js';
 import { transitionLifecycle, type LifecycleStatus, type OperationalStatus } from '@fdp/domain';
-import { DeviceSyncError } from './sync.js';
+import { DeviceSyncError } from './sync-error.js';
 
 interface ActivationLicense {
   readonly id: string;

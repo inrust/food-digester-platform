@@ -37,7 +37,7 @@
         "tags": ["device"],
         "operationId": "syncDevice",
         "summary": "统一设备同步（完整事实源快照）",
-        "description": "设备使用 mTLS 拉取完整快照。License 激活由云端完成；历史 Assigned/Licensed 设备在普通 Sync 时依据已有生效的云端 License 幂等补齐为 Active。licenseConfirmation 仅保留旧请求结构兼容，不驱动设备状态，不生成设备确认回执。",
+        "description": "设备使用 mTLS 拉取完整快照。仅下发当前有效分配下同一设备和客户的 License，无匹配授权时 license 为 null。认证后归属发生变化时返回 409，请重新同步。License 激活由云端完成；历史 Assigned/Licensed 设备在普通 Sync 时依据已有生效的云端 License 幂等补齐为 Active。licenseConfirmation 仅保留旧请求结构兼容，不驱动设备状态，不生成设备确认回执。",
         "security": [
           {
             "DeviceMtls": []

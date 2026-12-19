@@ -3,7 +3,7 @@
  *
  * 事实源：实施方案 11.3。
  * - 状态机：NoLicense → Draft → Issued → Active → ExpiringSoon → Renewed → Active；
- *   Active/ExpiringSoon → Expired（时间派生）；Active/Expired → Revoked。
+ *   Issued/Active/ExpiringSoon/Renewed → Expired（时间派生）；Draft/Issued/Active/Expired → Revoked。
  * - NoLicense 为虚拟初始状态，不落库（DB-01 约定）；licenses 行从 Draft 开始。
  * - 商业规则：已 Onboarded 但未分配 Customer 的设备不可运行；已分配但无有效
  *   License 的设备不可运行；只有已分配且已许可的设备才可进入 Active。
@@ -94,21 +94,16 @@ interface LicenseRule {
 
 const ADMIN_ROLES = ['PlatformSuperAdmin', 'PlatformOperator'] as const;
 
-/** 允许迁移表（实施方案 11.3；Active/ExpiringSoon → Expired 由 evaluateAt 以 SYSTEM 触发）。 */
+// CP-01：转客前可明确撤销尚未激活的授权，无需先激活原客户设备。
+const revoke: LicenseRule = { to: 'Revoked', actorTypes: ['ADMIN'], actorRoles: ADMIN_ROLES, requiresReason: true };
+const expire: LicenseRule = { to: 'Expired', actorTypes: ['SYSTEM'] };
 export const LICENSE_TRANSITIONS: Readonly<Record<LicenseStatus, readonly LicenseRule[]>> = {
-  Draft: [{ to: 'Issued', actorTypes: ['ADMIN'], actorRoles: ADMIN_ROLES }],
-  Issued: [{ to: 'Active', actorTypes: ['SYSTEM', 'DEVICE'] }],
-  Active: [
-    { to: 'ExpiringSoon', actorTypes: ['SYSTEM'] },
-    { to: 'Expired', actorTypes: ['SYSTEM'] },
-    { to: 'Revoked', actorTypes: ['ADMIN'], actorRoles: ADMIN_ROLES, requiresReason: true },
-  ],
-  ExpiringSoon: [
-    { to: 'Renewed', actorTypes: ['ADMIN'], actorRoles: ADMIN_ROLES },
-    { to: 'Expired', actorTypes: ['SYSTEM'] },
-  ],
-  Renewed: [{ to: 'Active', actorTypes: ['SYSTEM'] }],
-  Expired: [{ to: 'Revoked', actorTypes: ['ADMIN'], actorRoles: ADMIN_ROLES, requiresReason: true }],
+  Draft: [{ to: 'Issued', actorTypes: ['ADMIN'], actorRoles: ADMIN_ROLES }, revoke],
+  Issued: [{ to: 'Active', actorTypes: ['SYSTEM', 'DEVICE'] }, revoke, expire],
+  Active: [{ to: 'ExpiringSoon', actorTypes: ['SYSTEM'] }, expire, revoke],
+  ExpiringSoon: [{ to: 'Renewed', actorTypes: ['ADMIN'], actorRoles: ADMIN_ROLES }, expire],
+  Renewed: [{ to: 'Active', actorTypes: ['SYSTEM'] }, expire],
+  Expired: [revoke],
   Revoked: [],
 };
 
@@ -258,8 +253,8 @@ export function renewLicense(
 export const DEFAULT_EXPIRING_SOON_WINDOW_MS = 30 * 24 * 60 * 60 * 1000; // 30 天
 
 /**
- * 时间派生：Active → ExpiringSoon（进入到期窗口）/ Expired（超过 validTo）；
- * ExpiringSoon → Expired。其余状态不随时间变化。返回 null 表示无需迁移。
+ * 已签发的授权到达 validTo 即到期，包括尚未激活和续期待结算的授权。
+ * Active 进入预警窗口仍派生为 ExpiringSoon。
  */
 export function evaluateLicenseAt(
   license: LicenseSnapshot,
@@ -267,11 +262,10 @@ export function evaluateLicenseAt(
   expiringSoonWindowMs: number = DEFAULT_EXPIRING_SOON_WINDOW_MS,
 ): LicenseTransitionEffects | null {
   let target: LicenseStatus | null = null;
-  if (license.status === 'Active') {
-    if (now >= license.validTo) target = 'Expired';
-    else if (license.validTo.getTime() - now.getTime() <= expiringSoonWindowMs) target = 'ExpiringSoon';
-  } else if (license.status === 'ExpiringSoon') {
-    if (now >= license.validTo) target = 'Expired';
+  if (now >= license.validTo && LICENSE_TRANSITIONS[license.status].some((rule) => rule.to === 'Expired')) {
+    target = 'Expired';
+  } else if (license.status === 'Active' && license.validTo.getTime() - now.getTime() <= expiringSoonWindowMs) {
+    target = 'ExpiringSoon';
   }
   if (!target) return null;
   return transitionLicense(license, target, { actorType: 'SYSTEM', actorId: 'license-evaluator' });

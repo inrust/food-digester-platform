@@ -72,7 +72,7 @@
       },
       {
         "file": "admin-device-assignment-api.json",
-        "sha256": "7009f3b733ca9fe21b8f2142d3ccd8fef98a6ec161ec40aa51b5c8baa3e9bdd1",
+        "sha256": "34489a20c8d38df7df87f08f250c084027cc9d9604242dd007263d8505357bf6",
         "status": "implemented"
       },
       {
@@ -102,7 +102,7 @@
       },
       {
         "file": "admin-license-api.json",
-        "sha256": "66587dbd0f95337ce533c3ee17d2443bcffdda37beb78e8635c61a01eb0b8810",
+        "sha256": "3e67d50d392e0a22100b00a283ebf5974893ed04392e3ff8d50d76a646a8d2b0",
         "status": "implemented"
       },
       {
@@ -172,7 +172,7 @@
       },
       {
         "file": "device-sync-api.json",
-        "sha256": "6416c30c0c38c8e64ac7b170cc48610e2712c3acb316588e967bd96427d4e919",
+        "sha256": "94fc5ff25e4596494554488c0dd83ccf51d337c012cc9c3c49271279545d8c78",
         "status": "implemented"
       },
       {
@@ -4546,7 +4546,7 @@
         ],
         "operationId": "assignDevice",
         "summary": "分配/调整设备 Customer 和 Site（device:assign + 审计 + ASSIGNMENT_CHANGED 通知）",
-        "description": "首次分配（Onboarded→Assigned）经 DOM-01 生命周期迁移（仅 PlatformSuperAdmin）；Assigned 状态调整为同状态再分配；写审计（device.assignment.assign）；幂等重放返回 replayed=true 且 notification=null。siteId 与 newSite 二选一。内联建站另需 site:write，写入站点、设备归属、分配历史及审计一并提交。同一客户下重名返回 409，可改用明确选中的 siteId 提交。",
+        "description": "首次分配（Onboarded→Assigned）经 DOM-01 生命周期迁移（仅 PlatformSuperAdmin）；Assigned 状态调整为同状态再分配；跨客户转移前应先结束旧授权，存在非终态 License 时返回 409；写审计（device.assignment.assign）；幂等重放返回 replayed=true 且 notification=null。siteId 与 newSite 二选一。内联建站另需 site:write，写入站点、设备归属、分配历史及审计一并提交。同一客户下重名返回 409，可改用明确选中的 siteId 提交。",
         "security": [
           {
             "CognitoJwt": []
@@ -7162,7 +7162,7 @@
           "admin"
         ],
         "operationId": "revokeLicense",
-        "summary": "吊销 License（Active/Expired→Revoked，强制原因）",
+        "summary": "吊销 License（Draft/Issued/Active/Expired→Revoked，强制原因）",
         "security": [
           {
             "CognitoJwt": []
@@ -7241,8 +7241,8 @@
           "admin"
         ],
         "operationId": "evaluateLicense",
-        "summary": "时间派生评估（可测试 evaluateAt；不实现定时扫描）",
-        "description": "SYSTEM actor：Active→ExpiringSoon/Expired、ExpiringSoon→Expired、Renewed→Active 结算；无变化时 changed=false 且无写入/审计/通知。",
+        "summary": "时间派生评估（可指定评估时间）",
+        "description": "SYSTEM actor：Issued/Active/ExpiringSoon/Renewed 到达 validTo 时转为 Expired，未到期时支持 Active→ExpiringSoon 和 Renewed→Active 结算。无变化时 changed=false 且无写入/审计/通知。",
         "security": [
           {
             "CognitoJwt": []
@@ -10808,7 +10808,7 @@
         ],
         "operationId": "syncDevice",
         "summary": "统一设备同步（完整事实源快照）",
-        "description": "设备使用 mTLS 拉取完整快照。License 激活由云端完成；历史 Assigned/Licensed 设备在普通 Sync 时依据已有生效的云端 License 幂等补齐为 Active。licenseConfirmation 仅保留旧请求结构兼容，不驱动设备状态，不生成设备确认回执。",
+        "description": "设备使用 mTLS 拉取完整快照。仅下发当前有效分配下同一设备和客户的 License，无匹配授权时 license 为 null。认证后归属发生变化时返回 409，请重新同步。License 激活由云端完成；历史 Assigned/Licensed 设备在普通 Sync 时依据已有生效的云端 License 幂等补齐为 Active。licenseConfirmation 仅保留旧请求结构兼容，不驱动设备状态，不生成设备确认回执。",
         "security": [
           {
             "DeviceMtls": []

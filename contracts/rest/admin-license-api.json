@@ -521,7 +521,7 @@
       "post": {
         "tags": ["admin"],
         "operationId": "revokeLicense",
-        "summary": "吊销 License（Active/Expired→Revoked，强制原因）",
+        "summary": "吊销 License（Draft/Issued/Active/Expired→Revoked，强制原因）",
         "security": [
           {
             "CognitoJwt": []
@@ -596,8 +596,8 @@
       "post": {
         "tags": ["admin"],
         "operationId": "evaluateLicense",
-        "summary": "时间派生评估（可测试 evaluateAt；不实现定时扫描）",
-        "description": "SYSTEM actor：Active→ExpiringSoon/Expired、ExpiringSoon→Expired、Renewed→Active 结算；无变化时 changed=false 且无写入/审计/通知。",
+        "summary": "时间派生评估（可指定评估时间）",
+        "description": "SYSTEM actor：Issued/Active/ExpiringSoon/Renewed 到达 validTo 时转为 Expired，未到期时支持 Active→ExpiringSoon 和 Renewed→Active 结算。无变化时 changed=false 且无写入/审计/通知。",
         "security": [
           {
             "CognitoJwt": []

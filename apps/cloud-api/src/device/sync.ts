@@ -25,10 +25,10 @@
  * 必要域）；lastSyncTime 仅接收并回显，不做增量裁剪。
  *
  * 租户隔离：Assignment/Device Users 以证书绑定设备的 customerId 严格限定（Customer 数据
- * 不串线）；License/Configuration 按 deviceId 限定。
+ * 不串线）；License 按有效分配的设备及客户限定，Configuration 按 deviceId 限定。
  */
 import { createHash } from 'node:crypto';
-import type { DbClient } from '@fdp/database';
+import { withTransaction, type DbClient } from '@fdp/database';
 import type { DeviceAuthContext } from '@fdp/auth';
 import { normalizeOperationalStatus } from '@fdp/domain';
 import { EFFECTIVE_LICENSE_STATUSES } from '../admin/customer/repository.js';
@@ -41,12 +41,15 @@ import {
   makeConfigurationDelivery,
   recordConfigurationSync,
 } from './configuration-delivery.js';
+import { DeviceSyncError } from './sync-error.js';
 import { isVerifiedClientVersion } from './verified-client-targets.js';
 import type {
   ConfigurationDeliveryView,
   ConfigurationProtocol,
   ConfigurationReceipt,
 } from './configuration-delivery.js';
+
+export { DEVICE_SYNC_ERROR_HTTP_STATUS, DeviceSyncError, type DeviceSyncErrorCode } from './sync-error.js';
 
 interface DeviceUserSyncReceiptDelegate {
   updateMany(args: { where: Record<string, unknown>; data: Record<string, unknown> }): Promise<{ count: number }>;
@@ -61,27 +64,6 @@ function syncReceipts(client: DbClient): DeviceUserSyncReceiptDelegate {
 export const SYNC_INTERVAL_ACTIVE_SECONDS = 300 as const;
 /** 设备契约同步节奏（通信设计 8.5）：Suspended 每 15 分钟。 */
 export const SYNC_INTERVAL_SUSPENDED_SECONDS = 900 as const;
-
-export type DeviceSyncErrorCode = 'VALIDATION_FAILED' | 'CONFLICT';
-
-export const DEVICE_SYNC_ERROR_HTTP_STATUS: Readonly<Record<DeviceSyncErrorCode, number>> = {
-  VALIDATION_FAILED: 400,
-  CONFLICT: 409,
-} as const;
-
-export class DeviceSyncError extends Error {
-  override readonly name = 'DeviceSyncError';
-  readonly code: DeviceSyncErrorCode;
-
-  constructor(code: DeviceSyncErrorCode, message?: string) {
-    super(message ?? 'The request failed');
-    this.code = code;
-  }
-
-  get httpStatus(): number {
-    return DEVICE_SYNC_ERROR_HTTP_STATUS[this.code];
-  }
-}
 
 export interface DeviceSyncDeps {
   readonly client: DbClient;
@@ -475,11 +457,19 @@ export function computeSnapshotEtag(
   return createHash('sha256').update(JSON.stringify(stable)).digest('hex');
 }
 
-/**
- * 聚合完整事实快照（纯读取）。auth 由 AUTH-03 verifyDeviceCertificate 注入（设备身份
- * 与 customerId 租户边界以证书绑定设备为准）。
- */
+/** 分配、签发、续期和撤销都先锁设备。持有共享锁直至快照及交付记录写完。 */
 export async function buildDeviceSyncSnapshot(
+  deps: DeviceSyncDeps,
+  auth: DeviceAuthContext,
+  input: SyncRequestInput,
+): Promise<DeviceSyncSnapshot> {
+  return withTransaction(deps.client, async (tx) => {
+    await tx.$queryRaw`SELECT id FROM devices WHERE id = ${auth.deviceId} FOR SHARE`;
+    return assembleSnapshot({ ...deps, client: tx }, auth, input);
+  });
+}
+
+async function assembleSnapshot(
   deps: DeviceSyncDeps,
   auth: DeviceAuthContext,
   input: SyncRequestInput,
@@ -489,22 +479,31 @@ export async function buildDeviceSyncSnapshot(
   // AUTH-03 已校验设备存在；此处防御不存在（证书与设备同事务外被删）
   if (!device) throw new DeviceSyncError('VALIDATION_FAILED', 'The device was not found');
 
-  const [assignment, licenseRows, latestState] = await Promise.all([
-    deviceAssignments(deps.client).findFirst({ where: { deviceId: device.id, status: 'ACTIVE' } }),
-    licenses(deps.client).findMany({
-      where: { deviceId: device.id },
-      include: { entitlements: true },
-      orderBy: { createdAt: 'desc' },
-    }),
+  if (device.customerId !== auth.customerId || device.siteId !== auth.siteId) {
+    throw new DeviceSyncError('CONFLICT', 'The device assignment changed during sync; retry');
+  }
+
+  const [assignment, latestState] = await Promise.all([
+    device.customerId && device.siteId
+      ? deviceAssignments(deps.client).findFirst({
+          where: {
+            deviceId: device.id,
+            customerId: device.customerId,
+            siteId: device.siteId,
+            status: 'ACTIVE',
+            assignedAt: { lte: now },
+            OR: [{ endedAt: null }, { endedAt: { gt: now } }],
+          },
+        })
+      : null,
     latestStates(deps.client).findFirst({ where: { deviceId: device.id } }),
   ]);
 
-  // Assignment 域：customerId 以设备台账为准（与证书上下文一致），名称/Region 按当前归属读取
   let assignmentView: SyncAssignmentView | null = null;
   if (assignment && device.customerId && device.siteId) {
     const [customer, site] = await Promise.all([
       customers(deps.client).findFirst({ where: { id: assignment.customerId } }),
-      sites(deps.client).findFirst({ where: { id: assignment.siteId } }),
+      sites(deps.client).findFirst({ where: { id: assignment.siteId, customerId: assignment.customerId } }),
     ]);
     if (customer && site) {
       assignmentView = {
@@ -522,7 +521,7 @@ export async function buildDeviceSyncSnapshot(
   }
 
   // Device Users 域：仅本 Customer + ACTIVE 分配到本设备（租户不串线；未分配 Customer → 空）
-  const syncUsers = device.customerId ? await listDeviceUsersForSync(deps, device.customerId) : [];
+  const syncUsers = assignmentView ? await listDeviceUsersForSync(deps, assignmentView.customerId) : [];
   const deviceUsers: SyncDeviceUserView[] = syncUsers
     .map((u) => {
       const grant = u.assignments.find((a) => a.deviceId === device.id);
@@ -539,6 +538,14 @@ export async function buildDeviceSyncSnapshot(
     .filter((u): u is SyncDeviceUserView => u !== null);
   const deliveredUsers = syncUsers.filter((u) => u.assignments.some((assignment) => assignment.deviceId === device.id));
 
+  // 有效优先和历史回退共用同一归属条件，未分配时不查询旧客户授权。
+  const licenseRows = assignmentView
+    ? await licenses(deps.client).findMany({
+        where: { deviceId: device.id, customerId: assignmentView.customerId },
+        include: { entitlements: true },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      })
+    : [];
   const license = pickSyncLicense(licenseRows, now);
   const configuration = await resolveEffectiveConfiguration(deps, device.id, now);
   const protocol = input.configurationProtocol;

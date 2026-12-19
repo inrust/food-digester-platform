@@ -559,7 +559,8 @@ describe('验收：数据库凭据与消息管线', () => {
 
   test('Ingress/Archive/Replay 主队列配置 DLQ，全部队列 KMS 加密', () => {
     const queues = Object.values(resourcesOfType(template, 'AWS::SQS::Queue'));
-    assert.equal(queues.length, 12);
+    assert.equal(queues.length, 13);
+    assert.isTrue(queues.some((q) => q.Properties.QueueName === 'fdp-test-license-expiry-dlq'));
     for (const queue of queues) {
       assert.isDefined(queue.Properties.KmsMasterKeyId, `队列 ${queue.Properties.QueueName} 未配置 KMS 加密`);
     }
@@ -593,7 +594,17 @@ describe('验收：数据库凭据与消息管线', () => {
     for (const esm of esms) {
       assert.equal(esm.Properties.FunctionResponseTypes?.[0], 'ReportBatchItemFailures');
     }
-    template.resourceCountIs('AWS::Events::Rule', 14);
+    template.resourceCountIs('AWS::Events::Rule', 15);
+    const rules = Object.values(resourcesOfType(template, 'AWS::Events::Rule'));
+    const expiry = rules.find((r) => r.Properties.Name === 'fdp-test-license-expiry')!.Properties;
+    const command = rules.find((r) => r.Properties.Name === 'fdp-test-command-timeout')!.Properties;
+    assert.equal(expiry.ScheduleExpression, 'rate(1 minute)');
+    assert.equal(expiry.State, command.State);
+    assert.deepEqual(expiry.Targets[0].Arn, command.Targets[0].Arn);
+    assert.deepEqual(JSON.parse(expiry.Targets[0].Input), { task: 'license-expiry' });
+    assert.isUndefined(command.Targets[0].Input);
+    assert.isDefined(expiry.Targets[0].DeadLetterConfig.Arn);
+    assert.notDeepEqual(expiry.Targets[0].DeadLetterConfig, command.Targets[0].DeadLetterConfig);
     for (const name of ['fdp-test-command-publisher', 'fdp-test-command-timeout', 'fdp-test-ota-dispatcher']) {
       template.hasResourceProperties('AWS::Events::Rule', {
         Name: name,

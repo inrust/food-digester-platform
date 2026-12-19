@@ -1007,7 +1007,7 @@ export class AppDependenciesStack extends Stack {
       // Every authority writer may fence CONTROL; workers cannot read JPEG payloads.
       liveControl.grant(fn, 'dynamodb:GetItem', 'dynamodb:PutItem');
     };
-    const scheduleWithDlq = (id: string, suffix: string, fn: lambda.Function): void => {
+    const scheduleWithDlq = (id: string, suffix: string, fn: lambda.Function, event?: events.RuleTargetInput): void => {
       const dlq = new sqs.Queue(this, `${id}Dlq`, {
         queueName: this.naming.name(`${suffix}-dlq`),
         encryption: sqs.QueueEncryption.KMS_MANAGED,
@@ -1019,18 +1019,22 @@ export class AppDependenciesStack extends Stack {
         schedule: events.Schedule.rate(Duration.minutes(1)),
         targets: [
           new eventsTargets.LambdaFunction(fn, {
+            ...(event ? { event } : {}),
             deadLetterQueue: dlq,
             retryAttempts: 2,
             maxEventAge: Duration.hours(1),
           }),
         ],
       });
-      new cloudwatch.Alarm(this, `${id}ErrorsAlarm`, {
-        alarmName: this.naming.name(`${suffix}-errors`),
-        metric: fn.metricErrors({ period: Duration.minutes(5) }),
-        threshold: 1,
-        evaluationPeriods: 1,
-      });
+      // 同一个函数的不同定时任务共用函数错误告警，各自保留投递失败告警。
+      if (!event) {
+        new cloudwatch.Alarm(this, `${id}ErrorsAlarm`, {
+          alarmName: this.naming.name(`${suffix}-errors`),
+          metric: fn.metricErrors({ period: Duration.minutes(5) }),
+          threshold: 1,
+          evaluationPeriods: 1,
+        });
+      }
       new cloudwatch.Alarm(this, `${id}DlqAlarm`, {
         alarmName: this.naming.name(`${suffix}-dlq-visible`),
         metric: dlq.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5) }),
@@ -1406,6 +1410,12 @@ export class AppDependenciesStack extends Stack {
     });
     dbSecretGrant(commandTimeout);
     scheduleWithDlq('CommandTimeout', 'command-timeout', commandTimeout);
+    scheduleWithDlq(
+      'LicenseExpiry',
+      'license-expiry',
+      commandTimeout,
+      events.RuleTargetInput.fromObject({ task: 'license-expiry' }),
+    );
 
     const otaDispatcher = mkFunction('OtaDispatcherFn', 'ota-dispatcher', {
       timeout: Duration.seconds(300),

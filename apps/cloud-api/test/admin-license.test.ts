@@ -325,13 +325,13 @@ describe('非法路径与边界', () => {
     const draft = await createDraft(h, deviceId, new Date(NOW.getTime() + 400 * DAY_MS));
     const licenseId = draft.licenseId as string;
 
-    // Draft 上 activate/revoke → 409；revoke 缺原因 → 400
+    // Draft 上 activate → 409；revoke 缺原因 → 400
     const actOnDraft = await h.activate(req(operator, { params: { licenseId } }));
     assert.equal(actOnDraft.status, 409);
     assert.equal((actOnDraft.body as ErrorBody).error.code, 'DEVICE_STATE_NOT_ALLOWED');
     assert.equal((await h.revoke(req(operator, { params: { licenseId }, body: {} }))).status, 400);
-    const revokeDraft = await h.revoke(req(operator, { params: { licenseId }, body: { reason: 'r' } }));
-    assert.equal(revokeDraft.status, 409, 'Draft 不可直接吊销');
+    const revokeDraft = await h.revoke(req(auditor, { params: { licenseId }, body: { reason: 'r' } }));
+    assert.equal(revokeDraft.status, 403, 'Auditor 不可撤销草稿');
 
     // evaluate 对 Draft 无变化：changed=false 且无写入
     const [h0, a0, o0] = await licenseSideEffects(licenseId);
