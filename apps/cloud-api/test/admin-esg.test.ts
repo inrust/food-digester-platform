@@ -22,6 +22,7 @@ import {
   processEsgExportJob,
 } from '../src/index.js';
 import type { AdminEsgHandlerDeps, AdminHttpRequest } from '../src/index.js';
+import { toCsv } from '../src/admin/esg/csv.js';
 import { createTestDb } from './helpers.js';
 import { assertOpenApiResponse } from './openapi-response.js';
 
@@ -45,6 +46,7 @@ const operator: ActorContext = { ...superAdmin, actorId: 'op-1', roles: ['Platfo
 
 beforeAll(async () => {
   ({ pg, prisma } = await createTestDb());
+  await pg.exec("SET TIME ZONE 'UTC'");
 }, 60_000);
 
 afterAll(async () => {
@@ -373,19 +375,26 @@ test('区域与子区域对查询和 CSV 同时生效，客户隔离，排队期
   await verifyReportScope(a.customerAdmin, { ...east, siteId: north.id }, []);
   await verifyReportScope(a.customerAdmin, { ...east, deviceId: b.deviceId, customerId: b.customerId }, []);
   await verifyReportScope(superAdmin, { ...east, customerId: b.customerId }, [b.deviceId]);
+  await verifyReportScope(
+    a.customerAdmin,
+    { ...east, deviceId: b.deviceId, customerId: b.customerId, reportType: 'EFFECTIVE' },
+    [],
+  );
+  await verifyReportScope(a.customerAdmin, { region: 'Empty', reportType: 'EFFECTIVE' }, []);
   await verifyReportScope(a.customerAdmin, { region: 'Empty' }, [], async () => {
     await prisma.site.update({ where: { id: second.id }, data: { region: 'Empty' } });
   });
   const filters = await verifyReportScope(
     a.customerAdmin,
-    { ...east, reportType: 'DAILY', customerId: b.customerId },
-    [a.deviceId],
+    { ...east, reportType: 'EFFECTIVE', customerId: b.customerId },
+    // 同站点的日报和周期报在两个不重叠的时段，均应保留。
+    [a.deviceId, a.deviceId],
     async () => {
       await prisma.site.update({ where: { id: a.siteId }, data: { region: 'Moved' } });
       await prisma.site.update({ where: { id: north.id }, data: east });
     },
   );
-  assert.include(filters, { ...east, customerId: a.customerId, reportType: 'DAILY' });
+  assert.include(filters, { ...east, customerId: a.customerId, reportType: 'EFFECTIVE' });
   assert.deepEqual(filters.siteIds, [a.siteId]);
 });
 
@@ -402,6 +411,34 @@ test('导出只允许服务端确定区域内站点，拒绝非法报告类型�
 });
 
 describe('CSV 导出', () => {
+  test('按字段精度输出，舍入临界值不受二进制尾差影响，整数、零与空值分开', () => {
+    const csv = toCsv('REPORTS', [
+      {
+        feedingWeightKg: 1234.0005,
+        avgPowerKw: 0,
+        avgN2oPpm: 0.005,
+        avgCh4Ppm: null,
+        avgO2Pct: 1.005,
+        powerConsumptionKwh: 0.0005,
+        processingMinutes: 60,
+        cycleCount: 0,
+      },
+    ]);
+    const [header, row] = csv.trimEnd().split('\r\n');
+    const cells = row!.split(',');
+    assert.equal(cells.length, header!.split(',').length);
+    const values = Object.fromEntries(header!.split(',').map((key, i) => [key, cells[i]]));
+    assert.include(values, {
+      feedingWeightKg: '1234.001',
+      avgPowerKw: '0.000',
+      avgN2oPpm: '0.01',
+      avgCh4Ppm: '',
+      avgO2Pct: '1.01',
+      powerConsumptionKwh: '0.001',
+      processingMinutes: '60',
+      cycleCount: '0',
+    });
+  });
   test('PROCESSING 租约过期可恢复，未过期租约不会被并发接管', async () => {
     const expired = await prisma.esgExportJob.create({
       data: {

@@ -1,7 +1,8 @@
+import { ESG_QUANTITY_DIGITS } from '@fdp/contracts/domain/esg-policy.js';
 import { Icon } from '../../components/Icon.js';
 import { Button } from '../../components/ui.js';
 import { localeForLanguage, useI18n } from '../../i18n/i18n.js';
-import { ESG_PERIODS, ESG_PERIOD_LABELS } from './esg-state.js';
+import { ESG_TIME_ZONE, ESG_PERIODS, ESG_PERIOD_LABELS } from './esg-state.js';
 import type { EsgPeriod } from './esg-state.js';
 
 const DAY_MS = 86_400_000;
@@ -64,12 +65,14 @@ export function EsgTrendChart({
   buckets,
   testId,
   showTitle = true,
+  digits = ESG_QUANTITY_DIGITS,
 }: {
   readonly label: string;
   readonly period: EsgPeriod;
   readonly buckets: readonly { readonly bucket: string; readonly value: number | null }[];
   readonly testId: string;
   readonly showTitle?: boolean;
+  readonly digits?: Pick<Intl.NumberFormatOptions, 'minimumFractionDigits' | 'maximumFractionDigits'>;
 }) {
   const { language, t } = useI18n();
   const positions = buckets
@@ -81,7 +84,7 @@ export function EsgTrendChart({
   );
   const first = positions[0];
   const last = positions.at(-1);
-  const periodLabel = `${ESG_PERIOD_LABELS[period]} · UTC`;
+  const periodLabel = `${ESG_PERIOD_LABELS[period]} · ${ESG_TIME_ZONE}`;
   const caption = (
     <figcaption className="esg-trend-caption" data-title-hidden={!showTitle || undefined}>
       {showTitle ? <strong>{label}</strong> : null}
@@ -98,7 +101,7 @@ export function EsgTrendChart({
     );
   }
 
-  const formatter = new Intl.NumberFormat(localeForLanguage(language), { maximumSignificantDigits: 6 });
+  const formatter = new Intl.NumberFormat(localeForLanguage(language), digits);
   const min = readings.reduce((low, point) => Math.min(low, point.value), Infinity);
   const max = readings.reduce((high, point) => Math.max(high, point.value), -Infinity);
   const pad = max === min ? Math.abs(max) * 0.1 || 1 : (max - min) * 0.1;

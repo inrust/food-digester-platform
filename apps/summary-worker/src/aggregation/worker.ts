@@ -1,12 +1,14 @@
 /** BE-ESG-01 event-time 聚合：历史归属、边界缺口与原子 upsert。 */
-import type { DbClient } from '@fdp/database';
+import { esgDailyTotals, type DbClient } from '@fdp/database';
 import { createHash } from 'node:crypto';
 
-export const AGGREGATION_CALCULATION_VERSION = 'aggregator@2.0.0';
+export const AGGREGATION_CALCULATION_VERSION = 'aggregator@3.0.0';
 export const AGGREGATION_FORMULA = {
   hourlyRollup: 'incremental (BE-IOT-05); event-time completeness enriched by receipt-seq',
   dailyRollup: 'weighted-avg by sample count; min-of-min; max-of-max',
   completeness: 'event-time sequence epochs with first=1 and adjacent-window boundaries',
+  esgDay: 'Asia/Shanghai calendar date at periodStartTime',
+  esgSelection: 'DAILY > HOURLY > CYCLE, whole non-overlapping reports within device/customer/site',
   esgDaily: 'sum weights/energy/carbon; avg report completeness; sum missing',
 } as const;
 
@@ -63,19 +65,6 @@ interface HourlyRow {
   readonly bucketStart: Date;
   readonly sampleCount: number;
   readonly metrics: unknown;
-}
-interface ReportRow {
-  readonly deviceId: string;
-  readonly customerId: string;
-  readonly siteId: string;
-  readonly periodStartTime: Date;
-  readonly feedingWeightKg: unknown;
-  readonly dischargeWeightKg: unknown;
-  readonly reductionWeightKg: unknown;
-  readonly powerConsumptionKwh: unknown;
-  readonly carbonReductionKg: unknown;
-  readonly dataCompletenessPct: unknown;
-  readonly missingRecordCount: number | null;
 }
 interface MetricAggregate {
   readonly avg: number;
@@ -189,7 +178,7 @@ export function createAggregationWorker(deps: AggregationWorkerDeps) {
         version,
         description: 'BE-ESG-01 event-time + historical dimension rollup',
         formula: AGGREGATION_FORMULA,
-        effectiveFrom: new Date('2026-01-01T00:00:00Z'),
+        effectiveFrom: new Date('2026-12-19T00:00:00+08:00'),
         status: 'ACTIVE',
       },
     });
@@ -201,7 +190,7 @@ export function createAggregationWorker(deps: AggregationWorkerDeps) {
       observation?: AggregationRunObservation,
     ): Promise<AggregationRunResult> {
       const calculationVersionId = await ensureCalculationVersion();
-      // 回看窗口只决定要更新哪些桶。读齐首尾 UTC 日，避免用半日数据覆盖整日值。
+      // 遥测回看窗口只决定要更新哪些桶。读齐首尾 UTC 日，避免用半日数据覆盖整日值。
       const fullDays = { gte: utcDay(window.from), lt: new Date(utcDay(window.to).getTime() + 86_400_000) };
       const inWindow = (time: Date) => time >= window.from && time <= window.to;
       const receipts = (await db.ingestionReceipt.findMany({
@@ -280,43 +269,21 @@ export function createAggregationWorker(deps: AggregationWorkerDeps) {
         dailyUpserted += 1;
       }
 
-      const dayReports = (await db.esgReport.findMany({
-        where: { periodStartTime: fullDays },
-        orderBy: [{ deviceId: 'asc' }, { periodStartTime: 'asc' }],
-      })) as ReportRow[];
+      const summaries = await esgDailyTotals(deps.client, window.from, window.to);
       let esgUpserted = 0;
-      const esgGroups = groupBy(
-        dayReports,
-        (r) => `${r.deviceId}|${r.customerId}|${r.siteId}|${utcDay(r.periodStartTime).toISOString()}`,
-      );
-      for (const [key, rows] of [...esgGroups.entries()].sort()) {
-        if (!rows.some((r) => inWindow(r.periodStartTime))) continue;
-        const [deviceId, customerId, siteId, dayIso] = key.split('|') as [string, string, string, string];
-        const summaryDate = new Date(dayIso);
-        const sum = (pick: (r: ReportRow) => unknown): number | null => {
-          const values = rows
-            .map(pick)
-            .map(asNumber)
-            .filter((v): v is number => v !== null);
-          return values.length ? values.reduce((a, b) => a + b, 0) : null;
-        };
-        const values = rows.map((r) => asNumber(r.dataCompletenessPct)).filter((v): v is number => v !== null);
-        const data = {
-          feedingWeightKg: sum((r) => r.feedingWeightKg),
-          dischargeWeightKg: sum((r) => r.dischargeWeightKg),
-          reductionWeightKg: sum((r) => r.reductionWeightKg),
-          powerConsumptionKwh: sum((r) => r.powerConsumptionKwh),
-          carbonReductionKg: sum((r) => r.carbonReductionKg),
-          dataCompletenessPct: values.length ? round2(values.reduce((a, b) => a + b, 0) / values.length) : null,
-          missingRecordCount: rows.reduce((total, r) => total + (r.missingRecordCount ?? 0), 0),
-          calculationVersionId,
-        };
-        await db.esgDailySummary.upsert({
-          where: { deviceId_customerId_siteId_summaryDate: { deviceId, customerId, siteId, summaryDate } },
+      for (const { deviceId, customerId, siteId, summaryDate, reportCount, ...totals } of summaries) {
+        const key = { deviceId, customerId, siteId, summaryDate };
+        if (!reportCount) {
+          await deps.client.esgDailySummary.deleteMany({ where: key });
+          continue;
+        }
+        const data = { ...totals, calculationVersionId };
+        await deps.client.esgDailySummary.upsert({
+          where: { deviceId_customerId_siteId_summaryDate: key },
           update: data,
-          create: { deviceId, customerId, siteId, summaryDate, ...data },
+          create: { ...key, ...data },
         });
-        esgUpserted += 1;
+        esgUpserted++;
       }
       return { hourlyEnriched, dailyUpserted, esgUpserted, calculationVersionId };
     },

@@ -46,6 +46,7 @@ test('actual PostgreSQL telemetry/report handlers, aggregation, archive manifest
     reports = [],
     published = [],
     exportIds = [];
+  await pg.exec("SET TIME ZONE 'UTC'");
   const client = {
     query: async (q, args) =>
       q === 'SELECT current_database() AS database' ? { rows: [{ database: 'fdp' }] } : pg.query(q, args),

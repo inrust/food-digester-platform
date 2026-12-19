@@ -1,3 +1,4 @@
+import { esgSummaryDate } from '@fdp/contracts/domain/esg-policy.js';
 /**
  * BE-DASH-01 管理后台总览聚合领域服务（框架无关，只读）。
  *
@@ -8,7 +9,7 @@
  *   ≤ 10 分钟（DEC-024@1.0.0，复用 BE-DEV-01 deriveConnectivity，不读取 connectivity 存储字段）；
  *   在线率 = online/total×100 保留 1 位小数，total=0 → 0（无数据返回 0 而非错误）；
  * - 授权状态分布：device_latest_state.licenseStatus → 设备数；无状态行计入 NONE 桶；
- * - 今日 ESG：esg_daily_summary 按 summaryDate = generatedAt 的 UTC 日历日 + scope 内
+ * - 今日 ESG：esg_daily_summary 按 summaryDate = generatedAt 的 上海自然日 + scope 内
  *   设备求和（carbonReductionKg/powerConsumptionKwh/feedingWeightKg）；无数据为 0；
  * - 最新业务告警：status = ACTIVE，detectedTime 倒序 + id 决胜，固定 5 条（排序稳定）；
  * - 设备卡片：scope 内按入网序列号升序分页，每页 10 台；四轴分离（DEC-010：lifecycle /
@@ -184,11 +185,6 @@ export interface DeviceCardView {
 
 // ---------- 聚合 ----------
 
-/** UTC 日历日（esg_daily_summary.summaryDate 口径）。 */
-function utcDateOf(now: Date): Date {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-}
-
 function toNumber(value: unknown): number {
   if (value === null || value === undefined) return 0;
   return Number(value);
@@ -223,7 +219,7 @@ export async function getDashboardOverview(
     }),
     table(client, 'esgDailySummary').aggregate({
       _sum: { carbonReductionKg: true, powerConsumptionKwh: true, feedingWeightKg: true },
-      where: { summaryDate: utcDateOf(now), ...(scopedCustomerId ? { customerId: scopedCustomerId } : {}) },
+      where: { summaryDate: esgSummaryDate(now), ...(scopedCustomerId ? { customerId: scopedCustomerId } : {}) },
     }),
     table(client, 'alarm').findMany({
       where: { status: 'ACTIVE', ...(scopedCustomerId ? { customerId: scopedCustomerId } : {}) },
@@ -373,7 +369,7 @@ export async function getDashboardOverview(
     };
   });
 
-  const summaryDate = utcDateOf(now);
+  const summaryDate = esgSummaryDate(now);
   return {
     generatedAt: now.toISOString(),
     sections: {

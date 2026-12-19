@@ -1,3 +1,4 @@
+import { esgSummaryDate } from '@fdp/contracts/domain/esg-policy.js';
 import { observeDataPathPhase, setDataPathMessage } from '@fdp/observability';
 /**
  * BE-DEV-05 设备控制台组合查询领域服务（框架无关，只读）。
@@ -14,7 +15,7 @@ import { observeDataPathPhase, setDataPathMessage } from '@fdp/observability';
  * - consumables：consumable_projections（remainingPercent null=未知，DEC-008）；
  * - recentAlarms：alarms 按 detectedTime 倒序 + id 决胜固定 5 条；
  * - contract：contract_devices ACTIVE 关联 → contracts 摘要（无关联为 null）；
- * - esgLast7Days：esg_daily_summary 按 generatedAt 的 UTC 日历日向前 7 个固定日槽
+ * - esgLast7Days：esg_daily_summary 按 generatedAt 的 上海自然日向前 7 个固定日槽
  *   （升序；无聚合行日槽指标为 null——部分缺失返回明确空值）；
  * - latestMedia：按当前客户、设备和 AVAILABLE 状态取采集时间最新的一条（DEC-009：
  *   仅最新一张，非实时流）；无数据稳定返回 null，不阻塞 P1 核心查询。
@@ -232,10 +233,6 @@ function decimalToNumber(value: unknown): number | null {
   return null;
 }
 
-function utcDateOnly(day: Date): Date {
-  return new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()));
-}
-
 /** Latest device hour spans all sites; per-metric counts weight partial/missing samples correctly. */
 async function latestDeviceTelemetry(client: DbClient, device: DeviceRow): Promise<TelemetryHourlyRow | null> {
   const where = { deviceId: device.id, ...(device.customerId ? { customerId: device.customerId } : {}) };
@@ -304,8 +301,8 @@ export async function getDeviceConsole(
   const now = deps.now?.() ?? new Date();
   const client = deps.client;
 
-  const todayUtc = utcDateOnly(now);
-  const sevenDaysAgoUtc = new Date(todayUtc.getTime() - 6 * 24 * 60 * 60 * 1000);
+  const todayEsg = esgSummaryDate(now);
+  const firstEsgDate = new Date(todayEsg.getTime() - 6 * 24 * 60 * 60 * 1000);
 
   const [state, telemetry, consumableRows, alarmRows, contractAssoc, esgRows, mediaRow] = await Promise.all([
     observeDataPathPhase('console-latest-state', () =>
@@ -330,7 +327,7 @@ export async function getDeviceConsole(
     ) as unknown as Promise<ContractAssocRow | null>,
     observeDataPathPhase('console-esg', () =>
       table(client, 'esgDailySummary').findMany({
-        where: { deviceId, summaryDate: { gte: sevenDaysAgoUtc, lte: todayUtc } },
+        where: { deviceId, summaryDate: { gte: firstEsgDate, lte: todayEsg } },
         orderBy: { summaryDate: 'asc' },
       }),
     ) as unknown as Promise<EsgDailyRow[]>,
@@ -374,7 +371,7 @@ export async function getDeviceConsole(
   // 近 7 日 ESG 固定日槽（升序；无聚合行 → 指标 null）
   const esgByDate = new Map(esgRows.map((row) => [row.summaryDate.toISOString().slice(0, 10), row]));
   const esgLast7Days = Array.from({ length: 7 }, (_, i) => {
-    const day = new Date(sevenDaysAgoUtc.getTime() + i * 24 * 60 * 60 * 1000);
+    const day = new Date(firstEsgDate.getTime() + i * 24 * 60 * 60 * 1000);
     const key = day.toISOString().slice(0, 10);
     const row = esgByDate.get(key);
     return {

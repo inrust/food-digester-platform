@@ -1,3 +1,4 @@
+import { ESG_QUANTITY_DIGITS } from '@fdp/contracts/domain/esg-policy.js';
 import { useDeviceIdentities } from '../devices/device-identity.js';
 import { DeviceFirmwareValue } from '../devices/DeviceFirmwareValue.js';
 import { cloudLicenseBadge } from '../devices/device-readout.js';
@@ -258,19 +259,19 @@ export function DashboardPage({
           <MetricCard
             testid="metric-carbon"
             label={translate('page.8ca3c592fd0c')}
-            value={formatLocaleUnit(overview.esgToday.carbonReductionKg, 'kg', language)}
+            value={formatLocaleUnit(overview.esgToday.carbonReductionKg, 'kg', language, ESG_QUANTITY_DIGITS)}
             sub={translate('page.2c118781a7fb') + overview.esgToday.summaryDate}
           />
           <MetricCard
             testid="metric-energy"
             label={translate('page.ec8eab25e340')}
-            value={formatLocaleUnit(overview.esgToday.powerConsumptionKwh, 'kWh', language)}
+            value={formatLocaleUnit(overview.esgToday.powerConsumptionKwh, 'kWh', language, ESG_QUANTITY_DIGITS)}
             sub={translate('page.2c118781a7fb') + overview.esgToday.summaryDate}
           />
           <MetricCard
             testid="metric-feeding"
             label={translate('page.d6dfc1d2d22a')}
-            value={formatLocaleUnit(overview.esgToday.feedingWeightKg, 'kg', language)}
+            value={formatLocaleUnit(overview.esgToday.feedingWeightKg, 'kg', language, ESG_QUANTITY_DIGITS)}
             sub={translate('page.2c118781a7fb') + overview.esgToday.summaryDate}
           />
         </div>

@@ -1,3 +1,4 @@
+import { esgSummaryDate } from '../contracts/domain/esg-policy.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { ESG_CSV_SCHEMAS } from '../apps/cloud-api/src/admin/esg/csv.ts';
 import { canonical } from './qa09-archive-probe.mjs';
@@ -147,7 +148,7 @@ export function assertConsistency(frame, telemetry, reports, devices, customers)
         r.device_id === p.deviceId &&
         r.customer_id === c &&
         r.site_id === '__UNASSIGNED__' &&
-        date(r.summary_date) === day(p.data.periodStartTime),
+        date(r.summary_date) === esgSummaryDate(new Date(p.data.periodStartTime)).toISOString(),
     );
     if (matches.length !== 1 || summaries.length !== 1) throw Error('ESG_REPORT_SCOPE_DRIFT');
     const r = matches[0],
@@ -176,7 +177,7 @@ export function assertConsistency(frame, telemetry, reports, devices, customers)
         throw Error('ESG_SUM_OR_COMPLETENESS_DRIFT');
     if (
       !frame.calculationVersions?.some(
-        (v) => v.id === s.calculation_version_id && v.version === 'aggregator@2.0.0' && v.status === 'ACTIVE',
+        (v) => v.id === s.calculation_version_id && v.version === 'aggregator@3.0.0' && v.status === 'ACTIVE',
       )
     )
       throw Error('CALCULATION_VERSION_REQUIRED');

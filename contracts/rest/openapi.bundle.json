@@ -62,7 +62,7 @@
       },
       {
         "file": "admin-dashboard-api.json",
-        "sha256": "72870b467e840fb31f1c6e70f02af1cfa7d8e9d02d8433c0b7c5d795909c0543",
+        "sha256": "e79254c5fff42a81cf033deb11bf0af7a7b0acb18a029342fc707bfcb21a9177",
         "status": "implemented"
       },
       {
@@ -77,7 +77,7 @@
       },
       {
         "file": "admin-device-console-api.json",
-        "sha256": "7575bfeed750a016c8cedf697b9059238ec4a645fe86ce0bff7e1641dfbf4e58",
+        "sha256": "5c31237de2291baf0f17b4c54fbf792fbf96258d4e1686349f123d1deddc8b43",
         "status": "implemented"
       },
       {
@@ -97,7 +97,7 @@
       },
       {
         "file": "admin-esg-api.json",
-        "sha256": "73eb0f97cab8f3762423278f1d7ea25c6c4ffd9e630145a274c630102595246f",
+        "sha256": "7166f52e74710d2fa98e45d7afd301b157bfcb1c34341b6656d3e76240b36902",
         "status": "implemented"
       },
       {
@@ -6390,12 +6390,14 @@
             "name": "reportType",
             "in": "query",
             "required": false,
+            "description": "省略时返回所有原始报告。EFFECTIVE 仅返回参与汇总的报告，按同设备、客户和站点依次选日报、小时报、周期报。与已选时段有重叠的整条排除，首尾相接可补位。",
             "schema": {
               "type": "string",
               "enum": [
                 "CYCLE",
                 "HOURLY",
-                "DAILY"
+                "DAILY",
+                "EFFECTIVE"
               ]
             }
           },
@@ -6446,7 +6448,7 @@
           "admin"
         ],
         "operationId": "listEsgDailySummary",
-        "summary": "ESG 日汇总（含完整率/计算版本引用；时间列为 summaryDate）",
+        "summary": "ESG 日汇总（按报告起点的上海自然日统计，summaryDate 以 UTC 零点编码日期标签）",
         "security": [
           {
             "CognitoJwt": []
@@ -12067,7 +12069,7 @@
         "schema": {
           "$ref": "#/components/schemas/UtcTimestamp"
         },
-        "description": "时间下限（含；各数据集映射到各自时间列）"
+        "description": "时间下限（含）。ESG 日汇总按上海日期标签，报告按期间起点，遥测按 UTC 桶。"
       },
       "AdminEsgApi__To": {
         "name": "to",
@@ -12076,7 +12078,7 @@
         "schema": {
           "$ref": "#/components/schemas/UtcTimestamp"
         },
-        "description": "时间上限（含）"
+        "description": "时间上限（含），各数据集与下限采用相同日界"
       },
       "AdminLicenseApi__LicenseContractScope": {
         "name": "contractId",
@@ -16292,7 +16294,7 @@
           "summaryDate": {
             "type": "string",
             "format": "date",
-            "description": "统计日（固定口径）：generatedAt 的 UTC 日历日"
+            "description": "统计日（固定口径）：generatedAt 的 上海自然日"
           },
           "carbonReductionKg": {
             "type": "number",
@@ -17985,7 +17987,7 @@
             "items": {
               "$ref": "#/components/schemas/AdminDeviceConsoleApi__EsgDay"
             },
-            "description": "近 7 日 ESG（generatedAt 的 UTC 日历日向前 7 个固定日槽，升序；无聚合行日槽指标为 null）"
+            "description": "近 7 日 ESG（generatedAt 的 上海自然日向前 7 个固定日槽，升序；无聚合行日槽指标为 null）"
           },
           "latestMedia": {
             "anyOf": [
@@ -19560,7 +19562,7 @@
               "REPORTS",
               "DAILY_SUMMARY"
             ],
-            "description": "导出数据集（CSV Schema 列集合封闭）"
+            "description": "报告与 ESG 日汇总 CSV 的 kg、kWh、kW 固定 3 位，百分比、ppm 固定 2 位，次数和分钟为整数，空值留空"
           },
           "customerId": {
             "type": "string",
@@ -19580,9 +19582,10 @@
             "enum": [
               "CYCLE",
               "HOURLY",
-              "DAILY"
+              "DAILY",
+              "EFFECTIVE"
             ],
-            "description": "仅 REPORTS 可指定，设备 ESG 页使用 DAILY"
+            "description": "仅 REPORTS 可指定，设备 ESG 页使用 EFFECTIVE，规则与报告查询一致"
           },
           "siteId": {
             "type": "string"

@@ -818,7 +818,7 @@ model EsgDailySummary {
   deviceId             String   @map("device_id")
   customerId           String   @map("customer_id")
   siteId               String   @default("__UNASSIGNED__") @map("site_id")
-  summaryDate          DateTime @map("summary_date") @db.Date // UTC
+  summaryDate          DateTime @map("summary_date") @db.Date // 上海自然日标签（aggregator@3 起）
   feedingWeightKg      Decimal? @map("feeding_weight_kg") @db.Decimal(12, 3)
   dischargeWeightKg    Decimal? @map("discharge_weight_kg") @db.Decimal(12, 3)
   reductionWeightKg    Decimal? @map("reduction_weight_kg") @db.Decimal(12, 3)

@@ -65,7 +65,7 @@ for (const role of ['PlatformSuperAdmin', 'PlatformOperator', 'CustomerAdmin', '
   });
 }
 
-test('任务 07 概览趋势与明细使用相同 UTC 桶，旧筛选回包不会覆盖新结果', async ({ page }) => {
+test('任务 07 概览趋势与明细使用相同上海日桶，旧筛选回包不会覆盖新结果', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 850 });
   await seedSession(page, 'PlatformSuperAdmin');
   await routeFe11To15Apis(page);
@@ -119,7 +119,7 @@ test('任务 07 概览趋势与明细使用相同 UTC 桶，旧筛选回包不�
   ).toBe(true);
   await page.getByTestId('period-week').click();
   await expect(chart.locator('[data-bucket="2026-W37"]')).toHaveAttribute('data-value', '16');
-  await expect(page.getByTestId('esg-row-2026-W37')).toContainText('16.0');
+  await expect(page.getByTestId('esg-row-2026-W37')).toContainText('16.000');
   await page.getByTestId('period-month').click();
   await expect(chart.locator('[data-bucket="2026-09"]')).toHaveAttribute('data-value', '36');
   await expect(chart.locator('[data-bucket="2026-10"]')).toHaveCount(0);
@@ -184,7 +184,7 @@ test('任务 07 设备 ESG 五图随已应用设备和日周月切换，窄屏�
   ];
   await page.route('**/api/v1/admin/esg/reports**', (route) => {
     const params = new URL(route.request().url()).searchParams;
-    expect(params.get('reportType')).toBe('DAILY');
+    expect(params.get('reportType')).toBe('EFFECTIVE');
     const id = params.get('deviceId');
     return json(route, {
       data: reports.filter((row) => id === null || row.deviceId === id),
@@ -223,7 +223,7 @@ test('任务 07 设备 ESG 五图随已应用设备和日周月切换，窄屏�
   await page.getByTestId('esg-device-period-week').click();
   const co2 = trend.getByTestId('esg-device-trend-avgCo2Ppm');
   await expect(co2.locator('[data-bucket="2026-W37"]')).toHaveAttribute('data-value', '900');
-  await expect(page.getByTestId('esg-device-row-dev-p0-2026-W37')).toContainText('900 ppm');
+  await expect(page.getByTestId('esg-device-row-dev-p0-2026-W37')).toContainText('900.00 ppm');
   await page.getByTestId('esg-device-period-month').click();
   await expect(
     trend.getByTestId('esg-device-trend-carbonReductionKg').locator('[data-bucket="2026-09"]'),
@@ -240,7 +240,7 @@ test('任务 07 设备 ESG 五图随已应用设备和日周月切换，窄屏�
   await expect(page.getByTestId('esg-device-row-dev-p0-2026-09')).toHaveCount(0);
 });
 
-test('任务 07 查看设备保留 UTC 七日表格，切换设备后不会沿用旧曲线', async ({ page }) => {
+test('任务 07 查看设备保留上海七日表格，切换设备后不会沿用旧曲线', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 850 });
   await seedSession(page, 'PlatformSuperAdmin');
   await routeP0Apis(page);
@@ -378,7 +378,7 @@ test('CMP-25 resets applied scope, dates, pagination and export while holding th
   await routeFe11To15Apis(page);
   const reports: Record<string, string>[] = [];
   const exports: Record<string, unknown>[] = [];
-  const base = { customerId: 'cust-a', reportType: 'DAILY' };
+  const base = { customerId: 'cust-a', reportType: 'EFFECTIVE' };
   const scoped = {
     region: p0Device.site.region,
     subregion: p0Device.site.subregion,

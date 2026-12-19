@@ -37,7 +37,7 @@ pnpm verify
 - 登录：SRP PASSWORD_VERIFIER、MFA 错误重试/成功、Logout、过期 Token 刷新失败清会话、无 Token 回登录；验证原始密码不进入请求和 Web Storage。
 - 五角色：22 个受保护路由 × 5 = 110 项允许/403 断言；菜单出现/隐藏；10 类写入口在可访问路由上形成 33 项按钮断言，包含 Customer 角色用户/耗材/站点边界及 Auditor OTA 禁用。
 - Onboarding、Customer/Site、Device、Contract、License、配置、用户、Consumable、Alarm：既有生产页面 CRUD/审批/生命周期/绑定解绑/邀请/申请状态机，Customer scope、404、空态、409、重复提交及键盘边界。
-- ESG：两页游标的汇总一致性、导出请求使用相同日期范围、America/New_York 本地日转换为 UTC 边界、刷新后时区保持、空态。
+- ESG：两页游标的汇总一致性、导出请求使用相同日期范围、管理端设置为 UTC 时仍按上海自然日查询、刷新后空态。
 - Command：SHUTDOWN 错误确认阻止写入，正确确认后创建、SUCCEEDED、PUBLISH_FAILED 页面结果。
 - OTA：包/灰度/终态相关页面与角色入口；新增 Auditor 禁用创建的产品修复和组件回归。平台 Operator/SuperAdmin 可用，服务端权限仍独立强制。
 - Media/Audit：返回已过期 URL 时不渲染图片、续签恢复、403 撤销预览与下载；Audit 展示脱敏内容、查询不发写请求。

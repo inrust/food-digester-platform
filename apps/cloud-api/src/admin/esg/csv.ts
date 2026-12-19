@@ -7,6 +7,24 @@
  * （metrics）序列化为 JSON 字符串。
  */
 
+import { ESG_QUANTITY_DIGITS, ESG_READING_DIGITS } from '@fdp/contracts/domain/esg-policy.js';
+
+const quantity = new Intl.NumberFormat('en-US', { ...ESG_QUANTITY_DIGITS, useGrouping: false });
+const reading = new Intl.NumberFormat('en-US', { ...ESG_READING_DIGITS, useGrouping: false });
+const numericColumns: Readonly<Record<string, Intl.NumberFormat>> = {
+  feedingWeightKg: quantity,
+  dischargeWeightKg: quantity,
+  reductionWeightKg: quantity,
+  carbonReductionKg: quantity,
+  powerConsumptionKwh: quantity,
+  avgPowerKw: quantity,
+  avgO2Pct: reading,
+  avgCo2Ppm: reading,
+  avgCh4Ppm: reading,
+  avgN2oPpm: reading,
+  dataCompletenessPct: reading,
+};
+
 export const ESG_EXPORT_DATASETS = ['HOURLY', 'DAILY', 'REPORTS', 'DAILY_SUMMARY'] as const;
 export type EsgExportDataset = (typeof ESG_EXPORT_DATASETS)[number];
 
@@ -63,8 +81,10 @@ export function decimalToNumber(value: unknown): number | null {
   return null;
 }
 
-function csvCell(value: unknown): string {
+function csvCell(column: string, value: unknown): string {
   if (value === null || value === undefined) return '';
+  const formatter = numericColumns[column];
+  if (formatter && typeof value === 'number') return formatter.format(value);
   let text: string;
   if (value instanceof Date) text = value.toISOString();
   else if (typeof value === 'object') text = JSON.stringify(value);
@@ -78,7 +98,7 @@ export function toCsv(dataset: EsgExportDataset, rows: readonly Record<string, u
   const headers = ESG_CSV_SCHEMAS[dataset];
   const lines = [headers.join(',')];
   for (const row of rows) {
-    lines.push(headers.map((h) => csvCell(row[h])).join(','));
+    lines.push(headers.map((h) => csvCell(h, row[h])).join(','));
   }
   return `${lines.join('\r\n')}\r\n`;
 }

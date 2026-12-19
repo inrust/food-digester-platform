@@ -76,7 +76,12 @@ test('Schema 封闭：导出数据集枚举、短期 URL 过期字段、CSV 一�
 
   assert.equal(create.properties.region.type, 'string');
   assert.equal(create.properties.subregion.type, 'string');
-  assert.deepEqual(create.properties.reportType.enum, ['CYCLE', 'HOURLY', 'DAILY']);
+  const reportFilter = doc.paths['/api/v1/admin/esg/reports'].get.parameters.find(
+    (p: { name?: string }) => p.name === 'reportType',
+  );
+  assert.deepEqual(create.properties.reportType.enum, ['CYCLE', 'HOURLY', 'DAILY', 'EFFECTIVE']);
+  assert.deepEqual(reportFilter.schema.enum, create.properties.reportType.enum);
+  assert.deepEqual(doc.components.schemas.EsgReport.properties.reportType.enum, ['CYCLE', 'HOURLY', 'DAILY']);
   assert.equal(create.properties.siteIds, undefined, '站点集合只能由服务端生成');
   const job = doc.components.schemas.EsgExportJob;
   for (const field of ['downloadUrl', 'urlExpiresAt', 'urlExpired', 'rowCount', 'status']) {

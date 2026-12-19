@@ -3,7 +3,7 @@
  * FE-11 ESG 页面测试：
  * - 指标单位/计算版本/完整率显示；日/周/月聚合口径（求和 + 平均标注 + 多版本）；
  * - 导出筛选与页面一致（快照断言）；过期下载链接明确提示；
- * - 日期按用户时区转 UTC 查询（Asia/Shanghai 边界换算）；
+ * - 日期按上海自然日转 UTC 查询（Asia/Shanghai 边界换算）；
  * - “非第三方核证”声明固定展示；无碳认证结论；
  * - CT-06 锚点存在性。
  */
@@ -94,7 +94,6 @@ function renderOverview(overrides: Partial<EsgOverviewPageProps> = {}) {
   };
   const props: EsgOverviewPageProps = {
     role: 'PlatformSuperAdmin',
-    timeZone: TZ,
     isCustomerRole: false,
     customerOptions: [{ value: 'cust-1', label: '示例客户' }],
     period: 'day',
@@ -125,7 +124,6 @@ function renderDevices(overrides: Partial<EsgDevicesPageProps> = {}) {
   };
   const props: EsgDevicesPageProps = {
     role: 'PlatformSuperAdmin',
-    timeZone: TZ,
     period: 'day',
     onPeriodChange: (p) => calls.periodChanged.push(p),
     scopeOptions: {
@@ -161,10 +159,10 @@ test('概览：指标单位（kg/kWh/%）、计算版本、完整率、估算 CO
   assert.equal(screen.getByTestId('esg-col-energy').textContent, '能耗 (kWh)');
   // 行数据
   const row = screen.getByTestId('esg-row-2026-09-01');
-  assert.ok(row.textContent?.includes('100.0千克'));
-  assert.ok(row.textContent?.includes('12.50 kWh'));
-  assert.ok(row.textContent?.includes('45.2千克'));
-  assert.equal(screen.getByTestId('esg-completeness-2026-09-01').textContent, '98.5%');
+  assert.ok(row.textContent?.includes('100.000千克'));
+  assert.ok(row.textContent?.includes('12.500 kWh'));
+  assert.ok(row.textContent?.includes('45.200千克'));
+  assert.equal(screen.getByTestId('esg-completeness-2026-09-01').textContent, '98.50%');
   assert.equal(screen.getByTestId('esg-version-2026-09-01').textContent, 'v1.2.0');
   // 核证声明
   assert.ok(screen.getByTestId('esg-disclaimer').textContent?.includes('非第三方核证'));
@@ -197,7 +195,7 @@ test('概览趋势保留真实零值，遇到空字段或整日缺失时断开�
   assert.equal(screen.queryByTestId('esg-row-2026-09-04'), null);
 });
 
-test('概览周趋势按 UTC ISO 周跨年相连，缺周时断开', () => {
+test('概览周趋势按上海日期的 ISO 周跨年相连，缺周时断开', () => {
   renderOverview({
     period: 'week',
     rows: ['2026-12-28', '2027-01-04', '2027-01-18'].map((day) => makeSummary({ summaryDate: `${day}T00:00:00Z` })),
@@ -258,7 +256,7 @@ test('概览：日/周/月切换聚合（加法指标求和、完整率平均、
 
 // ---------- 时区转换 ----------
 
-test('日期按用户时区转 UTC：Asia/Shanghai 日历日 → UTC 区间并展示换算结果', async () => {
+test('日期按上海自然日转 UTC：Asia/Shanghai 日历日 → UTC 区间并展示换算结果', async () => {
   const user = userEvent.setup();
   const range = zonedDateRangeToUtc('2026-09-01', '2026-09-01', TZ);
   assert.ok(range !== null);
@@ -394,16 +392,16 @@ test('设备页：九项指标 + 完整率 + 计算版本；ScopeFilter 联动�
   // 指标行（日粒度）
   const row = screen.getByTestId('esg-device-row-dev-001-2026-09-01');
   for (const text of [
-    '100.0千克',
-    '20.0千克',
-    '80.0千克',
-    '12.50 kWh',
-    '19.5%',
-    '800 ppm',
-    '12 ppm',
-    '3 ppm',
-    '45.2千克',
-    '98.5%',
+    '100.000千克',
+    '20.000千克',
+    '80.000千克',
+    '12.500 kWh',
+    '19.50%',
+    '800.00 ppm',
+    '12.00 ppm',
+    '3.00 ppm',
+    '45.200千克',
+    '98.50%',
     'v1.2.0',
   ]) {
     assert.ok(row.textContent?.includes(text), `缺少指标 ${text}`);
@@ -443,13 +441,41 @@ test('设备页：展示服务端历史归属结果，导出快照与已应用�
       dataset: 'REPORTS',
       region: '华东',
       subregion: null,
-      reportType: 'DAILY',
+      reportType: 'EFFECTIVE',
       siteId: null,
       deviceId: null,
       from: '2026-08-31T16:00:00.000Z',
       to: '2026-09-01T15:59:59.999Z',
     },
   ]);
+});
+
+test('低浓度、显式零和缺失分开，表格与趋势按未舍入均值四舍五入', () => {
+  const rows = [
+    makeReport({ avgN2oPpm: 0, avgO2Pct: 1, avgCh4Ppm: null, avgCo2Ppm: 0 }),
+    makeReport({
+      reportId: 'rpt-2',
+      periodStartTime: '2026-09-01T01:00:00Z',
+      avgN2oPpm: 0.01,
+      avgO2Pct: 1.01,
+      avgCh4Ppm: null,
+      avgCo2Ppm: 0,
+    }),
+  ];
+  const [day] = aggregateDeviceReports(rows, 'day');
+  assert.equal(day!.avgN2oPpm, 0.005);
+  assert.equal(day!.avgO2Pct, 1.005);
+  renderDevices({ rows });
+  const row = screen.getByTestId('esg-device-row-dev-001-2026-09-01');
+  for (const text of ['0.01 ppm', '1.01%', '0.00 ppm', '—']) assert.ok(row.textContent?.includes(text));
+  assert.equal(
+    screen.getByTestId('esg-device-trend-avgN2oPpm').querySelector('title')?.textContent,
+    '2026-09-01 · 0.01',
+  );
+  assert.equal(
+    screen.getByTestId('esg-device-trend-avgO2Pct').querySelector('title')?.textContent,
+    '2026-09-01 · 1.01',
+  );
 });
 
 test('设备页周聚合：气体均值算术平均并标注；可加指标求和', () => {
@@ -466,8 +492,8 @@ test('设备页周聚合：气体均值算术平均并标注；可加指标求�
   assert.ok(screen.getByText('CO2平均 (ppm)'));
   const weekKey = isoWeekKey('2026-09-01T00:00:00Z');
   const row = screen.getByTestId(`esg-device-row-dev-001-${weekKey}`);
-  assert.ok(row.textContent?.includes('900 ppm'));
-  assert.ok(row.textContent?.includes('160.0千克'));
+  assert.ok(row.textContent?.includes('900.00 ppm'));
+  assert.ok(row.textContent?.includes('160.000千克'));
   assert.equal(
     screen
       .getByTestId('esg-device-trend-avgCo2Ppm')

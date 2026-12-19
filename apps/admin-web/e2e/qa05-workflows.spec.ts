@@ -248,7 +248,8 @@ test('QA05 ESG cursor totals export snapshot timezone and empty state', async ({
   await page.getByTestId('esg-from-date').fill('2026-10-01');
   await page.getByTestId('esg-to-date').fill('2026-10-01');
   await page.getByTestId('esg-apply').click();
-  await expect(page.getByTestId('esg-summary-table')).toContainText('30');
+  await expect(page.getByTestId('esg-query-hint')).toContainText('Asia/Shanghai');
+  await expect(page.getByTestId('esg-summary-table')).toContainText('30.000');
   await page.getByTestId('esg-export-csv').click();
   await expect(page.getByTestId('esg-export-download')).toBeVisible();
   expect(exported).toMatchObject({ from: '2026-09-30T16:00:00.000Z', to: '2026-10-01T15:59:59.999Z' });

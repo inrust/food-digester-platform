@@ -15,6 +15,7 @@ export * from './repository.js';
 export * from './transaction.js';
 export * from './audit.js';
 export * from './ota-status.js';
+export * from './esg-reports.js';
 export * from './client.js';
 export * from './advisory-lock.js';
 

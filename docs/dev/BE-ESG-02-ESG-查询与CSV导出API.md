@@ -17,7 +17,7 @@
 |---|---|---|
 | `GET /api/v1/admin/esg/overview` | report:read | 最近聚合窗口（各表 scope 内最新 bucket）+ ACTIVE 计算版本 |
 | `GET /esg/hourly` / `/daily` | report:read | 小时/日汇总（时间列 bucketStart/bucketDate） |
-| `GET /esg/reports` | report:read | 设备提交 Report（+reportType 封闭枚举 CYCLE/HOURLY/DAILY；时间列 periodStartTime） |
+| `GET /esg/reports` | report:read | 设备提交 Report（+reportType 可选 CYCLE/HOURLY/DAILY/EFFECTIVE；时间列 periodStartTime） |
 | `GET /esg/daily-summary` | report:read | ESG 日汇总（完整率 + calculationVersionId） |
 | `GET /esg/calculation-versions` | report:read | 计算版本（全局元数据，无租户维度） |
 | `POST /esg/exports` | export:create（SuperAdmin/Auditor/CustomerAdmin） | 202 异步入队；筛选快照冻结 + Customer scope 强制；审计 esg.export.create |
@@ -25,7 +25,9 @@
 
 **筛选**　四种列表和导出共用客户、区域、子区域、站点、设备及日期范围，列表按 id 升序游标分页。客户角色强制使用所属客户。站点按数据记录的历史 `siteId` 筛选，同时指定设备时两个条件都必须满足。设备迁站后仍按原报告归属查询。
 
-**区域和导出快照**　可选 `region` 与 `subregion` 由服务端在授权范围内匹配站点属性。导出创建时保存命中的站点 ID 集合，空集合只生成表头。客户端不能直接指定集合。任务排队期间改变站点区域不会改写集合。导出按执行时的数据读取。`REPORTS` 可指定 `reportType`，不传时保留全部类型，设备 ESG 页指定 `DAILY`。
+**区域和导出快照**　可选 `region` 与 `subregion` 由服务端在授权范围内匹配站点属性。导出创建时保存命中的站点 ID 集合，空集合只生成表头。客户端不能直接指定集合。任务排队期间改变站点区域不会改写集合。导出按执行时的数据读取。`REPORTS` 可指定 `reportType`，不传时保留全部类型，设备 ESG 页指定 `EFFECTIVE`，分页前按同设备、客户和历史站点选出参与汇总的原始行。日报优先，其次小时报、周期报。部分重叠不折算，时间范围外的高优先级报告也参与重叠判断。返回行仍标识原报告类型。
+
+**统计日期与精度**　报告按期间起点筛选，日汇总将查询上下限转换为上海日期，`summaryDate` 以 UTC 零点编码上海日期标签。整日查询使用上海零点至次日零点前一毫秒，遥测日界仍为 UTC。`REPORTS`、`DAILY_SUMMARY` 导出按 kg、kWh、kW 三位和百分比、ppm 两位四舍五入并保留尾零，次数与分钟为整数，缺失值留空。
 
 **CSV Schema**（[csv.ts](../../apps/cloud-api/src/admin/esg/csv.ts) `ESG_CSV_SCHEMAS`）：四个数据集封闭列集合，列名与查询 DTO 字段一致；RFC 4180 转义；Decimal 归一；确定性行序（id ASC）。
 

@@ -2,7 +2,7 @@ import { translate } from '../../i18n/i18n.js';
 import type { Language } from '../../i18n/i18n.js';
 import { formatLocalePercent, formatLocaleUnit } from '../../components/LocaleValue.js';
 /**
- * FE-11 ESG 纯逻辑：日/周/月聚合、后台时区→UTC 转换、计算口径文案、权限门、CT-06 锚点。
+ * FE-11 ESG 纯逻辑：日/周/月聚合、上海自然日、计算口径文案、权限门、CT-06 锚点。
  *
  * 口径纪律（任务清单 §2.5 / §13.2）：
  * - “碳排放”一律显示为“估算 CO2e（kg）”，并展示完整率与计算版本；
@@ -16,6 +16,8 @@ import type { Role } from '@fdp/auth/browser';
 export { zonedDateRangeToUtc } from '../../components/date-time.js';
 export type { UtcRange } from '../../components/date-time.js';
 import type { EsgCalculationVersionView, EsgDailySummaryView, EsgReportView } from './types.js';
+import { esgDayKey, ESG_QUANTITY_DIGITS, ESG_READING_DIGITS } from '@fdp/contracts/domain/esg-policy.js';
+export { ESG_TIME_ZONE } from '@fdp/contracts/domain/esg-policy.js';
 export type EsgPeriod = 'day' | 'week' | 'month';
 export const ESG_PERIODS: readonly EsgPeriod[] = ['day', 'week', 'month'];
 export const ESG_PERIOD_LABELS: Readonly<Record<EsgPeriod, string>> = {
@@ -38,7 +40,7 @@ export function canExport(role: Role): boolean {
   return hasPermission(role, 'export:create');
 }
 // ---------- 日/周/月聚合 ----------
-/** ISO 8601 周键（YYYY-Www，UTC 基准）。 */
+/** ISO 8601 周键（YYYY-Www，按统计日期标签计算）。 */
 export function isoWeekKey(iso: string): string {
   const date = new Date(iso);
   const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
@@ -72,7 +74,9 @@ function sumNullable(values: readonly (number | null)[]): number | null {
 }
 function avgNullable(values: readonly (number | null)[]): number | null {
   const present = values.filter((v): v is number => v !== null);
-  return present.length === 0 ? null : present.reduce((a, b) => a + b, 0) / present.length;
+  // 气体和完整率的输入均是 DECIMAL(...,2)，按百分之一累加，均值保留至输出。
+  const hundredths = present.reduce((sum, value) => sum + Math.round(value * 100), 0);
+  return present.length === 0 ? null : hundredths / (100 * present.length);
 }
 /** 日汇总按日/周/月聚合（加法指标求和；完整率算术平均；版本去重）。 */
 export function aggregateDailySummaries(
@@ -121,7 +125,7 @@ export function aggregateDeviceReports(
 ): readonly AggregatedDeviceReportRow[] {
   const buckets = new Map<string, EsgReportView[]>();
   for (const row of rows) {
-    const key = `${row.deviceId}|${bucketKeyOf(row.periodStartTime, period)}`;
+    const key = `${row.deviceId}|${bucketKeyOf(esgDayKey(new Date(row.periodStartTime)), period)}`;
     buckets.set(key, [...(buckets.get(key) ?? []), row]);
   }
   return [...buckets.entries()]
@@ -147,22 +151,18 @@ export function aggregateDeviceReports(
 }
 // ---------- 展示格式化 ----------
 export function formatKg(value: number | null, language: Language = 'zh-CN'): string {
-  return value === null
-    ? '—'
-    : formatLocaleUnit(value, 'kg', language, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return value === null ? '—' : formatLocaleUnit(value, 'kg', language, ESG_QUANTITY_DIGITS);
 }
 export function formatKwh(value: number | null, language: Language = 'zh-CN'): string {
-  return value === null
-    ? '—'
-    : formatLocaleUnit(value, 'kWh', language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return value === null ? '—' : formatLocaleUnit(value, 'kWh', language, ESG_QUANTITY_DIGITS);
 }
+// 先将百分数本身按展示精度舍入，避免除以 100 后的浮点误差改变临界值。
+const percentDisplay = new Intl.NumberFormat('en-US', { ...ESG_READING_DIGITS, useGrouping: false });
 export function formatPct(value: number | null, language: Language = 'zh-CN'): string {
-  return value === null
-    ? '—'
-    : formatLocalePercent(value, language, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return value === null ? '—' : formatLocalePercent(Number(percentDisplay.format(value)), language, ESG_READING_DIGITS);
 }
 export function formatPpm(value: number | null, language: Language = 'zh-CN'): string {
-  return value === null ? '—' : formatLocaleUnit(value, 'ppm', language, { maximumFractionDigits: 0 });
+  return value === null ? '—' : formatLocaleUnit(value, 'ppm', language, ESG_READING_DIGITS);
 }
 /** 计算版本显示：versionId → 版本号；混合 → “多版本”；未知 → 原 ID。 */
 export function calculationVersionText(

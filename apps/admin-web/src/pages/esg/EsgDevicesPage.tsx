@@ -5,15 +5,15 @@ import { translate } from '../../i18n/i18n.js';
  * FE-11 设备 ESG 信息页（/esg/devices）：Region/Subregion/Site/Device 联动筛选（DEC-011）、
  * 日/周/月切换、投料/出料/减量/能耗/O2/CO2/CH4/N2O/估算 CO2e、完整率与计算版本、CSV 导出。
  *
- * - 数据源：设备提交 Report（REPORTS 数据集，reportType=DAILY）；列表与导出共用服务端范围；
+ * - 数据源：设备提交 Report（REPORTS 数据集，reportType=EFFECTIVE）；列表与导出共用服务端范围；
  * - 周/月聚合：可加指标求和，气体均值与完整率算术平均（列头标注“平均”）；
- * - 日期按后台时区转 UTC；导出筛选快照与页面一致（dataset=REPORTS）；
+ * - 日期按上海自然日筛选；导出筛选快照与页面一致（dataset=REPORTS）；
  * - 固定展示“非第三方核证”声明。
  */
 import { useRef, useState } from 'react';
 import type { Role } from '@fdp/auth/browser';
 import { ErrorNotice } from '../../components/ErrorNotice.js';
-import { PercentText } from '../../components/LocaleValue.js';
+import { ESG_READING_DIGITS } from '@fdp/contracts/domain/esg-policy.js';
 import { ScopeFilter } from '../../components/ScopeFilter.js';
 import type { ScopeFilterProps } from '../../components/ScopeFilter.js';
 import type { ScopeFilterValue } from '../../components/filter-state.js';
@@ -23,6 +23,7 @@ import { EsgTrendChart, EsgTrendHeader } from './EsgTrendChart.js';
 import type { EsgQueryFilter } from './esg-api.js';
 import {
   ESG_PERIOD_LABELS,
+  ESG_TIME_ZONE,
   aggregateDeviceReports,
   calculationVersionText,
   canExport,
@@ -43,7 +44,15 @@ export interface EsgDeviceAppliedQuery {
 }
 export function deviceReportFilter(query: EsgDeviceAppliedQuery): EsgQueryFilter {
   const { region, subregion, siteId, deviceId } = query.scope;
-  return { region, subregion, siteId, deviceId: deviceId ?? null, reportType: 'DAILY', from: query.from, to: query.to };
+  return {
+    region,
+    subregion,
+    siteId,
+    deviceId: deviceId ?? null,
+    reportType: 'EFFECTIVE',
+    from: query.from,
+    to: query.to,
+  };
 }
 
 const DEVICE_TREND_METRICS = [
@@ -55,7 +64,6 @@ const DEVICE_TREND_METRICS = [
 
 export interface EsgDevicesPageProps {
   readonly role: Role;
-  readonly timeZone: string;
   readonly period: EsgPeriod;
   readonly onPeriodChange: (period: EsgPeriod) => void;
   readonly scopeOptions: {
@@ -82,7 +90,6 @@ export interface EsgDevicesPageProps {
 }
 export function EsgDevicesPage({
   role,
-  timeZone,
   period,
   onPeriodChange,
   scopeOptions,
@@ -116,7 +123,7 @@ export function EsgDevicesPage({
       setDateError(translate('page.89b179c8814c'));
       return;
     }
-    const range = zonedDateRangeToUtc(draftFrom, draftTo, timeZone);
+    const range = zonedDateRangeToUtc(draftFrom, draftTo, ESG_TIME_ZONE);
     if (range === null) {
       setDateError(translate('page.97c433594a7b'));
       return;
@@ -197,7 +204,7 @@ export function EsgDevicesPage({
             <div className="filter-field">
               <label htmlFor="esg-device-from">
                 {translate('page.49f932b2f932')}
-                {timeZone}）
+                {ESG_TIME_ZONE}）
               </label>
               <Input
                 id="esg-device-from"
@@ -246,7 +253,7 @@ export function EsgDevicesPage({
       {applied.from !== null && applied.to !== null ? (
         <p className="query-hint" data-testid="esg-device-query-hint">
           {translate('page.fb2ea9e2dfbf') + ' '}
-          {timeZone}
+          {ESG_TIME_ZONE}
           {' ' + translate('page.60d39b4be3b1')}
           {applied.from} ~ {applied.to}
         </p>
@@ -277,6 +284,7 @@ export function EsgDevicesPage({
               {DEVICE_TREND_METRICS.map(({ key, label }) => (
                 <EsgTrendChart
                   key={key}
+                  digits={ESG_READING_DIGITS}
                   label={label}
                   period={period}
                   buckets={trendRows.map((row) => ({ bucket: row.bucket, value: row[key] }))}
@@ -348,16 +356,7 @@ export function EsgDevicesPage({
                   <td>{formatKg(row.dischargeWeightKg, language)}</td>
                   <td>{formatKg(row.reductionWeightKg, language)}</td>
                   <td>{formatKwh(row.powerConsumptionKwh, language)}</td>
-                  <td>
-                    {row.avgO2Pct === null ? (
-                      '—'
-                    ) : (
-                      <PercentText
-                        value={row.avgO2Pct}
-                        digits={{ minimumFractionDigits: 1, maximumFractionDigits: 1 }}
-                      />
-                    )}
-                  </td>
+                  <td>{formatPct(row.avgO2Pct, language)}</td>
                   <td>{formatPpm(row.avgCo2Ppm, language)}</td>
                   <td>{formatPpm(row.avgCh4Ppm, language)}</td>
                   <td>{formatPpm(row.avgN2oPpm, language)}</td>

@@ -361,6 +361,14 @@ describe('BE-DEV-05 控制台组合查询', () => {
     await nodeAssert.rejects(getDeviceConsole(deps(), custActor(customerBId), deviceId));
   });
 
+  test('控制台七日统计以当前上海日期结束', async () => {
+    const h = createAdminDeviceConsoleHandlers({ ...deps(), now: () => new Date('2026-09-05T16:00:00Z') });
+    const res = await h.getDeviceConsole(req(custActor(customerAId), { params: { deviceId: DEV_A1 } }));
+    const view = (res.body as DataBody).data;
+    assert.equal(view.esgLast7Days[0]!.summaryDate, '2026-08-31');
+    assert.equal(view.esgLast7Days[6]!.summaryDate, '2026-09-06');
+  });
+
   test('全部数据块可追溯：四轴/部件/遥测/网络/固件/耗材/告警/合约/近7日ESG/最新Media', async () => {
     const h = createAdminDeviceConsoleHandlers(deps());
     const res = await h.getDeviceConsole(req(custActor(customerAId), { params: { deviceId: DEV_A1 } }));

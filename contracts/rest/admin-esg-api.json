@@ -110,7 +110,8 @@
             "name": "reportType",
             "in": "query",
             "required": false,
-            "schema": { "type": "string", "enum": ["CYCLE", "HOURLY", "DAILY"] }
+            "description": "省略时返回所有原始报告。EFFECTIVE 仅返回参与汇总的报告，按同设备、客户和站点依次选日报、小时报、周期报。与已选时段有重叠的整条排除，首尾相接可补位。",
+            "schema": { "type": "string", "enum": ["CYCLE", "HOURLY", "DAILY", "EFFECTIVE"] }
           },
           { "$ref": "#/components/parameters/From" },
           { "$ref": "#/components/parameters/To" },
@@ -133,7 +134,7 @@
       "get": {
         "tags": ["admin"],
         "operationId": "listEsgDailySummary",
-        "summary": "ESG 日汇总（含完整率/计算版本引用；时间列为 summaryDate）",
+        "summary": "ESG 日汇总（按报告起点的上海自然日统计，summaryDate 以 UTC 零点编码日期标签）",
         "security": [{ "CognitoJwt": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/CustomerId" },
@@ -257,14 +258,14 @@
         "in": "query",
         "required": false,
         "schema": { "$ref": "openapi-base.json#/components/schemas/UtcTimestamp" },
-        "description": "时间下限（含；各数据集映射到各自时间列）"
+        "description": "时间下限（含）。ESG 日汇总按上海日期标签，报告按期间起点，遥测按 UTC 桶。"
       },
       "To": {
         "name": "to",
         "in": "query",
         "required": false,
         "schema": { "$ref": "openapi-base.json#/components/schemas/UtcTimestamp" },
-        "description": "时间上限（含）"
+        "description": "时间上限（含），各数据集与下限采用相同日界"
       }
     },
     "responses": {
@@ -468,15 +469,15 @@
           "dataset": {
             "type": "string",
             "enum": ["HOURLY", "DAILY", "REPORTS", "DAILY_SUMMARY"],
-            "description": "导出数据集（CSV Schema 列集合封闭）"
+            "description": "报告与 ESG 日汇总 CSV 的 kg、kWh、kW 固定 3 位，百分比、ppm 固定 2 位，次数和分钟为整数，空值留空"
           },
           "customerId": { "type": "string", "description": "平台角色可用；Customer 角色强制本 Customer" },
           "region": { "type": "string", "minLength": 1, "description": "创建任务时在客户范围内解析并冻结站点集合" },
           "subregion": { "type": "string", "minLength": 1 },
           "reportType": {
             "type": "string",
-            "enum": ["CYCLE", "HOURLY", "DAILY"],
-            "description": "仅 REPORTS 可指定，设备 ESG 页使用 DAILY"
+            "enum": ["CYCLE", "HOURLY", "DAILY", "EFFECTIVE"],
+            "description": "仅 REPORTS 可指定，设备 ESG 页使用 EFFECTIVE，规则与报告查询一致"
           },
           "siteId": { "type": "string" },
           "deviceId": { "type": "string" },

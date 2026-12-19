@@ -4,7 +4,7 @@
  * 验收基准覆盖（固定 10 设备 Fixture）：
  * - Contract/在线率/授权/ESG 指标可复算：有效 Contract（EFFECTIVE+EXPIRING_SOON，
  *   DRAFT/EXPIRED/TERMINATED 不计）、online（lastHeartbeatAt ≤ 10 分钟）/total/onlineRatePct、
- *   licenseStatus 分布（无状态行 → NONE）、今日 UTC 日 ESG 求和；
+ *   licenseStatus 分布（无状态行 → NONE）、今日上海自然日 ESG 求和；
  * - 最新告警排序稳定：ACTIVE 限定、detectedTime 倒序 + id 决胜、固定 5 条；
  * - 无数据返回 0 而非错误：空 Customer → total/rate/ESG/Contract 全 0、告警与卡片空数组；
  * - Customer 汇总不串线：Customer actor 仅见自身 Customer 的全部指标；
@@ -281,7 +281,7 @@ beforeAll(async () => {
     new Date('2027-01-01T00:00:00Z'),
   );
 
-  // ESG 今日（UTC）：A1 + A2；昨日与他 Customer 不计
+  // ESG 今日（上海时间）：A1 + A2；昨日与他 Customer 不计
   await plantEsg(deviceIdsA[0]!, customerAId, TODAY_UTC, 1.5, 10, 100);
   await plantEsg(deviceIdsA[1]!, customerAId, TODAY_UTC, 2.5, 5, 50);
   await plantEsg(deviceIdsA[0]!, customerAId, YESTERDAY_UTC, 99, 99, 99);
@@ -345,6 +345,13 @@ describe('BE-DASH-01 总览聚合（固定 10 设备 Fixture）', () => {
       dataUpdatedAt: null,
     });
     assert.equal(view.sections.deviceCards.status, 'READY');
+  });
+
+  test('首页在上海零点切至新的统计日', async () => {
+    const h = createAdminDashboardHandlers({ ...deps(), now: () => new Date('2026-09-04T16:00:00Z') });
+    const view = ((await h.getOverview(req(customerAdmin(customerAId)))).body as DataBody).data;
+    assert.equal(view.esgToday.summaryDate, '2026-09-05');
+    assert.equal(Number(view.esgToday.feedingWeightKg), 150);
   });
 
   test('Customer A 指标可复算：Contract/在线率/授权分布/今日 ESG', async () => {

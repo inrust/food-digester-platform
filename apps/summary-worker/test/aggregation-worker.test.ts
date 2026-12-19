@@ -20,6 +20,7 @@ let prisma: InstanceType<typeof PrismaClient>;
 
 beforeAll(async () => {
   ({ pg, prisma } = await createTestDb());
+  await pg.exec("SET TIME ZONE 'UTC'");
 }, 60_000);
 
 afterAll(async () => {
@@ -141,10 +142,116 @@ async function snapshot(deviceId: string): Promise<unknown> {
 }
 
 describe('createAggregationWorker（BE-ESG-01）', () => {
+  test('上海午夜前一毫秒与零点分属两日，窄窗口读齐当天', async () => {
+    const deviceId = 'dev-esg-midnight';
+    const values = { feeding: 1, discharge: 0, reduction: 1, power: 1, carbon: 1, completeness: 1, missing: 0 };
+    await plantReport(deviceId, '2026-08-31T15:59:59.999Z', values);
+    // 首尾相接的两个小时报分别归日。
+    await prisma.esgReport.updateMany({
+      where: { deviceId },
+      data: { periodEndTime: new Date('2026-08-31T16:00:00Z') },
+    });
+    await plantReport(deviceId, '2026-08-31T16:00:00Z', { ...values, feeding: 2 });
+    await plantReport(deviceId, '2026-09-01T07:00:00Z', { ...values, feeding: 3, completeness: 1.01 });
+    const result = await createAggregationWorker({ client: prisma }).recomputeWindow({
+      from: new Date('2026-08-31T15:59:59.999Z'),
+      to: new Date('2026-08-31T16:00:00Z'),
+    });
+    assert.equal(result.esgUpserted, 2);
+    const rows = await prisma.esgDailySummary.findMany({ where: { deviceId }, orderBy: { summaryDate: 'asc' } });
+    assert.deepEqual(
+      rows.map((row) => [
+        row.summaryDate.toISOString().slice(0, 10),
+        Number(row.feedingWeightKg),
+        Number(row.dataCompletenessPct),
+      ]),
+      [
+        ['2026-08-31', 1, 1],
+        ['2026-09-01', 5, 1.01],
+      ],
+    );
+  });
+
+  test('重算命中旧 UTC 日值时按上海日界迁移，旧桶没有有效来源时移除', async () => {
+    const deviceId = 'dev-esg-utc';
+    const customerId = await ensureScopedDevice(deviceId);
+    const old = await prisma.esgCalculationVersion.create({
+      data: {
+        version: 'aggregator@2.0.0',
+        effectiveFrom: new Date('2026-01-01T00:00:00Z'),
+      },
+    });
+    const at = new Date('2026-11-09T19:00:00Z');
+    await prisma.esgReport.create({
+      data: {
+        deviceId,
+        customerId,
+        reportType: 'CYCLE',
+        periodStartTime: at,
+        periodEndTime: new Date('2026-11-09T20:00:00Z'),
+        feedingWeightKg: 0,
+      },
+    });
+    await prisma.esgDailySummary.create({
+      data: {
+        deviceId,
+        customerId,
+        summaryDate: new Date('2026-11-09T00:00:00Z'),
+        calculationVersionId: old.id,
+        feedingWeightKg: 0,
+      },
+    });
+    const worker = createAggregationWorker({ client: prisma });
+    const result = await worker.recomputeWindow({ from: at, to: at });
+    const rows = await prisma.esgDailySummary.findMany({ where: { deviceId } });
+    assert.lengthOf(rows, 1);
+    assert.equal(rows[0]!.summaryDate.toISOString().slice(0, 10), '2026-11-10');
+    assert.equal(rows[0]!.calculationVersionId, result.calculationVersionId);
+    assert.equal(rows[0]!.feedingWeightKg?.toNumber(), 0);
+    assert.isNull(rows[0]!.carbonReductionKg);
+    assert.isNull(rows[0]!.dataCompletenessPct);
+    assert.equal(rows[0]!.missingRecordCount, 0);
+  });
+
+  test('迟到日报跨日覆盖唯一小时报时清除失效日值，保留两条原始报告', async () => {
+    const deviceId = 'dev-esg-superseded';
+    const customerId = await ensureScopedDevice(deviceId);
+    const from = new Date('2026-11-01T15:30:00Z');
+    const to = new Date('2026-11-01T16:00:00Z');
+    const worker = createAggregationWorker({ client: prisma });
+    await plantReport(deviceId, from.toISOString(), {
+      feeding: 20,
+      discharge: 0,
+      reduction: 20,
+      power: 1,
+      carbon: 1,
+      completeness: 100,
+      missing: 0,
+    });
+    await worker.recomputeWindow({ from, to });
+    assert.equal(await prisma.esgDailySummary.count({ where: { deviceId } }), 1);
+    await prisma.esgReport.create({
+      data: {
+        deviceId,
+        customerId,
+        reportType: 'DAILY',
+        periodStartTime: to,
+        periodEndTime: new Date('2026-11-02T16:00:00Z'),
+        feedingWeightKg: 50,
+      },
+    });
+    await worker.recomputeWindow({ from: to, to });
+    const rows = await prisma.esgDailySummary.findMany({ where: { deviceId } });
+    assert.lengthOf(rows, 1);
+    assert.equal(rows[0]!.summaryDate.toISOString().slice(0, 10), '2026-11-02');
+    assert.equal(Number(rows[0]!.feedingWeightKg), 50);
+    assert.equal(await prisma.esgReport.count({ where: { deviceId } }), 2);
+  });
+
   test('滑动回看只更新命中的历史归属，日汇总保留窗前窗后数据并只计一次迟到报告', async () => {
     const deviceId = 'dev-esg-window';
     const customerId = await ensureScopedDevice(deviceId);
-    const times = [8, 14, 21].map((hour) => new Date(Date.UTC(2026, 9, 4, hour)));
+    const times = [8, 14, 15].map((hour) => new Date(Date.UTC(2026, 9, 4, hour)));
     const input = (feeding: number) => ({
       feeding,
       discharge: 0,
@@ -217,7 +324,7 @@ describe('createAggregationWorker（BE-ESG-01）', () => {
       completeness: 90,
       missing: 2,
     });
-    await plantReport(deviceId, '2026-08-27T20:00:00.000Z', {
+    await plantReport(deviceId, '2026-08-27T15:00:00.000Z', {
       feeding: 20.5,
       discharge: 16,
       reduction: 4.5,

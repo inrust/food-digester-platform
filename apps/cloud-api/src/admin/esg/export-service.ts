@@ -23,7 +23,7 @@ import type { EsgExportDataset } from './csv.js';
 import {
   buildEsgWhere,
   effectiveCustomerScope,
-  ESG_REPORT_TYPES,
+  ESG_REPORT_FILTERS,
   resolveEsgSiteIds,
   toSummaryView,
   toDailyView,
@@ -137,9 +137,9 @@ export async function createEsgExport(
   }
   if (
     input.reportType !== undefined &&
-    (input.dataset !== 'REPORTS' || !(ESG_REPORT_TYPES as readonly string[]).includes(input.reportType))
+    (input.dataset !== 'REPORTS' || !(ESG_REPORT_FILTERS as readonly string[]).includes(input.reportType))
   ) {
-    throw esgValidationFailed('reportType must be CYCLE, HOURLY or DAILY for REPORTS');
+    throw esgValidationFailed('reportType must be CYCLE, HOURLY, DAILY or EFFECTIVE for REPORTS');
   }
   for (const [field, value] of [
     ['from', input.from],

@@ -11,8 +11,9 @@
  * - 分页：键集游标（id ASC，DB-02）；导出路径复用同一 where 构建（行数一致由同源保证）；
  * - 功能边界：不提供第三方核证结论（聚合值原样返回，不做核证解释）。
  */
+import { esgSummaryDate } from '@fdp/contracts/domain/esg-policy.js';
 import type { DbClient } from '@fdp/database';
-import { decodeKeysetCursor, encodeKeysetCursor, normalizeLimit } from '@fdp/database';
+import { decodeKeysetCursor, encodeKeysetCursor, effectiveEsgReportIds, normalizeLimit } from '@fdp/database';
 import type { Page } from '@fdp/database';
 import type { ActorContext } from '@fdp/auth';
 import { decimalToNumber } from './csv.js';
@@ -40,6 +41,7 @@ export interface EsgFilter {
 }
 
 export const ESG_REPORT_TYPES = ['CYCLE', 'HOURLY', 'DAILY'] as const;
+export const ESG_REPORT_FILTERS = [...ESG_REPORT_TYPES, 'EFFECTIVE'] as const;
 
 /** Customer 角色强制所属 Customer scope；平台角色可按 customerId 筛选。 */
 function scopedCustomerId(actor: ActorContext, requested?: string): string | undefined {
@@ -82,6 +84,7 @@ export async function buildEsgWhere(
   filter: EsgFilter,
   timeField: 'bucketStart' | 'bucketDate' | 'periodStartTime' | 'summaryDate',
   frozenSiteIds?: readonly string[],
+  page?: { after: string | null; take: number },
 ): Promise<Record<string, unknown>> {
   const where: Record<string, unknown> = {};
   if (scopeCustomerId !== undefined) where.customerId = scopeCustomerId;
@@ -90,11 +93,30 @@ export async function buildEsgWhere(
   const sites = frozenSiteIds ?? (await resolveEsgSiteIds(client, scopeCustomerId, filter));
   if (sites !== undefined) where.siteId = { in: sites };
   else if (filter.siteId !== undefined) where.siteId = filter.siteId;
-  if (timeField === 'periodStartTime' && filter.reportType !== undefined) where.reportType = filter.reportType;
   const from = parseTime(filter.from, 'from');
   const to = parseTime(filter.to, 'to');
   if (from || to) {
-    where[timeField] = { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
+    // ESG 日表按上海日期标签查询。遥测日报继续使用 UTC 日界。
+    const lower = timeField === 'summaryDate' && from ? esgSummaryDate(from) : from;
+    const upper = timeField === 'summaryDate' && to ? esgSummaryDate(to) : to;
+    where[timeField] = { ...(lower ? { gte: lower } : {}), ...(upper ? { lte: upper } : {}) };
+  }
+  if (timeField === 'periodStartTime') {
+    if (filter.reportType === 'EFFECTIVE') {
+      // 按完整时段判定冲突后再取游标页。导出不分页，仍使用创建时冻结的站点范围。
+      const ids = await effectiveEsgReportIds(client, {
+        customerId: scopeCustomerId,
+        deviceId: filter.deviceId,
+        siteIds: sites ?? (filter.siteId === undefined ? undefined : [filter.siteId]),
+        from,
+        to,
+        page,
+      });
+      where.id = { in: ids };
+    } else {
+      if (filter.reportType !== undefined) where.reportType = filter.reportType;
+      if (page?.after) where.id = { gt: page.after };
+    }
   }
   return where;
 }
@@ -410,13 +432,19 @@ export async function listEsgReports(
   actor: ActorContext,
   filter: EsgFilter = {},
 ): Promise<Page<EsgReportView>> {
-  if (filter.reportType !== undefined && !(ESG_REPORT_TYPES as readonly string[]).includes(filter.reportType)) {
-    throw esgValidationFailed(`reportType must be one of: ${ESG_REPORT_TYPES.join(', ')}`);
+  if (filter.reportType !== undefined && !(ESG_REPORT_FILTERS as readonly string[]).includes(filter.reportType)) {
+    throw esgValidationFailed(`reportType must be one of: ${ESG_REPORT_FILTERS.join(', ')}`);
   }
   const limit = normalizeLimit(filter.limit ?? null);
-  const where = await buildEsgWhere(deps.client, effectiveCustomerScope(actor, filter), filter, 'periodStartTime');
   const after = decodeKeysetCursor(filter.cursor ?? null);
-  if (after) where.id = { gt: after };
+  const where = await buildEsgWhere(
+    deps.client,
+    effectiveCustomerScope(actor, filter),
+    filter,
+    'periodStartTime',
+    undefined,
+    { after, take: limit + 1 },
+  );
   const rows = await reportsTable(deps.client).findMany({ where, orderBy: { id: 'asc' }, take: limit + 1 });
   return paginate(rows, limit, toReportView);
 }

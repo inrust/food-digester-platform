@@ -21,10 +21,10 @@ export interface EsgQueryFilter {
   readonly customerId?: string | null;
   readonly region?: string | null;
   readonly subregion?: string | null;
-  readonly reportType?: EsgReportType | null;
+  readonly reportType?: EsgReportType | 'EFFECTIVE' | null;
   readonly siteId?: string | null;
   readonly deviceId?: string | null;
-  /** UTC ISO（由页面按后台时区日历日转换）。 */
+  /** UTC ISO（由页面按上海自然日转换）。 */
   readonly from?: string | null;
   readonly to?: string | null;
 }

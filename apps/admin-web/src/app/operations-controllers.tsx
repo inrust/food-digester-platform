@@ -11,7 +11,6 @@ import { DeviceImagePreview } from '../pages/devices/LiveImagePreview.js';
 import type { ApiClient } from '../api/http-client.js';
 import { useDevicePicker } from './device-picker.js';
 import { useCursorController } from './cursor-controller.js';
-import { DEFAULT_TIME_ZONE } from '../components/TimeText.js';
 import type { FilterOption } from '../components/ScopeFilter.js';
 import { EMPTY_SCOPE_FILTER } from '../components/filter-state.js';
 import { fetchCustomers } from '../pages/customers/customers-api.js';
@@ -194,7 +193,6 @@ export function EsgOverviewController({
   return (
     <EsgOverviewPage
       role={role}
-      timeZone={DEFAULT_TIME_ZONE}
       isCustomerRole={session.customerId !== null}
       customerOptions={customers}
       period={period}
@@ -288,7 +286,6 @@ export function EsgDevicesController({ api, session }: { readonly api: ApiClient
   return (
     <EsgDevicesPage
       role={roleOf(session)}
-      timeZone={DEFAULT_TIME_ZONE}
       period={period}
       onPeriodChange={setPeriod}
       scopeOptions={options}

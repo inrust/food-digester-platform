@@ -69,7 +69,7 @@ test('总览 DTO 齐备：Contract/设备分布/在线率/今日 ESG/最新告�
   assert.ok(devices.properties.online.description.includes('DEC-024'), '在线口径必须追溯到冻结决策');
   assert.ok(devices.properties.onlineRatePct.description.includes('online / total'), '在线率必须声明分母');
   const esg = doc.components.schemas.EsgTodaySummary;
-  assert.ok(esg.properties.summaryDate.description.includes('UTC'), 'ESG 时间窗口必须声明 UTC 日');
+  assert.ok(esg.properties.summaryDate.description.includes('上海自然日'), 'ESG 时间窗口必须声明上海自然日');
 
   // DEC-010 四轴分离：卡片同时携带 lifecycle/operational/connectivity/license 四个独立字段
   const card = doc.components.schemas.DeviceCard;

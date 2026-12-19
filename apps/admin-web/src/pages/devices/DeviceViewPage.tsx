@@ -1,3 +1,4 @@
+import { ESG_QUANTITY_DIGITS } from '@fdp/contracts/domain/esg-policy.js';
 import { deviceLabel } from './device-identity.js';
 import { DeviceFirmwareValue } from './DeviceFirmwareValue.js';
 import { deviceLicenseBadge } from './device-readout.js';
@@ -422,17 +423,25 @@ function ConsoleDetails({
                 <tr key={day.summaryDate} data-testid={`esg-${day.summaryDate}`}>
                   <td>{day.summaryDate}</td>
                   <td>
-                    {day.carbonReductionKg === null ? '—' : <UnitValueText value={day.carbonReductionKg} unit="kg" />}
+                    {day.carbonReductionKg === null ? (
+                      '—'
+                    ) : (
+                      <UnitValueText value={day.carbonReductionKg} digits={ESG_QUANTITY_DIGITS} unit="kg" />
+                    )}
                   </td>
                   <td>
                     {day.powerConsumptionKwh === null ? (
                       '—'
                     ) : (
-                      <UnitValueText value={day.powerConsumptionKwh} unit="kWh" />
+                      <UnitValueText value={day.powerConsumptionKwh} digits={ESG_QUANTITY_DIGITS} unit="kWh" />
                     )}
                   </td>
                   <td>
-                    {day.feedingWeightKg === null ? '—' : <UnitValueText value={day.feedingWeightKg} unit="kg" />}
+                    {day.feedingWeightKg === null ? (
+                      '—'
+                    ) : (
+                      <UnitValueText value={day.feedingWeightKg} digits={ESG_QUANTITY_DIGITS} unit="kg" />
+                    )}
                   </td>
                 </tr>
               ))}
