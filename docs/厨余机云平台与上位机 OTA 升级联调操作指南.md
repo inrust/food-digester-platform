@@ -32,6 +32,42 @@
 | 需要暂停 | 管理员暂停任务，平台停止新下发并撤销尚未使用的下载授权。已下发目标仍可能返回回执。 | 恢复后继续调度 `PENDING` 目标。已撤销的授权不会恢复，按各目标最新状态处理。 |
 | 决定终止 | 管理员取消任务。平台将任务及未完成目标置为 `CANCELLED`，撤销未用授权，向已通知且未完成的目标发送 `OTA_CANCELLED` 通知。 | 任务不能恢复。取消不会自动回退已安装的版本，已开始安装的设备仍需核实最终版本。 |
 
+## OTA 升级业务时序图
+
+```mermaid
+sequenceDiagram
+    participant Admin as 平台管理员
+    participant Cloud as 云平台
+    participant Device as 上位机设备
+
+    Note over Admin,Device: 1　安装包校验与首台灰度
+    Admin->>Cloud: 上传升级包和签名信息
+    Cloud->>Cloud: 校验文件大小、SHA-256 和数字签名
+    Cloud-->>Admin: 校验通过，安装包可发布
+    Admin->>Cloud: 创建 OTA 任务，首批仅选 A
+
+    Note over Admin,Device: 2　任务下发与下载授权
+    Cloud->>Device: 通过 MQTT 向 A 下发 OTA 任务
+    Device->>Cloud: ACK 上报下载中（DOWNLOADING）
+    Device->>Cloud: 凭设备证书和一次性令牌申请下载
+    Cloud-->>Device: HTTP 307 返回临时下载地址
+    Device->>Device: 下载升级包并校验 SHA-256
+
+    Note over Admin,Device: 3　安装、重启与版本回读
+    Device->>Cloud: ACK 上报安装中（INSTALLING）
+    Device->>Device: 安装、重启并自检
+    Device->>Cloud: ACK 上报升级成功（SUCCEEDED）
+    Device->>Cloud: 心跳上报实际运行版本 3.1.1
+    Cloud-->>Admin: 显示升级结果和新心跳版本
+
+    Note over Admin,Device: 4　分批升级与最终审批
+    Admin->>Cloud: 核实 A 的版本后，将 B 加入任务
+    Cloud->>Device: 向 B 下发任务，重复第 2、3 阶段
+    Admin->>Cloud: A、B 成功后，超级管理员批准全量
+    Cloud->>Device: 向 C 下发任务，重复第 2、3 阶段
+    Cloud-->>Admin: 全部成功，任务转为 COMPLETED
+```
+
 ## 管理员后台操作
 
 在「设备管理 → 设备群管理」找到目标设备，点击「管理」。在「设备管理详情 → OTA 升级」可查看固件版本和来源，进入「管理固件包」或「查看升级任务」。
