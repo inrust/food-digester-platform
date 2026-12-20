@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import heartbeatFixtures from '@fdp/contracts/mqtt/fixtures/heartbeat.fixtures.json' with { type: 'json' };
 import { startImagePreview } from '../../admin-web/src/pages/devices/live-image-session.js';
 import type { ImagePreviewState } from '../../admin-web/src/pages/devices/live-image-session.js';
 import { createTestDb } from './helpers.js';
@@ -157,7 +158,7 @@ test.each(['role', 'account', 'suspend', 'retire'] as const)(
     }
   },
 );
-test('customer migration rejects old JWT scope and old stream but new owner can open a fresh stream', async () => {
+test('customer migration rejects the old scope and stream and requires a new owner heartbeat for preview', async () => {
   const f = await imageIntegrationFixture(db),
     v = await viewing(f),
     other = `c-${randomUUID()}`;
@@ -166,6 +167,14 @@ test('customer migration rejects old JWT scope and old stream but new owner can 
   await expect(readLatestImage(f.alice.api, f.deviceId, v.a, signal())).rejects.toMatchObject({ status: 404 });
   const next = await f.viewer('new-owner', other),
     id = randomUUID();
+  await expect(renewImageViewer(next.api, f.deviceId, id, signal())).rejects.toMatchObject({
+    status: 403,
+    code: 'FORBIDDEN',
+  });
+  const heartbeat = heartbeatFixtures.valid[0]!;
+  const message = f.record('heartbeat', heartbeat.meta.id, heartbeat.data);
+  expect((await f.ingest([message])).batchItemFailures).toEqual([]);
+  expect(f.quarantine.send).not.toHaveBeenCalled();
   const lease = await renewImageViewer(next.api, f.deviceId, id, signal());
   expect(lease.data.streamId).not.toBe(v.stream);
   expect((await f.device('live-image/frames', f.frame(v.stream))).status).toBe(409);
