@@ -1,0 +1,187 @@
+# 厨余机云平台 OTA 升级联调操作指南
+
+## 管理员后台操作
+
+在「设备管理 → 设备群管理」找到目标设备，点击「管理」。在「设备管理详情 → OTA 升级」可查看固件版本和来源，进入「管理固件包」或「查看升级任务」。
+
+### 发布前检查
+
+| 核对项 | 后台检查内容 |
+| --- | --- |
+| 操作权限 | 平台超级管理员和平台运营人员可操作，审计人员只读。最终全量审批仅限平台超级管理员。 |
+| 设备资格 | 设备型号与安装包匹配，设备状态为 Active 或 Maintenance。License 在有效期内，状态为 Active 或 ExpiringSoon，且已启用 OTA 权益。 |
+| 当前版本 | 记录固件版本和最后心跳时间。来源为「台账记录」或「历史上报」时，等待新心跳再核对。 |
+
+### 上传并校验安装包
+
+1. 进入「管理固件包」，点击「新建上传会话」。填写型号、版本、包类型、字节数、64 位十六进制 SHA-256 和 Base64 数字签名。文件上限为 512 MiB。
+2. 点击「创建上传会话」。在会话有效期内选择文件，点击「已完成直传，提交校验」，等待上传和校验结束。
+3. 核对包编号、型号、类型和版本。仅「可发布」即 `VERIFIED` 的包可用于升级。`UPLOADED` 表示仍待校验。会话过期或提示重复时，先查询原包记录。
+
+### 创建首批升级任务
+
+1. 点击「查看升级任务」进入 `/ota/campaigns`，选择「创建 Campaign」，填写任务名称并选择已校验的安装包。
+2. 核对设备编号和型号，首批只选一台，点击「创建（首批 1 台灰度）」。记录任务编号。
+3. 在任务列表点击「详情」，按批次或状态筛选，刷新查看每台设备的状态、失败原因、计划时间、完成时间及更新时间。
+
+### 失败重试、暂停与扩批
+
+> **重试前先勾选目标**　先记录失败码和脱敏原因。在运行中的任务详情页点击「失败重试」，勾选本次要重试的设备再提交。若不勾选，将重试全部失败目标。重试后旧失败信息会清空。
+
+**暂停与取消**　暂停后停止下发，恢复后继续调度。取消未完成目标不会回退已安装的版本。
+
+**扩大批次**　首台版本核对通过后，点击「扩大批次」并核对名单。选中全部剩余候选设备会触发最终审批。已有目标全部成功后，超级管理员按提示输入 `APPROVE_FINAL_ROLLOUT:{campaignId}`，将占位符替换为实际任务编号。最终获批且所有目标成功后，任务变为 `COMPLETED`。
+
+## 通信协议与任务下载
+
+### MQTT 连接与主题
+
+接入地址取自 `mqtt.endpoint`。MQTT over TLS 使用 X.509 设备证书，默认端口 8883。Client ID 与 `deviceId` 一致，SNI 与主机名一致。下表以云平台为准，QoS 为 1，Retain 为 false。
+
+| MQTT 主题 | 方向 | 消息内容 |
+| --- | --- | --- |
+| bnx/device/{deviceId}/ota | 下发 | 正式升级任务、目标版本和下载地址 |
+| bnx/device/{deviceId}/notification | 下发 | 升级可用或取消通知 |
+| bnx/device/{deviceId}/ack | 接收 | OTA 状态回执，与命令回执共用主题 |
+| bnx/device/{deviceId}/heartbeat | 接收 | 在线状态与实际运行版本 |
+
+`OTA_AVAILABLE` 仅表示有可用升级，正式任务通过 `ota` 主题下发。`OTA_CANCELLED` 表示取消待执行的升级。
+
+### 升级任务下发示例
+
+```json
+{
+  "meta": {"id": "OTA-TGT-A1", "ts": "2026-12-20T08:00:00Z"},
+  "data": {
+    "version": "3.1.1",
+    "packageType": "FIRMWARE",
+    "downloadUrl": "https://d.invalid/api/v1/device/ota/targets/tgt-A1/download?token=DEMO_ONLY",
+    "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "mandatory": false,
+    "scheduledTime": "2026-12-20T08:00:00Z"
+  }
+}
+```
+
+`packageType` 可为 APP 或 FIRMWARE。当前平台下发 `mandatory=false`，计划时间可省略。时间戳使用 UTC。示例中的域名、令牌和摘要仅供说明。
+
+> **目标编号区分大小写**　回执中的 `otaTargetId` 对应下载地址中 `/targets/{targetId}/download` 经 URL 解码后的目标编号，本例为 `tgt-A1`。下行 `meta.id` 已转为大写，无法据此还原目标编号。
+
+### HTTPS 下载授权
+
+下载接口使用 mTLS，凭设备证书和一次性令牌校验目标归属。以下为请求与响应示例。
+
+```http
+GET /api/v1/device/ota/targets/tgt-A1/download?token=DEMO_ONLY HTTP/1.1
+Host: d.invalid
+```
+
+```http
+HTTP/1.1 307 Temporary Redirect
+Location: https://storage.invalid/DEMO_ONLY
+Cache-Control: no-store
+```
+
+HTTP 307 表示授权已兑换，`Location` 指向临时下载地址。下载和安装结果需查看后续状态回执。共享日志应移除令牌、完整链接、证书和密钥。
+
+## OTA 状态回执
+
+回执主题为 `bnx/device/DEV001/ack`。平台通过 `objectType=OTA_TARGET` 识别升级回执，通过 `otaTargetId` 关联目标。命令回执与 OTA 回执共用 ACK 序号，心跳单独计数。
+
+### 成功路径
+
+**开始下载**　平台下发后先将目标标记为 `NOTIFIED`，收到以下回执后更新为 `DOWNLOADING`。
+
+```json
+{
+  "meta": {"id": "ACK-DEV001-501", "ts": "2026-12-20T08:00:04Z", "seq": 501},
+  "data": {"objectType": "OTA_TARGET", "otaTargetId": "tgt-A1",
+           "status": "DOWNLOADING", "errorCode": null}
+}
+```
+
+**开始安装**　下载并校验完成后，目标进入 `INSTALLING`。协议没有单独的 `DOWNLOADED` 状态。
+
+```json
+{
+  "meta": {"id": "ACK-DEV001-502", "ts": "2026-12-20T08:01:00Z", "seq": 502},
+  "data": {"objectType": "OTA_TARGET", "otaTargetId": "tgt-A1",
+           "status": "INSTALLING", "errorCode": null}
+}
+```
+
+**升级成功**　`SUCCEEDED` 表示平台收到了成功回执。实际固件版本仍需通过新心跳核实。
+
+```json
+{
+  "meta": {"id": "ACK-DEV001-503", "ts": "2026-12-20T08:03:00Z", "seq": 503},
+  "data": {"objectType": "OTA_TARGET", "otaTargetId": "tgt-A1",
+           "status": "SUCCEEDED", "errorCode": null}
+}
+```
+
+### 失败回执
+
+另一目标 `tgt-B2` 在下载中断后返回失败码和脱敏原因。管理员可在任务详情查看。
+
+```json
+{
+  "meta": {"id": "ACK-DEV001-505", "ts": "2026-12-20T09:02:00Z", "seq": 505},
+  "data": {"objectType": "OTA_TARGET", "otaTargetId": "tgt-B2",
+           "status": "FAILED", "errorCode": "DOWNLOAD_INTERRUPTED",
+           "message": "Download interrupted"}
+}
+```
+
+| 当前目标状态 | 云平台接受的下一状态 |
+| --- | --- |
+| NOTIFIED | DOWNLOADING 或 FAILED |
+| DOWNLOADING | INSTALLING 或 FAILED |
+| INSTALLING | SUCCEEDED、FAILED 或 ROLLED_BACK |
+| SUCCEEDED | 实际回退后可变为 ROLLED_BACK |
+| FAILED / ROLLED_BACK | 本轮终止。FAILED 可由管理员在任务运行期间发起重试。 |
+
+相同回执的重复投递不会重复生成成功记录。迟到的下载回执不会覆盖已成功的状态。
+
+## 版本回读与异常排查
+
+### 在后台核对升级结果
+
+1. 进入「查看升级任务 → 详情」，按设备编号找到目标，核对状态是否为 `SUCCEEDED`。首台灰度成功后，未完成最终审批的任务仍可能显示 `RUNNING`。
+2. 返回「设备管理详情」，核对最后心跳时间是否晚于本次重启。确认固件版本来源为「上报记录」，并将显示值与目标版本比对。
+3. 若来源为「台账记录」或「历史上报」，等待新心跳。当前心跳只有 `firmwareVersion`，该字段只能核实它所对应组件的版本。
+
+### 心跳报文示例
+
+主题为 `bnx/device/DEV001/heartbeat`。本例中，新心跳的固件版本与任务目标一致。
+
+```json
+{
+  "meta": {"id": "HB-DEV001-881", "ts": "2026-12-20T08:03:10Z", "seq": 881},
+  "data": {
+    "deviceStatus": "ONLINE",
+    "uptimeSeconds": 42,
+    "firmwareVersion": "3.1.1",
+    "operationalStatus": "ACTIVE",
+    "machineRunning": false,
+    "machineMode": "IDLE",
+    "licenseStatus": "ACTIVE",
+    "networkType": "4G",
+    "networkStatus": "CONNECTED",
+    "sensorOverallStatus": "NORMAL"
+  }
+}
+```
+
+### 常见问题
+
+| 现象 | 核查内容 | 后台处理 |
+| --- | --- | --- |
+| 无法创建任务 | 权限、包状态、型号、设备状态、License 和 OTA 权益 | 更正不符合条件的项目，刷新后重新选择设备。 |
+| 停在 PENDING | 任务运行状态、计划时间、下发服务 | 等待计划时间或核对调度日志，避免重复建任务。 |
+| 停在 NOTIFIED | 在线状态、下发记录、目标编号及 ACK 序号 | 对照收发日志核实回执。已下发不代表已下载。 |
+| HTTP 403 / 409 | 403 核对证书、目标归属和任务状态。409 核对授权是否过期、已用或已撤销。 | 记录错误和目标编号。排除原因后，对失败目标定向重试。 |
+| 下载中断或摘要不符 | 失败码、下载日志、安装包与下发摘要 | 暂停扩批，核实原包和摘要。确认问题已解决再重试。 |
+| 成功后显示旧版本 | 新心跳时间、版本来源、升级组件 | 暂停扩批，排查心跳延迟、版本字段不匹配或实际回退。 |
+
+> **重试记录**　重试可能沿用下行消息 ID 和目标 ID，但会换发下载授权。排查时需同时核对下发时间、回执序号和目标状态。
