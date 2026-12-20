@@ -49,7 +49,7 @@
           },
           "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
+          "403": { "$ref": "#/components/responses/CommandCreateForbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": { "$ref": "#/components/responses/Conflict" },
           "500": { "$ref": "#/components/responses/InternalError" }
@@ -151,9 +151,15 @@
         }
       },
       "Forbidden": {
-        "description": "FORBIDDEN 表示角色没有操作权限。创建命令还可能返回 REAUTHENTICATION_REQUIRED（重新登录、核对设备与操作并再次确认，不得自动重发）、REMOTE_CONTROL_ENTITLEMENT_REQUIRED（检查当前客户和设备的有效远程控制权益）、COMMAND_CONFIRMATION_POLICY_UNAVAILABLE（请管理员检查确认策略）。拒绝时不创建命令。",
+        "description": "角色没有查询命令的权限（FORBIDDEN）",
         "content": {
           "application/json": { "schema": { "$ref": "openapi-base.json#/components/schemas/ErrorResponse" } }
+        }
+      },
+      "CommandCreateForbidden": {
+        "description": "FORBIDDEN 表示角色没有操作权限。创建命令还可能返回 REAUTHENTICATION_REQUIRED（重新登录、核对设备与操作并再次确认，不得自动重发）、REMOTE_CONTROL_ENTITLEMENT_REQUIRED（检查当前客户和设备的有效远程控制权益）、COMMAND_CONFIRMATION_POLICY_UNAVAILABLE（请管理员检查确认策略）。拒绝时不创建命令。",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/CommandCreateForbiddenResponse" } }
         }
       },
       "NotFound": {
@@ -176,6 +182,31 @@
       }
     },
     "schemas": {
+      "CommandCreateForbiddenResponse": {
+        "type": "object",
+        "required": ["error"],
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message", "requestId"],
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "FORBIDDEN",
+                  "REAUTHENTICATION_REQUIRED",
+                  "REMOTE_CONTROL_ENTITLEMENT_REQUIRED",
+                  "COMMAND_CONFIRMATION_POLICY_UNAVAILABLE"
+                ]
+              },
+              "message": { "type": "string", "minLength": 1 },
+              "requestId": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      },
       "CommandName": {
         "type": "string",
         "description": "V1 命令白名单（22 个，contracts/mqtt/command-catalog.json，CT-04）",

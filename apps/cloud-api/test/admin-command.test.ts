@@ -410,11 +410,9 @@ describe('契约一致性', () => {
   const loadJson = (name: string) => JSON.parse(readFileSync(fileURLToPath(new URL(name, REST_DIR)), 'utf8'));
 
   test('AdminCommandError 错误码与 CT-05 错误码目录一致', () => {
+    const catalog = loadJson('error-codes.json');
     const catalogJson = new Map<string, number>(
-      (loadJson('error-codes.json').errorCodes as { code: string; httpStatus: number }[]).map((e) => [
-        e.code,
-        e.httpStatus,
-      ]),
+      [...catalog.errorCodes, ...catalog.adminCommandErrorCodes].map((e) => [e.code, e.httpStatus]),
     );
     for (const [code, status] of Object.entries(ADMIN_COMMAND_ERROR_HTTP_STATUS)) {
       assert.equal(catalogJson.get(code), status, `${code} 与 CT-05 目录不一致`);

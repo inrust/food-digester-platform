@@ -27,7 +27,7 @@
       },
       {
         "file": "admin-command-api.json",
-        "sha256": "1880b07e673ff6bdba464c59216075225308856aab7dba3d9967d51524f1c3eb",
+        "sha256": "4692cddf180c22e7f8eca11576e73c72052a0bb1252890cf140a11232ef26621",
         "status": "implemented"
       },
       {
@@ -1113,7 +1113,7 @@
             "$ref": "#/components/responses/AdminCommandApi__Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/AdminCommandApi__Forbidden"
+            "$ref": "#/components/responses/AdminCommandApi__CommandCreateForbidden"
           },
           "404": {
             "$ref": "#/components/responses/AdminCommandApi__NotFound"
@@ -12252,9 +12252,6 @@
           "IDEMPOTENCY_KEY_REQUIRED",
           "UNAUTHENTICATED",
           "FORBIDDEN",
-          "REAUTHENTICATION_REQUIRED",
-          "REMOTE_CONTROL_ENTITLEMENT_REQUIRED",
-          "COMMAND_CONFIRMATION_POLICY_UNAVAILABLE",
           "NOT_FOUND",
           "CONFLICT",
           "VERSION_CONFLICT",
@@ -13154,6 +13151,43 @@
           },
           "meta": {
             "$ref": "#/components/schemas/ResponseMeta"
+          }
+        }
+      },
+      "AdminCommandApi__CommandCreateForbiddenResponse": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message",
+              "requestId"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "FORBIDDEN",
+                  "REAUTHENTICATION_REQUIRED",
+                  "REMOTE_CONTROL_ENTITLEMENT_REQUIRED",
+                  "COMMAND_CONFIRMATION_POLICY_UNAVAILABLE"
+                ]
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1
+              },
+              "requestId": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
           }
         }
       },
@@ -24389,11 +24423,21 @@
         }
       },
       "AdminCommandApi__Forbidden": {
-        "description": "FORBIDDEN 表示角色没有操作权限。创建命令还可能返回 REAUTHENTICATION_REQUIRED（重新登录、核对设备与操作并再次确认，不得自动重发）、REMOTE_CONTROL_ENTITLEMENT_REQUIRED（检查当前客户和设备的有效远程控制权益）、COMMAND_CONFIRMATION_POLICY_UNAVAILABLE（请管理员检查确认策略）。拒绝时不创建命令。",
+        "description": "角色没有查询命令的权限（FORBIDDEN）",
         "content": {
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "AdminCommandApi__CommandCreateForbidden": {
+        "description": "FORBIDDEN 表示角色没有操作权限。创建命令还可能返回 REAUTHENTICATION_REQUIRED（重新登录、核对设备与操作并再次确认，不得自动重发）、REMOTE_CONTROL_ENTITLEMENT_REQUIRED（检查当前客户和设备的有效远程控制权益）、COMMAND_CONFIRMATION_POLICY_UNAVAILABLE（请管理员检查确认策略）。拒绝时不创建命令。",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AdminCommandApi__CommandCreateForbiddenResponse"
             }
           }
         }

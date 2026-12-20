@@ -213,7 +213,7 @@ test('CMP-38 independent details distinguish published notifications, acknowledg
   await expect(detail.getByRole('region', { name: 'Account information' })).toContainText(longValue);
   await expect(detail.getByTestId('user-assignment-cmp-assignment')).toContainText(serialNumber);
   const notification = detail.getByRole('region', { name: 'Notification delivery' });
-  await expect(notification).toContainText('Delivered');
+  await expect(notification).toContainText('Published');
   await expect(notification).toContainText('v6');
   const confirmation = detail.getByRole('region', { name: 'Snapshot and application confirmation' });
   await expect(confirmation).toContainText('v5');

@@ -125,14 +125,17 @@ test('异常映射器不泄露堆栈、SQL 或 AWS 内部错误', () => {
   assert.equal(weird.status, 500);
 });
 
-test('错误码目录、HTTP 状态映射与 OpenAPI ErrorCode 枚举三者一致', () => {
-  const catalogCodes = errorCatalog.errorCodes.map((e: { code: string }) => e.code).sort();
-  const tsCodes = Object.keys(ERROR_HTTP_STATUS).sort();
-  const openApiCodes = [...openapi.components.schemas.ErrorCode.enum].sort();
-  assert.deepEqual(tsCodes, catalogCodes);
-  assert.deepEqual(openApiCodes, catalogCodes);
+test('通用与管理端命令错误码分别匹配 OpenAPI，完整目录与 HTTP 状态映射一致', () => {
+  const commands = JSON.parse(readFileSync(new URL('./admin-command-api.json', import.meta.url), 'utf8'));
+  const commonCodes = errorCatalog.errorCodes.map((entry: { code: string }) => entry.code);
+  const commandCodes = errorCatalog.adminCommandErrorCodes.map((entry: { code: string }) => entry.code);
+  const forbidden = commands.components.schemas.CommandCreateForbiddenResponse.properties.error;
+  assert.deepEqual([...openapi.components.schemas.ErrorCode.enum].sort(), commonCodes.sort());
+  assert.deepEqual([...forbidden.properties.code.enum].sort(), ['FORBIDDEN', ...commandCodes].sort());
+  const catalogCodes = [...commonCodes, ...commandCodes].sort();
+  assert.deepEqual(Object.keys(ERROR_HTTP_STATUS).sort(), catalogCodes);
   // HTTP 状态与目录一致
-  for (const entry of errorCatalog.errorCodes) {
+  for (const entry of [...errorCatalog.errorCodes, ...errorCatalog.adminCommandErrorCodes]) {
     assert.equal(ERROR_HTTP_STATUS[entry.code as ErrorCode], entry.httpStatus, entry.code);
   }
   // 每个错误码都有对外安全默认消息

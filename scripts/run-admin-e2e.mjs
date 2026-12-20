@@ -208,9 +208,9 @@ export const REQUIRED_TITLES = [
   'D01 耗材联系人按权限展示 PlatformOperator',
   'D01 耗材联系人按权限展示 CustomerAdmin',
   'D01 耗材联系人按权限展示 CustomerViewer',
-  '任务 07 概览趋势与明细使用相同 UTC 桶，旧筛选回包不会覆盖新结果',
+  '任务 07 概览趋势与明细使用相同上海日桶，旧筛选回包不会覆盖新结果',
   '任务 07 设备 ESG 五图随已应用设备和日周月切换，窄屏仍可读完整表格',
-  '任务 07 查看设备保留 UTC 七日表格，切换设备后不会沿用旧曲线',
+  '任务 07 查看设备保留上海七日表格，切换设备后不会沿用旧曲线',
   '任务 06 按合约 ID 区分同名详情，页面返回和后退恢复设备筛选及分页',
   '任务 06 只读审计角色可从设备群或直达链接查看合约和已关联设备',
   '任务 06 客户只读账号仅见静态合约摘要，直接打开详情仍被拒绝',
@@ -221,6 +221,16 @@ export const REQUIRED_TITLES = [
   '五页设备读数一致：没有授权和固件记录',
   '客户只读账号无法借直达页面读取其他租户的授权和固件',
   '设备群按硬件 ID 搜索，保留已应用条件并从首页刷新或重置',
+  'CP-05 activity failure does not hide either preview on the view page',
+  'CP-05 archive rejects expired and mismatched links, handles denial and decode failure, then recovers',
+  ...['view', 'operate'].map(
+    (entry) => `CP-05 ${entry} explains unavailable status, refreshes and waits for a new device frame`,
+  ),
+  'CP-05 switching devices drops the previous archive link even when it arrives late',
+  ...['allowed', 'role changed', 'license revoked'].map(
+    (afterLogin) => `CP-07 reauthentication requires fresh confirmation · ${afterLogin}`,
+  ),
+  'CP-09 改密后刷新账户版本，分别显示通知、全量快照与设备应用证据',
 ];
 function reportSpecs(report) {
   const specs = [];
