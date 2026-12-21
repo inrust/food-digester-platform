@@ -1,4 +1,4 @@
-/** DEC-022@2.0.0 APP 发布签名与带外公钥信任策略。 */
+/** DEC-022@3.0.0 APK 直接校验和历史发布记录兼容策略。 */
 export type OtaSignaturePolicyStatus = 'provisional' | 'frozen';
 
 export type OtaSignaturePayloadField =
@@ -18,6 +18,13 @@ export type OtaSignaturePayloadField =
 export interface OtaPackageSignaturePolicy {
   readonly policyVersion: string;
   readonly status: OtaSignaturePolicyStatus;
+  readonly directUpload: {
+    readonly registrationRequired: false;
+    readonly signatureSource: 'ANDROID_APK';
+    readonly metadataSource: 'ANDROID_MANIFEST';
+    readonly requireVerifiedSession: true;
+    readonly debuggableEnvironment: 'test';
+  };
   readonly verification: {
     /** 服务端验签强制，锁定为 true。 */
     readonly serverSide: true;
@@ -51,16 +58,23 @@ export interface OtaPackageSignaturePolicy {
 }
 
 /**
- * DEC-022 冻结值：项目 RSA-2048 + RSASSA PKCS#1 v1.5 SHA-256 + base64。
+ * DEC-022 历史登记包冻结值：项目 RSA-2048 + RSASSA PKCS#1 v1.5 SHA-256 + base64。
  */
 export const OTA_PACKAGE_SIGNATURE_POLICY: OtaPackageSignaturePolicy = {
-  policyVersion: '2.0.0',
+  policyVersion: '3.0.0',
   status: 'frozen',
+  directUpload: {
+    registrationRequired: false,
+    signatureSource: 'ANDROID_APK',
+    metadataSource: 'ANDROID_MANIFEST',
+    requireVerifiedSession: true,
+    debuggableEnvironment: 'test',
+  },
   verification: {
     serverSide: true,
     failClosed: true,
     consumers: ['BE-OTA-01'],
-    note: 'APP 入库要求服务端核对指定对象版本、大小、摘要和发布授权签名。任一检查失败即拒绝。发布时重新确认授权有效。',
+    note: '直传包核验不可变对象、大小、摘要、APK 签名和清单，发布时复核入库会话。历史登记包继续验签和检查撤销状态。',
   },
   payload: {
     fields: [
@@ -132,7 +146,7 @@ export function isEmbeddedTrustRootAllowed(): boolean {
   return OTA_PACKAGE_SIGNATURE_POLICY.trust.embeddedTrustRootAllowed;
 }
 
-/** 策略当前状态；当前为 DEC-022@2.0.0 frozen，若登记异常回退则消费方必须失败关闭。 */
+/** 策略当前状态；当前为 DEC-022@3.0.0 frozen，若登记异常回退则消费方必须失败关闭。 */
 export function getOtaSignaturePolicyStatus(): OtaSignaturePolicyStatus {
   return OTA_PACKAGE_SIGNATURE_POLICY.status;
 }

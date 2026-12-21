@@ -752,6 +752,8 @@ describe('Cognito 与应用配置输出', () => {
     assert.isUndefined(otaDispatcherFn.Properties.Environment.Variables.OTA_BUCKET_NAME);
     const consumers = fns.filter((f) => f.Properties.Environment?.Variables?.OTA_APP_TRUST_JSON !== undefined);
     assert.lengthOf(consumers, 5);
+    const verifier = fns.find((f) => f.Properties.FunctionName === 'fdp-test-app-verifier');
+    assert.equal(verifier?.Properties.EphemeralStorage.Size, 1024);
     assert.isFalse(JSON.stringify(fns).includes('OTA_SIGNING_KEY_ARN'));
     assert.isFalse(JSON.stringify(fns).includes('OTA_PRIVATE_KEY'));
     const ingestionFn = fns.find((f) => f.Properties.FunctionName === 'fdp-test-ingestion');

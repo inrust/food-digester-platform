@@ -20,7 +20,11 @@ export interface OtaFirmwareS3Config {
 export interface OtaFirmwareS3Ports {
   readonly storage: {
     statObject(key: string): Promise<{ readonly sizeBytes: number; readonly objectVersion: string } | null>;
-    computeSha256(key: string, objectVersion: string): Promise<string | null>;
+    computeSha256(
+      key: string,
+      objectVersion: string,
+      onChunk?: (bytes: Uint8Array) => Promise<void>,
+    ): Promise<string | null>;
   };
   readonly uploadUrlSigner: {
     signUpload(input: {
@@ -69,14 +73,17 @@ export function createOtaFirmwareS3Ports(config: OtaFirmwareS3Config): OtaFirmwa
           throw error;
         }
       },
-      async computeSha256(key, objectVersion) {
+      async computeSha256(key, objectVersion, onChunk) {
         try {
           const result = await client.send(
             new GetObjectCommand({ Bucket: config.bucket, Key: key, VersionId: objectVersion }),
           );
-          if (!result.Body) return null;
+          if (!result.Body || result.VersionId !== objectVersion) return null;
           const hash = createHash('sha256');
-          for await (const chunk of result.Body as AsyncIterable<Uint8Array>) hash.update(chunk);
+          for await (const chunk of result.Body as AsyncIterable<Uint8Array>) {
+            hash.update(chunk);
+            if (onChunk) await onChunk(chunk);
+          }
           return hash.digest('hex');
         } catch (error) {
           if (isNotFound(error)) return null;

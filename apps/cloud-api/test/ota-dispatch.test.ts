@@ -45,7 +45,7 @@ import {
 } from '../src/index.js';
 import type { AdminHttpRequest, OtaPublisherDeps } from '../src/index.js';
 import type { SecurePackageService } from '@fdp/auth';
-import { seedRelease } from './app-release-fixture.js';
+import { apkFixture } from './apk-fixture.js';
 import { createIngestionHandler } from '../../ingestion-worker/src/ingest/handler.js';
 import { createBusinessDispatcher } from '../../ingestion-worker/src/ingest/dispatcher.js';
 import { assertOpenApiResponse } from './openapi-response.js';
@@ -885,10 +885,13 @@ describe('QA-02 OTA REST full contract through real Handler and Lambda', () => {
 
 /** 验收方案第 11 项。使用不可执行的本地样本和临时密钥，不连接 AWS 或真实设备。 */
 test('OTA 工厂联调：签名包、灰度下发、下载中断重试、MQTT ACK 和心跳版本回读', async () => {
+  const path = process.env.FDP_TEST_KITCHEN_APK;
   const before = '3.1.0',
-    version = '3.1.1';
-  const sample = (v: string) => Buffer.from('FDP OTA local non-executable fixture ' + v + '\n');
+    version = path ? '5.0.60' : '3.1.1';
+  const sample = (v: string) => (path && v === version ? readFileSync(path) : apkFixture(v));
   const bytes = sample(version);
+  vi.stubEnv('ENV_NAME', 'test');
+  vi.stubEnv('OTA_APP_TRUST_JSON', '[]');
   const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex');
   const sha256 = digest(bytes);
   const objects = new Map<string, Buffer>();
@@ -899,8 +902,9 @@ test('OTA 工厂联调：签名包、灰度下发、下载中断重试、MQTT AC
       const obj = objects.get(key);
       return obj ? { sizeBytes: obj.length, objectVersion: 'v1' } : null;
     },
-    async computeSha256(key: string) {
+    async computeSha256(key: string, _version?: string, consume?: (data: Uint8Array) => Promise<void>) {
       const obj = objects.get(key);
+      if (obj && consume) for (let i = 0; i < obj.length; i += 65536) await consume(obj.subarray(i, i + 65536));
       return obj ? digest(obj) : null;
     },
   };
@@ -911,14 +915,22 @@ test('OTA 工厂联调：签名包、灰度下发、下载中断重试、MQTT AC
     uploadUrlSigner: { signUpload: ({ key }) => 'https://local.test/' + key },
   });
   const campaigns = createAdminOtaCampaignHandlers({ client: prisma, now });
-  const deviceId = await plantDevice(),
-    peer = await plantDevice();
+  const model = 'BNX-100';
+  const deviceId = await plantDevice({ scheduledModel: model }),
+    peer = await plantDevice({ scheduledModel: model });
+  const options = await packages.listUploads(req(operator));
+  assertOpenApiResponse('listAppUploads', 200, options.body);
+  const models = (options.body as { data: { models: string[] } }).data.models;
+  assert.deepEqual(
+    models.filter((m) => m === model),
+    [model],
+  );
   const upload = async (v: string, content: Buffer, expected: number) => {
     const original = sample(v);
-    await seedRelease(prisma, MODEL, v, original);
+    assert.isNull(await prisma.otaAppRelease.findFirst({ where: { sha256: digest(original) } }));
     const session = await packages.createUploadSession(
       req(operator, {
-        body: { model: MODEL, requestId: randomUUID(), sizeBytes: original.length, sha256: digest(original) },
+        body: { model, requestId: randomUUID(), sizeBytes: original.length, sha256: digest(original) },
       }),
     );
     assert.equal(session.status, 201);
@@ -942,6 +954,24 @@ test('OTA 工厂联调：签名包、灰度下发、下载中断重试、MQTT AC
   assert.equal((await start(rejected)).status, 404);
   assert.equal(await prisma.otaCampaign.count({ where: { packageId: rejected } }), 0);
   const packageId = await upload(version, bytes, 200);
+  const accepted = await prisma.firmwarePackage.findUniqueOrThrow({ where: { id: packageId } });
+  assert.equal(accepted.applicationId, path ? 'com.kitchen.digester' : 'example.test');
+  assert.equal(accepted.versionCode, path ? 560 : 7);
+  assert.equal(accepted.version, version);
+  assert.equal(accepted.model, model);
+  const progress = await packages.listUploads(req(operator, { query: { sessionId: packageId } }));
+  assertOpenApiResponse('listAppUploads', 200, progress.body);
+  assert.include((progress.body as { data: { sessions: object[] } }).data.sessions[0], {
+    model,
+    status: 'SUCCEEDED',
+    version,
+    packageId,
+    debuggable: !!path,
+    applicationId: accepted.applicationId,
+  });
+  assert.isNull(accepted.releaseId);
+  assert.isNull(accepted.signature);
+  assert.equal(accepted.sha256, sha256);
   const created = await start(packageId);
   assert.equal(created.status, 201);
   assertOpenApiResponse('createOtaCampaign', created.status, created.body);
@@ -1109,7 +1139,19 @@ test('OTA 工厂联调：签名包、灰度下发、下载中断重试、MQTT AC
   const campaign = await campaigns.getCampaign(req(operator, { params }));
   assert.equal((campaign.body as { data: { status: string } }).data.status, 'RUNNING');
   if (process.env['FDP_OTA_LOCAL_RECEIPT'] === '1') {
-    const receipt = { packageId, campaignId, targetId, deviceId, peer, before, version, sha256 };
+    const receipt = {
+      packageId,
+      campaignId,
+      targetId,
+      deviceId,
+      peer,
+      before,
+      model,
+      version,
+      sha256,
+      applicationId: accepted.applicationId,
+      versionCode: accepted.versionCode,
+    };
     process.stdout.write('OTA_LOCAL_RECEIPT ' + JSON.stringify(receipt) + '\n');
   }
 });

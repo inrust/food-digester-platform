@@ -801,6 +801,8 @@ test('FE-11 至 FE-15 七个生产路由由真实控制器驱动，并覆盖媒�
   await expect(page.getByTestId('package-upload')).toContainText('正在校验');
   await expect(page.getByTestId('verified-result')).toContainText('已入库', { timeout: 10000 });
   await expect(page.getByTestId('verified-result')).toContainText('com.test.app');
+  await expect(page.getByTestId('verified-result')).toContainText('调试包');
+  await expect(page.getByTestId('pkg-filter-type')).toHaveCount(0);
   await expect(page.getByTestId('verified-result')).toContainText('pkg-fe13');
   await page.goto('/audit-logs');
   await page.getByTestId('audit-detail-audit-fe15').click();

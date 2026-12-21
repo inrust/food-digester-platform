@@ -59,17 +59,12 @@ export function AppUpload({
   const defaultModel = initialModel || (list.models.length === 1 ? list.models[0] : '');
   const modelValue = modelInput ?? defaultModel;
   const model = modelValue.trim();
-  const validModel = /^[A-Za-z0-9._-]{1,64}$/.test(model);
+  const validModel = model !== '.' && model !== '..' && /^[A-Za-z0-9._-]{1,64}$/.test(model);
   const showModelError = model.length > 0 && !validModel;
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState('');
   const [stage, setStage] = useState('');
-  const [info, setInfo] = useState<FirmwareUploadSessionView | null>(null);
   const [result, setResult] = useState<UploadProgress | null>(null);
-  const details = useRef(
-    new Map<string, Pick<FirmwareUploadSessionView, 'applicationId' | 'version' | 'versionCode'>>(),
-  );
-  const summary = result ? details.current.get(result.sessionId) : null;
   const [listError, setListError] = useState(false);
   const lock = useRef(false);
   const request = useRef('');
@@ -130,7 +125,6 @@ export function AppUpload({
     request.current = '';
     submitted.current = null;
     setError('');
-    setInfo(null);
   }
   async function send(retryId?: string) {
     if (lock.current || !canWrite) return;
@@ -151,9 +145,6 @@ export function AppUpload({
           requestId: request.current,
           sha256: sha,
         });
-        const { applicationId, version, versionCode } = upload;
-        details.current.set(upload.sessionId, { applicationId, version, versionCode });
-        setInfo(upload);
         state = upload;
         if (upload.status === 'WAITING' && upload.uploadUrl) {
           setStage(t('ota.uploading'));
@@ -234,12 +225,12 @@ export function AppUpload({
       {result && (
         <p className="action-notice" data-testid="verified-result" role="status">
           {t('ota.done')} {result.model} ·{' '}
-          {summary && (
+          {result.applicationId && (
             <>
-              {summary.applicationId} · {summary.version} ({summary.versionCode}) ·{' '}
+              {result.applicationId} · {result.version} ({result.versionCode}) ·{' '}
             </>
           )}
-          {(result.sizeBytes / 1048576).toFixed(2)} MiB · {result.packageId}{' '}
+          {result.debuggable && t('ota.debug')} {(result.sizeBytes / 1048576).toFixed(2)} MiB · {result.packageId}{' '}
           <Button onClick={() => onNavigate('/ota/campaigns')}>{t('ota.create')}</Button>
         </p>
       )}
@@ -322,11 +313,6 @@ export function AppUpload({
               {file.name} · {(file.size / 1048576).toFixed(2)} MiB
             </p>
           )
-        )}
-        {info && (
-          <p>
-            {info.applicationId} · {info.version} ({info.versionCode})
-          </p>
         )}
         {error && <p role="alert">{error}</p>}
         {busy && <p role="status">{stage}</p>}

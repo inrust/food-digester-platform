@@ -2,10 +2,10 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Bio-Nexa APP OTA API",
-    "version": "2.0.0",
-    "description": "仅接收已登记的独立 APK。ota:write 用户可创建和查看自己的临时会话，后台校验通过后入库。历史包仅供 ota:read 查询。",
-    "x-decision-versions": ["DEC-022@2.0.0", "PRI-001@1.0.0", "ADP-001@1.0.0", "DEC-012@1.0.0"],
-    "x-decision-register-version": "1.41.0"
+    "version": "3.0.0",
+    "description": "管理员选择或填写型号，直接上传单个独立 APK，无需预登记。服务端读取安装包身份和版本，校验通过后入库，不自动下发。历史包保留只读查询。",
+    "x-decision-versions": ["DEC-022@3.0.0", "PRI-001@1.0.0", "ADP-001@1.0.0", "DEC-012@1.0.0"],
+    "x-decision-register-version": "1.42.0"
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "servers": [
@@ -197,7 +197,7 @@
       "get": {
         "tags": ["admin"],
         "operationId": "listAppUploads",
-        "summary": "读取授权型号和本人最近十次上传进度",
+        "summary": "读取设备型号建议和本人最近十次上传进度",
         "security": [
           {
             "CognitoJwt": []
@@ -336,7 +336,7 @@
     },
     "responses": {
       "BadRequest": {
-        "description": "上传信息非法、发布记录无效或对象缺失。异步校验错误通过会话状态和 failure 返回。",
+        "description": "上传信息非法、旧包已撤销或对象缺失。异步校验错误通过会话状态和 failure 返回。",
         "content": {
           "application/json": {
             "schema": {
@@ -479,17 +479,24 @@
             "format": "date-time"
           },
           "applicationId": {
-            "type": "string"
+            "type": ["string", "null"],
+            "description": "从已校验的 APK 获取，首次上传前为空。"
           },
           "version": {
-            "type": "string"
+            "type": ["string", "null"],
+            "description": "从已校验的 APK 获取，首次上传前为空。"
           },
           "versionCode": {
-            "type": "integer"
+            "type": ["integer", "null"],
+            "description": "从已校验的 APK 获取，首次上传前为空。"
           },
           "uploadUrl": {
             "type": ["string", "null"],
             "pattern": "^https://"
+          },
+          "debuggable": {
+            "type": "boolean",
+            "description": "仅测试环境允许的调试包。"
           }
         }
       },
@@ -558,6 +565,10 @@
           },
           "publishable": {
             "type": "boolean"
+          },
+          "debuggable": {
+            "type": "boolean",
+            "description": "仅测试环境允许的调试包。"
           }
         }
       },
@@ -633,6 +644,22 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "version": {
+            "type": ["string", "null"],
+            "description": "从已校验的 APK 获取，首次上传前为空。"
+          },
+          "versionCode": {
+            "type": ["integer", "null"],
+            "description": "从已校验的 APK 获取，首次上传前为空。"
+          },
+          "applicationId": {
+            "type": ["string", "null"],
+            "description": "从已校验的 APK 获取，首次上传前为空。"
+          },
+          "debuggable": {
+            "type": "boolean",
+            "description": "仅测试环境允许的调试包。"
           }
         }
       }

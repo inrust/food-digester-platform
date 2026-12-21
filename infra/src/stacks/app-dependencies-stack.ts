@@ -15,7 +15,7 @@ import { databaseCapacity } from '../database-capacity.js';
  * 功能边界（本 Stack 明确不做）：生产 Multi-AZ、备份、告警、Dashboard、Budget、
  * WAF、扩缩容和发布流水线。
  */
-import { ArnFormat, Aws, CfnOutput, Duration, RemovalPolicy, Stack, Tags } from 'aws-cdk-lib';
+import { ArnFormat, Aws, CfnOutput, Duration, RemovalPolicy, Size, Stack, Tags } from 'aws-cdk-lib';
 import type { StackProps } from 'aws-cdk-lib';
 import * as acm from 'aws-cdk-lib/aws-certificatemanager';
 import * as apigw from 'aws-cdk-lib/aws-apigateway';
@@ -906,6 +906,7 @@ export class AppDependenciesStack extends Stack {
       options: {
         timeout: Duration;
         memorySize?: number;
+        ephemeralStorageSize?: Size;
         environment: Record<string, string>;
         role?: iam.IRole;
         entry?: string;
@@ -936,6 +937,7 @@ export class AppDependenciesStack extends Stack {
         architecture: lambda.Architecture.ARM_64,
         timeout: options.timeout,
         memorySize: options.memorySize ?? 256,
+        ...(options.ephemeralStorageSize ? { ephemeralStorageSize: options.ephemeralStorageSize } : {}),
         reservedConcurrentExecutions: allocation?.reservedConcurrency,
         environment: {
           ...options.environment,
@@ -1412,6 +1414,7 @@ export class AppDependenciesStack extends Stack {
     );
 
     const verifier = mkFunction('AppVerifierFn', 'app-verifier', {
+      ephemeralStorageSize: Size.mebibytes(1024),
       timeout: Duration.seconds(300),
       memorySize: 512,
       environment: { DB_SECRET_ARN: dbSecret, OTA_BUCKET_NAME: storage.ota.bucketName },

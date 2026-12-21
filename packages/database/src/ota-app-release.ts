@@ -129,10 +129,47 @@ export function matchesRelease(pkg: AppPackage, release: AppRelease) {
   );
 }
 
+// New packages are bound to a successful upload of the same immutable object.
+// Older packages still require their original release and may be revoked.
+export const DIRECT_APP_POLICY = 'FDP-OTA-APK-v1';
+export const TEST_APP_POLICY = 'FDP-OTA-APK-test-debug-v1';
+export function matchesDirectUpload(pkg: AppPackage, upload: AppUpload) {
+  return (
+    (pkg.policyVersion === DIRECT_APP_POLICY ||
+      (pkg.policyVersion === TEST_APP_POLICY && process.env.ENV_NAME === 'test')) &&
+    pkg.packageType === 'APP' &&
+    pkg.status === 'VERIFIED' &&
+    pkg.releaseId === null &&
+    pkg.signature === null &&
+    digest.test(pkg.signingKeyId ?? '') &&
+    !!pkg.applicationId &&
+    !!pkg.version &&
+    !!pkg.versionCode &&
+    pkg.versionCode > 0 &&
+    !!pkg.objectVersion &&
+    pkg.objectVersion !== 'null' &&
+    upload.status === 'SUCCEEDED' &&
+    upload.packageId === pkg.id &&
+    upload.id === pkg.id &&
+    upload.releaseId === 'direct:' + upload.id &&
+    upload.actorId === pkg.uploadedBy &&
+    upload.s3Key === pkg.s3Key &&
+    upload.objectVersion === pkg.objectVersion &&
+    upload.model === pkg.model &&
+    upload.sha256 === pkg.sha256 &&
+    BigInt(upload.sizeBytes) === pkg.sizeBytes
+  );
+}
+
 /** Authoritative check shared by campaign writes, dispatch, outbox and download. */
 export async function approvedApp(client: DbClient, id: string) {
   const pkg = await client.firmwarePackage.findUnique({ where: { id } });
-  if (!pkg || pkg.packageType !== 'APP' || !pkg.releaseId || pkg.status !== 'VERIFIED') return null;
+  if (!pkg || pkg.packageType !== 'APP' || pkg.status !== 'VERIFIED') return null;
+  if (!pkg.releaseId) {
+    if (pkg.policyVersion !== DIRECT_APP_POLICY && pkg.policyVersion !== TEST_APP_POLICY) return null;
+    const upload = await client.otaAppUpload.findUnique({ where: { id: pkg.id } });
+    return upload && matchesDirectUpload(pkg, upload) ? pkg : null;
+  }
   const r = await activeAppRelease(client, pkg.sha256);
   return r && matchesRelease(pkg, r) ? pkg : null;
 }

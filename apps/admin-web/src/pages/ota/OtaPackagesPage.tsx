@@ -8,14 +8,9 @@ import { CursorTable } from '../../components/CursorTable.js';
 import { TimeText } from '../../components/TimeText.js';
 import { UnitValueText } from '../../components/LocaleValue.js';
 import type { PackageListFilter } from './ota-api.js';
-import {
-  PACKAGE_STATUS_LABELS,
-  PACKAGE_STATUS_OPTIONS,
-  PACKAGE_TYPE_LABELS,
-  PACKAGE_TYPE_OPTIONS,
-} from './ota-state.js';
+import { PACKAGE_STATUS_LABELS, PACKAGE_STATUS_OPTIONS, PACKAGE_TYPE_LABELS } from './ota-state.js';
 
-import type { FirmwarePackageStatus, FirmwarePackageType, FirmwarePackageView, OtaListState } from './types.js';
+import type { FirmwarePackageStatus, FirmwarePackageView, OtaListState } from './types.js';
 export interface OtaPackagesPageProps extends AppUploadProps {
   readonly role: Role;
   readonly packages: OtaListState<FirmwarePackageView>;
@@ -57,27 +52,6 @@ export function OtaPackagesPage(props: OtaPackagesPageProps) {
               value={draftFilter.version ?? ''}
               onChange={(event) => setDraftFilter({ ...draftFilter, version: event.target.value })}
             />
-          </div>
-          <div className="filter-field">
-            <label htmlFor="pkg-filter-type">{translate('page.e4e46c7235d1')}</label>
-            <select
-              id="pkg-filter-type"
-              data-testid="pkg-filter-type"
-              value={draftFilter.packageType ?? ''}
-              onChange={(event) =>
-                setDraftFilter({
-                  ...draftFilter,
-                  packageType: event.target.value === '' ? null : (event.target.value as FirmwarePackageType),
-                })
-              }
-            >
-              <option value="">{translate('page.778fc8f99453')}</option>
-              {PACKAGE_TYPE_OPTIONS.map((type) => (
-                <option key={type} value={type}>
-                  {PACKAGE_TYPE_LABELS[type]}
-                </option>
-              ))}
-            </select>
           </div>
           <div className="filter-field">
             <label htmlFor="pkg-filter-status">{translate('page.62e951a692ff')}</label>
@@ -132,7 +106,7 @@ export function OtaPackagesPage(props: OtaPackagesPageProps) {
                   {p.version}
                   {p.applicationId && (
                     <div className="field-hint">
-                      {p.applicationId} · {p.versionCode}
+                      {p.applicationId} · {p.versionCode} {p.debuggable && translate('ota.debug')}
                     </div>
                   )}
                 </>

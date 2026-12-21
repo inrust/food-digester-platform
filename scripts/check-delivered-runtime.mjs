@@ -21,10 +21,15 @@ export function findCmdOtaGovernanceErrors(manifest, signaturePolicy, decisions)
   }
   if (
     signaturePolicy.status !== 'frozen' ||
-    signaturePolicy.policyVersion !== '2.0.0' ||
+    signaturePolicy.policyVersion !== '3.0.0' ||
+    signaturePolicy.directUpload?.registrationRequired !== false ||
+    signaturePolicy.directUpload?.signatureSource !== 'ANDROID_APK' ||
+    signaturePolicy.directUpload?.metadataSource !== 'ANDROID_MANIFEST' ||
+    signaturePolicy.directUpload?.requireVerifiedSession !== true ||
+    signaturePolicy.verification?.failClosed !== true ||
     signaturePolicy.signature?.trustRoot !== 'PROJECT_RSA_PUBLIC_KEY' ||
-    decisions.decisions?.find((d) => d.id === 'DEC-022')?.version !== '2.0.0' ||
-    !signaturePolicy['x-decision-versions']?.includes('DEC-022@2.0.0') ||
+    decisions.decisions?.find((d) => d.id === 'DEC-022')?.version !== '3.0.0' ||
+    !signaturePolicy['x-decision-versions']?.includes('DEC-022@3.0.0') ||
     signaturePolicy.pendingParameters?.length !== 0
   ) {
     errors.push('CMD/OTA Gate：DEC-022 OTA 签名策略未冻结或仍有 pending 参数');

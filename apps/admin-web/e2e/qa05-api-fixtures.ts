@@ -449,7 +449,19 @@ export async function routeFe11To15Apis(page: Page) {
       return json(route, {
         data: {
           models: [],
-          sessions: checking ? [{ ...state, packageId: 'pkg-fe13', status: 'SUCCEEDED' }] : [],
+          sessions: checking
+            ? [
+                {
+                  ...state,
+                  packageId: 'pkg-fe13',
+                  status: 'SUCCEEDED',
+                  version: '2.0.0',
+                  versionCode: 2,
+                  applicationId: 'com.test.app',
+                  debuggable: true,
+                },
+              ]
+            : [],
         },
       });
     if (route.request().url().endsWith('/complete')) {
@@ -461,9 +473,9 @@ export async function routeFe11To15Apis(page: Page) {
       {
         data: {
           ...state,
-          version: '2.0.0',
-          versionCode: 2,
-          applicationId: 'com.test.app',
+          version: null,
+          versionCode: null,
+          applicationId: null,
           uploadUrl: 'https://uploads.example.test/pkg-fe13',
         },
       },

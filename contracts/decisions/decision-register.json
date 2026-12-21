@@ -1,6 +1,6 @@
 {
-  "registerVersion": "1.41.0",
-  "updatedAt": "2026-12-21T09:00:00Z",
+  "registerVersion": "1.42.0",
+  "updatedAt": "2026-12-21T13:30:00Z",
   "sourceDocuments": [
     {
       "tier": 1,
@@ -732,13 +732,13 @@
     },
     {
       "id": "DEC-022",
-      "version": "2.0.0",
+      "version": "3.0.0",
       "status": "frozen",
-      "title": "OTA 仅支持 APP 及独立发布授权",
+      "title": "OTA 单个 APK 直接上传与服务端自动校验",
       "conflict": "人工输入签名、版本和摘要容易造成错配。设备下发仅支持独立 Android APK。",
-      "provisionalValue": "FDP-OTA-APP-v2，受控构建作业核验 APK 并签发版本记录。平台使用带外配置的 RSA-2048 公钥和 SHA-256 强制验证。新消息必须声明 APP，历史 FIRMWARE 只读。",
-      "approver": "项目方（单文件上传与仅支持 APP 方案审核通过）",
-      "approvedAt": "2026-12-21T09:00:00Z",
+      "provisionalValue": "仅 APP。新 APK 无需预登记，服务端核验指定对象版本、大小、摘要、Android 签名及清单，并绑定成功会话。历史登记包保留独立校验，历史 FIRMWARE 只读。",
+      "approver": "项目方（取消发布记录前置要求）",
+      "approvedAt": "2026-12-21T13:30:00Z",
       "blockingTasks": ["BE-OTA-01", "BE-OTA-02", "BE-OTA-03", "QA-02"],
       "affectedModules": ["BE-OTA", "SEC", "IAC", "QA"],
       "sourceRefs": ["device-cloud-communication-design", "aws-key-solutions", "aws-implementation-plan"],
@@ -754,6 +754,12 @@
           "at": "2026-12-21T09:00:00Z",
           "by": "项目方",
           "note": "批准仅 APP、单个 APK 上传、独立发布登记及公钥验签的本地开发，停止 FIRMWARE 新业务。未批准部署。"
+        },
+        {
+          "version": "3.0.0",
+          "at": "2026-12-21T13:30:00Z",
+          "by": "项目方",
+          "note": "取消可信发布记录前置要求，单个 APK 直传、自动校验和一键入库。仅授权测试库 OTA 迁移及本地开发、测试和提交。"
         }
       ]
     },

@@ -11,6 +11,7 @@ describe('OTA 固件 AWS 生产适配器', () => {
         if (command instanceof HeadObjectCommand) return { ContentLength: 3, VersionId: 'v1' };
         if (command instanceof GetObjectCommand) {
           return {
+            VersionId: 'v1',
             Body: (async function* () {
               yield Buffer.from('abc');
             })(),
@@ -31,10 +32,14 @@ describe('OTA 固件 AWS 生产适配器', () => {
     });
 
     assert.deepEqual(await ports.storage.statObject('firmware-packages/a'), { sizeBytes: 3, objectVersion: 'v1' });
+    let streamed = '';
     assert.equal(
-      await ports.storage.computeSha256('firmware-packages/a', 'v1'),
+      await ports.storage.computeSha256('firmware-packages/a', 'v1', async (chunk) => {
+        streamed += Buffer.from(chunk).toString();
+      }),
       'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
     );
+    assert.equal(streamed, 'abc');
     await ports.uploadUrlSigner.signUpload({
       sizeBytes: 3,
       sha256: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',

@@ -42,6 +42,17 @@ test('负向结构：跳过服务端验签、非失败关闭与内嵌信任根�
     mutate(m);
     return validate(policySchema, 'ota-package-signature-policy.schema.json', m, registry);
   };
+  for (const [field, value] of [
+    ['registrationRequired', true],
+    ['requireVerifiedSession', false],
+    ['debuggableEnvironment', 'prod'],
+  ] as const) {
+    assert.ok(
+      run((m) => {
+        (m.directUpload as Record<string, unknown>)[field] = value;
+      }).some((e) => e.path === 'directUpload.' + field && e.keyword === 'enum'),
+    );
+  }
   // 跳过服务端验签被拒绝（锁定 true）
   assert.ok(
     run((m) => {
@@ -111,7 +122,7 @@ test('DEC-022 冻结算法、信任根类型、编码且无待定参数', () => 
   assert.equal(getOtaSignatureTrustRoot(), 'PROJECT_RSA_PUBLIC_KEY');
   assert.equal(getOtaSignatureEncoding(), 'base64');
   assert.deepEqual(OTA_PACKAGE_SIGNATURE_POLICY.pendingParameters, []);
-  assert.deepEqual(policyJson['x-decision-versions'], ['DEC-022@2.0.0']);
+  assert.deepEqual(policyJson['x-decision-versions'], ['DEC-022@3.0.0']);
   assert.equal(sig.algorithm, vector.algorithm);
   assert.equal(sig.encoding, vector.encoding);
 });
@@ -147,6 +158,7 @@ test('策略消费者均为合法任务 ID 且覆盖 BE-OTA-01', () => {
 });
 
 test('TS 常量与 ota-package-signature-policy.json 完全一致', () => {
+  assert.deepEqual(policyJson.directUpload, OTA_PACKAGE_SIGNATURE_POLICY.directUpload);
   assert.equal(policyJson.policyVersion, OTA_PACKAGE_SIGNATURE_POLICY.policyVersion);
   assert.equal(policyJson.status, OTA_PACKAGE_SIGNATURE_POLICY.status);
   assert.equal(policyJson.verification.serverSide, OTA_PACKAGE_SIGNATURE_POLICY.verification.serverSide);

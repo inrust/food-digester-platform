@@ -17,6 +17,10 @@ export interface FirmwareUploadSessionCreate {
   requestId: string;
 }
 export interface UploadProgress {
+  applicationId?: string | null;
+  version?: string | null;
+  versionCode?: number | null;
+  debuggable?: boolean;
   sessionId: string;
   status: 'WAITING' | 'VERIFYING' | 'FAILED' | 'EXPIRED' | 'SUCCEEDED';
   packageId: string | null;
@@ -31,14 +35,15 @@ export interface AppUploadList {
   sessions: UploadProgress[];
 }
 export interface FirmwareUploadSessionView extends UploadProgress {
-  applicationId: string;
-  version: string;
-  versionCode: number;
+  applicationId: string | null;
+  version: string | null;
+  versionCode: number | null;
   uploadUrl: string | null;
 }
 
 export interface FirmwarePackageView {
   readonly publishable: boolean;
+  readonly debuggable?: boolean;
   readonly applicationId: string | null;
   readonly versionCode: number | null;
   readonly packageId: string;

@@ -177,9 +177,9 @@ test('包列表：VERIFIED 显示“可发布”徽标；UPLOADED 不可发布�
   assert.equal(screen.queryByTestId('publishable-pkg-bad'), null);
 
   await user.selectOptions(screen.getByTestId('pkg-filter-status'), 'VERIFIED');
-  await user.selectOptions(screen.getByTestId('pkg-filter-type'), 'FIRMWARE');
+  assert.equal(screen.queryByTestId('pkg-filter-type'), null);
   await user.click(screen.getByTestId('pkg-filter-search'));
-  assert.deepEqual(calls.filterApplied[0], { status: 'VERIFIED', packageType: 'FIRMWARE' });
+  assert.deepEqual(calls.filterApplied[0], { status: 'VERIFIED' });
 });
 
 test('APP 上传页仅提供型号和单文件选项，空文件禁止提交', async () => {

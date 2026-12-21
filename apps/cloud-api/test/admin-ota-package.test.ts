@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { approvedApp } from '@fdp/database';
+import { apkFixture } from './apk-fixture.js';
 import { afterAll, beforeAll, test, expect, vi } from 'vitest';
 import type { ActorContext } from '@fdp/auth';
 import type { AdminHttpRequest, AdminOtaPackageHandlerDeps, FirmwareUploadSessionView } from '../src/index.js';
@@ -133,7 +135,7 @@ test('角色、会话归属和只读权限', async () => {
   expect((await f.h.listPackages(req({ actor: auditor }))).status).toBe(200);
 });
 
-test('拒绝旧字段、未登记文件、非法大小或型号，未签发直传地址', async () => {
+test('拒绝旧字段、非法大小或型号，未签发直传地址', async () => {
   const f = await fixture();
   for (const change of [
     { signature: 'abc' },
@@ -141,8 +143,9 @@ test('拒绝旧字段、未登记文件、非法大小或型号，未签发直�
     { packageType: 'APP' },
     { version: 'forged' },
     { model: '../a' },
+    { model: '..' },
+    { model: '.' },
     { model: 'BNX-200' },
-    { sha256: 'c'.repeat(64) },
     { sha256: 'bad' },
     { sizeBytes: 0 },
     { sizeBytes: 1 },
@@ -310,3 +313,103 @@ test('历史 FIRMWARE 仍可查询，但始终不可发布，旧会话不可继�
 });
 test('错误映射与 CT-05 一致', () =>
   expect(ADMIN_OTA_PACKAGE_ERROR_HTTP_STATUS).toEqual({ VALIDATION_FAILED: 400, NOT_FOUND: 404, CONFLICT: 409 }));
+
+function direct(bytes: Buffer, target = 'manual-100') {
+  const body = { model: target, requestId: randomUUID(), sizeBytes: bytes.length, sha256: hashBytes(bytes) };
+  const deps: AdminOtaPackageHandlerDeps = {
+    client: db.prisma,
+    uploadUrlSigner: { signUpload: ({ key }) => 'https://local.test/' + key },
+    storage: {
+      statObject: async () => ({ sizeBytes: bytes.length, objectVersion: 's3-fixed' }),
+      computeSha256: async (_key, version, consume) => {
+        expect(version).toBe('s3-fixed');
+        await consume!(bytes);
+        return hashBytes(bytes);
+      },
+    },
+  };
+  const h = createAdminOtaPackageHandlers(deps);
+  async function create() {
+    const response = await h.createUploadSession(req({ body }));
+    expect(response.status).toBe(201);
+    assertOpenApiResponse('createFirmwareUpload', 201, response.body);
+    return (response.body as { data: FirmwareUploadSessionView }).data;
+  }
+  async function upload() {
+    const session = await create();
+    expect(session).toMatchObject({ status: 'WAITING', applicationId: null, version: null, versionCode: null });
+    const params = { sessionId: session.sessionId };
+    expect((await h.completeUpload(req({ params }))).status).toBe(202);
+    expect(await verifyNextAppUpload(deps)).toBe(true);
+    const result = await h.listUploads(req({ query: params }));
+    assertOpenApiResponse('listAppUploads', 200, result.body);
+    return (
+      result.body as { data: { sessions: { status: string; packageId: string | null; failure: string | null }[] } }
+    ).data.sessions[0];
+  }
+  return { body, h, create, upload };
+}
+
+test('无登记也可手填新型号，从 APK 取版本并复用同一对象，拒绝冲突或失去上传凭据的包', async () => {
+  const bytes = apkFixture('5.0.63');
+  const f = direct(bytes);
+  expect(await db.prisma.otaAppRelease.findFirst({ where: { sha256: f.body.sha256 } })).toBeNull();
+  const row = await f.upload();
+  expect(row).toMatchObject({
+    status: 'SUCCEEDED',
+    version: '5.0.63',
+    applicationId: 'example.test',
+    versionCode: 7,
+    debuggable: false,
+  });
+  const id = row.packageId!;
+  const pkg = await approvedApp(db.prisma, id);
+  expect(pkg).toMatchObject({
+    model: 'manual-100',
+    signature: null,
+    releaseId: null,
+    objectVersion: 's3-fixed',
+    status: 'VERIFIED',
+  });
+  expect(await db.prisma.otaCampaign.count({ where: { packageId: id } })).toBe(0);
+  expect(await db.prisma.otaAppRelease.findFirst({ where: { sha256: f.body.sha256 } })).toBeNull();
+  expect(await direct(bytes).create()).toMatchObject({
+    status: 'SUCCEEDED',
+    packageId: id,
+    uploadUrl: null,
+    version: '5.0.63',
+  });
+  expect(
+    (await f.h.createUploadSession(req({ body: { ...f.body, model: 'other', requestId: randomUUID() } }))).status,
+  ).toBe(409);
+  expect(await direct(apkFixture('5.0.63', '', 'changed')).upload()).toMatchObject({
+    status: 'FAILED',
+    failure: 'APP_VERSION_CONFLICT',
+  });
+  const query = { model: 'manual-100', packageType: 'APP' };
+  const page = await f.h.listPackages(req({ query }));
+  assertOpenApiResponse('listFirmwarePackages', 200, page.body);
+  expect(page.body).toMatchObject({ data: [{ packageId: id, publishable: true }] });
+  await db.prisma.otaAppUpload.update({ where: { id }, data: { objectVersion: 'other' } });
+  expect(await approvedApp(db.prisma, id)).toBeNull();
+  expect((await f.h.getPackage(req({ params: { packageId: id } }))).body).toMatchObject({
+    data: { publishable: false },
+  });
+});
+
+test('拒绝伪 APK、改写后重算 SHA 的 APK、拆分和非测试环境调试包，不占版本号', async () => {
+  const altered = apkFixture('5.0.64');
+  altered[0] ^= 1;
+  for (const [bytes, reason] of [
+    [Buffer.from('abc'), 'APP_INVALID_APK'],
+    [altered, 'APP_INVALID_SIGNATURE'],
+    [apkFixture('5.0.64', 'isSplitRequired'), 'APP_STANDALONE_REQUIRED'],
+    [apkFixture('5.0.64', 'testOnly'), 'APP_STANDALONE_REQUIRED'],
+    [apkFixture('5.0.64', 'debuggable'), 'APP_DEBUGGABLE'],
+    [apkFixture('../v'), 'APP_INVALID_APK'],
+  ] as const) {
+    const row = await direct(bytes).upload();
+    expect(row).toMatchObject({ status: 'FAILED', failure: reason, packageId: null });
+  }
+  expect(await db.prisma.firmwarePackage.count({ where: { version: '5.0.64' } })).toBe(0);
+});

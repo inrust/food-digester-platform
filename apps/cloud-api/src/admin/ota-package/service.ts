@@ -3,7 +3,10 @@ import type { ActorContext } from '@fdp/auth';
 import {
   APP_POLICY,
   activeAppRelease,
-  appTrust,
+  DIRECT_APP_POLICY,
+  TEST_APP_POLICY,
+  matchesDirectUpload,
+  approvedApp,
   audited,
   matchesRelease,
   recordAudit,
@@ -14,6 +17,7 @@ import {
   verifyAppRelease,
 } from '@fdp/database';
 import type { DbClient, AppPackage, AppRelease, AppUpload, Page } from '@fdp/database';
+import { inspectUpload } from './apk.js';
 import { otaPackageConflict, otaPackageNotFound, otaValidationFailed } from './errors.js';
 import {
   buildFirmwareObjectKey,
@@ -53,6 +57,7 @@ function view(p: AppPackage, publishable: boolean) {
     applicationId: p.applicationId,
     versionCode: p.versionCode,
     publishable,
+    debuggable: p.policyVersion === TEST_APP_POLICY,
   };
 }
 export type FirmwarePackageView = ReturnType<typeof view>;
@@ -83,9 +88,26 @@ export async function listAppUploads(deps: OtaPackageDeps, actor: ActorContext, 
     take: 10,
   });
   if (id && !rows.length) throw otaPackageNotFound();
+  const devices = await deps.client.device.groupBy({ by: ['model'], orderBy: { model: 'asc' }, take: 500 });
+  const packages = await deps.client.firmwarePackage.findMany({
+    where: { id: { in: rows.flatMap((s) => (s.packageId ? [s.packageId] : [])) } },
+    select: { id: true, applicationId: true, version: true, versionCode: true, policyVersion: true },
+  });
+  const byId = new Map(packages.map((p) => [p.id, p]));
   return {
-    models: [...new Set(appTrust().flatMap((t) => t.models))].sort(),
-    sessions: rows.map((s) => progress(s, nowOf(deps))),
+    models: devices.map((d) => d.model).filter((m) => FIRMWARE_KEY_SEGMENT_PATTERN.test(m)),
+    sessions: rows.map((s) => {
+      const pkg = byId.get(s.packageId ?? '');
+      return { ...progress(s, nowOf(deps)), ...(pkg ? packageMetadata(pkg) : {}) };
+    }),
+  };
+}
+function packageMetadata(pkg?: Pick<AppPackage, 'applicationId' | 'version' | 'versionCode' | 'policyVersion'> | null) {
+  return {
+    applicationId: pkg?.applicationId ?? null,
+    version: pkg?.version ?? null,
+    versionCode: pkg?.versionCode ?? null,
+    debuggable: pkg?.policyVersion === TEST_APP_POLICY,
   };
 }
 async function duplicate(client: DbClient, r: AppRelease) {
@@ -103,6 +125,8 @@ export async function createFirmwareUploadSession(
   const { model, sizeBytes, requestId, sha256 } = input;
   if (
     !FIRMWARE_KEY_SEGMENT_PATTERN.test(model) ||
+    model === '.' ||
+    model === '..' ||
     !/^[0-9a-f]{64}$/.test(sha256) ||
     !/^[\w-]{8,80}$/.test(requestId) ||
     !Number.isSafeInteger(sizeBytes) ||
@@ -111,8 +135,14 @@ export async function createFirmwareUploadSession(
   )
     throw otaValidationFailed('INVALID_APP_UPLOAD');
   const now = nowOf(deps);
-  const r = await activeAppRelease(deps.client, sha256);
-  if (!r || r.model !== model || r.sizeBytes !== sizeBytes) {
+  // Preserve restrictions for previously registered digests, including revocations.
+  // A new digest needs no registration, signing configuration or user-supplied version.
+  const environment = process.env.ENV_NAME;
+  const historical = environment
+    ? await deps.client.otaAppRelease.findUnique({ where: { environment_sha256: { environment, sha256 } } })
+    : null;
+  const r = historical && verifyAppRelease(historical) ? historical : null;
+  if (historical && (!r || r.model !== model || r.sizeBytes !== sizeBytes)) {
     const reason = !r ? 'APP_RELEASE_UNAVAILABLE' : r.model !== model ? 'APP_MODEL_MISMATCH' : 'APP_SIZE_MISMATCH';
     await recordAudit(deps.client, {
       actorId: actor.actorId,
@@ -130,7 +160,7 @@ export async function createFirmwareUploadSession(
   const { actorId } = actor;
   const where = { actorId_requestId: { actorId, requestId } };
   const id = randomUUID();
-  const existing = await duplicate(deps.client, r);
+  const existing = r ? await duplicate(deps.client, r) : await directDuplicate(deps.client, input);
   const create = {
     id,
     requestId,
@@ -139,12 +169,12 @@ export async function createFirmwareUploadSession(
     sha256,
     actorId,
     actorRole: actor.roles[0],
-    releaseId: r.id,
+    releaseId: r?.id ?? 'direct:' + id,
     status: existing ? 'SUCCEEDED' : 'WAITING',
     packageId: existing?.id ?? null,
     createdAt: now,
     expiresAt: new Date(now.getTime() + OTA_UPLOAD_URL_TTL_SECONDS * 1000),
-    s3Key: buildFirmwareObjectKey({ model, version: r.version, packageType: 'APP', packageId: id }),
+    s3Key: buildFirmwareObjectKey({ model, version: r?.version ?? 'uploads', packageType: 'APP', packageId: id }),
   };
   let row = await deps.client.otaAppUpload.findUnique({ where });
   if (!row) {
@@ -158,8 +188,8 @@ export async function createFirmwareUploadSession(
           actorId,
           actorRole: actor.roles[0],
           customerId: null,
-          reason: 'APP ' + model + ' ' + r.version,
-          afterValue: { model, sha256, releaseId: r.id },
+          reason: 'APP ' + model,
+          afterValue: { model, sha256, releaseId: r?.id ?? null },
         },
         (tx) => tx.otaAppUpload.create({ data: create }),
       );
@@ -168,14 +198,24 @@ export async function createFirmwareUploadSession(
       row = await deps.client.otaAppUpload.findUniqueOrThrow({ where });
     }
   }
-  if (row.releaseId !== r.id || row.sha256 !== sha256 || row.model !== model || row.sizeBytes !== sizeBytes)
+  if (
+    row.releaseId !== (r?.id ?? 'direct:' + row.id) ||
+    row.sha256 !== sha256 ||
+    row.model !== model ||
+    row.sizeBytes !== sizeBytes
+  )
     throw otaPackageConflict('REQUEST_ID_REUSED');
   const state = progress(row, now);
   const url =
     state.status === 'WAITING'
       ? await deps.uploadUrlSigner.signUpload({ key: row.s3Key, expiresAt: row.expiresAt, sha256, sizeBytes })
       : null;
-  return { ...state, applicationId: r.applicationId, version: r.version, versionCode: r.versionCode, uploadUrl: url };
+  return {
+    ...state,
+    ...packageMetadata(existing),
+    ...(r ? { applicationId: r.applicationId, version: r.version, versionCode: r.versionCode } : {}),
+    uploadUrl: url,
+  };
 }
 export type FirmwareUploadSessionView = Awaited<ReturnType<typeof createFirmwareUploadSession>>;
 
@@ -221,7 +261,50 @@ export async function completeFirmwareUpload(deps: OtaPackageDeps, actor: ActorC
 }
 
 const MAX_TRIES = 3;
-async function registerPackage(tx: DbClient, s: AppUpload) {
+async function directDuplicate(
+  client: DbClient,
+  input: Pick<AppUpload, 'model' | 'sha256' | 'sizeBytes'>,
+  version?: string,
+) {
+  const { model, sha256, sizeBytes } = input;
+  const row = await client.firmwarePackage.findFirst({
+    where: { OR: [{ sha256 }, ...(version ? [{ model, version, packageType: 'APP' }] : [])] },
+  });
+  if (!row) return null;
+  if (row.model !== model) throw otaPackageConflict('APP_MODEL_MISMATCH');
+  if (
+    row.sha256 !== sha256 ||
+    row.sizeBytes !== BigInt(sizeBytes) ||
+    (version && row.version !== version) ||
+    !(await approvedApp(client, row.id))
+  )
+    throw otaPackageConflict('APP_VERSION_CONFLICT');
+  return row;
+}
+
+async function registerPackage(tx: DbClient, s: AppUpload, apk: Awaited<ReturnType<typeof inspectUpload>> | null) {
+  if (apk) {
+    const existing = await directDuplicate(tx, s, apk.version);
+    if (existing) return existing;
+    return tx.firmwarePackage.create({
+      data: {
+        id: s.id,
+        model: s.model,
+        packageType: 'APP',
+        status: 'VERIFIED',
+        version: apk.version,
+        versionCode: apk.versionCode,
+        applicationId: apk.applicationId,
+        sha256: s.sha256,
+        sizeBytes: s.sizeBytes,
+        signingKeyId: apk.certificate,
+        policyVersion: apk.debuggable ? TEST_APP_POLICY : DIRECT_APP_POLICY,
+        s3Key: s.s3Key,
+        objectVersion: s.objectVersion,
+        uploadedBy: s.actorId,
+      },
+    });
+  }
   const r = await activeAppRelease(tx, s.sha256);
   if (!r || s.releaseId !== r.id || s.sizeBytes !== r.sizeBytes || s.model !== r.model)
     throw otaValidationFailed('APP_RELEASE_UNAVAILABLE');
@@ -271,8 +354,9 @@ export async function verifyNextAppUpload(deps: VerificationDeps) {
   };
   try {
     if (!s.objectVersion || s.objectVersion === 'null') throw otaValidationFailed('APP_UPLOAD_MISSING');
-    const digest = await deps.storage.computeSha256(s.s3Key, s.objectVersion);
-    if (!digest || digest.toLowerCase() !== s.sha256) throw otaValidationFailed('APP_HASH_MISMATCH');
+    const apk = s.releaseId === 'direct:' + s.id ? await inspectUpload(deps.storage, s) : null;
+    if (!apk && (await deps.storage.computeSha256(s.s3Key, s.objectVersion)) !== s.sha256)
+      throw otaValidationFailed('APP_HASH_MISMATCH');
     if (
       deps.malwareScanner &&
       (await deps.malwareScanner.scan({ key: s.s3Key, objectVersion: s.objectVersion, sha256: s.sha256 })) !== 'CLEAN'
@@ -286,7 +370,7 @@ export async function verifyNextAppUpload(deps: VerificationDeps) {
             data: { status: 'SUCCEEDED', leaseToken: null, leaseUntil: null },
           });
           if (!won.count) return;
-          const pkg = await registerPackage(tx, s);
+          const pkg = await registerPackage(tx, s, apk);
           await tx.otaAppUpload.update({ where: { id: s.id }, data: { packageId: pkg.id } });
           await recordAudit(tx, {
             ...audit,
@@ -330,13 +414,16 @@ export interface ListFirmwarePackagesFilter {
   limit?: string | number;
 }
 async function packageViews(client: DbClient, rows: AppPackage[]) {
-  const records = await client.otaAppRelease.findMany({
-    where: { id: { in: rows.flatMap((p) => (p.releaseId ? [p.releaseId] : [])) } },
-  });
+  const legacyIds = rows.flatMap((p) => (p.releaseId ? [p.releaseId] : []));
+  const directIds = rows.flatMap((p) => (!p.releaseId ? [p.id] : []));
+  const records = legacyIds.length ? await client.otaAppRelease.findMany({ where: { id: { in: legacyIds } } }) : [];
+  const uploads = directIds.length ? await client.otaAppUpload.findMany({ where: { id: { in: directIds } } }) : [];
+  const direct = new Map(uploads.map((s) => [s.id, s]));
   const valid = new Map(records.filter(verifyAppRelease).map((r) => [r.id, r]));
   return rows.map((p) => {
     const r = valid.get(p.releaseId ?? '');
-    return view(p, !!r && matchesRelease(p, r));
+    const upload = direct.get(p.id);
+    return view(p, upload ? matchesDirectUpload(p, upload) : !!r && matchesRelease(p, r));
   });
 }
 export async function listFirmwarePackages(

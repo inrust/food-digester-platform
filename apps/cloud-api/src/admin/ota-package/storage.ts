@@ -22,7 +22,11 @@ export interface OtaPackageStorage {
   /** 对象存在性 + 实际大小；不存在返回 null。 */
   readonly statObject: (key: string) => Promise<{ readonly sizeBytes: number; readonly objectVersion: string } | null>;
   /** 流式重算对象 SHA-256（小写 hex）；对象不存在返回 null。 */
-  readonly computeSha256: (key: string, objectVersion: string) => Promise<string | null>;
+  readonly computeSha256: (
+    key: string,
+    objectVersion: string,
+    onChunk?: (bytes: Uint8Array) => Promise<void>,
+  ) => Promise<string | null>;
 }
 
 /** 预签名上传 URL 签名器端口（部署层接 S3 presigned PUT）。 */

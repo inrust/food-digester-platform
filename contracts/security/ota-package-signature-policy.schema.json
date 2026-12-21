@@ -10,6 +10,7 @@
     "x-decision-versions",
     "status",
     "description",
+    "directUpload",
     "verification",
     "payload",
     "signature",
@@ -39,6 +40,24 @@
       "description": "provisional=暂定值（签名机制未冻结）；frozen=已冻结。"
     },
     "description": { "type": "string", "minLength": 1 },
+    "directUpload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "registrationRequired",
+        "signatureSource",
+        "metadataSource",
+        "requireVerifiedSession",
+        "debuggableEnvironment"
+      ],
+      "properties": {
+        "registrationRequired": { "type": "boolean", "enum": [false] },
+        "signatureSource": { "type": "string", "enum": ["ANDROID_APK"] },
+        "metadataSource": { "type": "string", "enum": ["ANDROID_MANIFEST"] },
+        "requireVerifiedSession": { "type": "boolean", "enum": [true] },
+        "debuggableEnvironment": { "type": "string", "enum": ["test"] }
+      }
+    },
     "verification": {
       "type": "object",
       "required": ["serverSide", "failClosed", "consumers", "note"],

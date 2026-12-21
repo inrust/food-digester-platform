@@ -139,9 +139,14 @@ test('cloud activation patch preserves the existing wire contract', async () => 
 });
 test('only APP is allowed in new OTA commands', async () => {
   const receipt = await checkBaselines();
-  assert.equal(receipt.currentContractVersion, '0.17.0');
-  assert.equal(receipt.status, 'APPROVED_BREAKING_UPGRADE');
-  assert.deepEqual(receipt.approvedBreakingChanges, [
+  assert.equal(receipt.currentContractVersion, '0.18.0');
+  assert.equal(receipt.status, 'COMPATIBLE');
+  assert.deepEqual(receipt.approvedBreakingChanges, []);
+  const changes = compareBaselines(
+    json('contracts/testing/baselines/0.16.1.json'),
+    json('contracts/testing/baselines/0.17.0.json'),
+  );
+  assert.deepEqual(changes, [
     { path: '/mqtt/ota/properties/data/properties/packageType/enum', kind: 'constraint-changed' },
     { path: '/mqtt/ota/properties/data/required/packageType', kind: 'request-required-added' },
   ]);

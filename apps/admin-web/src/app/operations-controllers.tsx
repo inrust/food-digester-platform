@@ -513,7 +513,7 @@ export function OtaPackagesController({
   readonly onNavigate: Navigate;
   initialModel?: string;
 }) {
-  const [filter, setFilter] = useState<PackageListFilter>({});
+  const [filter, setFilter] = useState<PackageListFilter>({ packageType: 'APP' });
   const [packages, setPackages] = useState<OtaListState<FirmwarePackageView>>({ rows: null, loading: true });
   const load = useCallback(
     async (next = filter) => {
@@ -536,10 +536,7 @@ export function OtaPackagesController({
       role={roleOf(session)}
       packages={packages}
       filter={filter}
-      onApplyFilter={(next) => {
-        setFilter(next);
-        void load(next);
-      }}
+      onApplyFilter={(next) => setFilter({ ...next, packageType: 'APP' })}
       onLoadMore={(cursor) =>
         void listFirmwarePackages(api, filter, cursor).then((page) =>
           setPackages((old) => ({ rows: [...(old.rows ?? []), ...page.rows], nextCursor: page.nextCursor })),
