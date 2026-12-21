@@ -82,12 +82,8 @@ const REQUIRED_P0_OPERATIONS = [
   'publishConfigurationVersion',
   'getConfigurationVersionStatus',
   'listDeviceUsers',
-  'createDeviceUser',
   'getDeviceUser',
   'updateDeviceUser',
-  'disableDeviceUser',
-  'assignDeviceUser',
-  'revokeDeviceUser',
   'listAlarms',
   'getAlarm',
   'acknowledgeAlarm',
@@ -236,6 +232,9 @@ export function auditAdminWebDelivery(root, options = {}) {
     else {
       const delivered = operationIds(readJson(openapiPath));
       const declaredOperations = new Set(manifest.operationIds ?? []);
+      for (const retired of ['createDeviceUser', 'disableDeviceUser', 'assignDeviceUser', 'revokeDeviceUser']) {
+        if (declaredOperations.has(retired)) errors.push(`固定设备账户不允许旧管理操作：${retired}`);
+      }
       for (const id of REQUIRED_P0_OPERATIONS)
         if (!declaredOperations.has(id)) errors.push(`交付清单缺少 P0 operationId：${id}`);
       for (const id of declaredOperations) {

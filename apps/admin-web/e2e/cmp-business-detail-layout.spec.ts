@@ -162,7 +162,10 @@ test('CMP-38 independent details distinguish published notifications, acknowledg
   const record = {
     deviceUserId: 'cmp-device-user',
     customerId: 'cust-a',
-    username: 'fixture-device-user',
+    username: 'admin',
+    role: 'admin',
+    assignedDeviceId: longValue,
+    passwordConfigured: true,
     displayName: longValue,
     status: 'ACTIVE',
     version: 6,
@@ -218,9 +221,9 @@ test('CMP-38 independent details distinguish published notifications, acknowledg
   const confirmation = detail.getByRole('region', { name: 'Snapshot and application confirmation' });
   await expect(confirmation).toContainText('v5');
   await expect(confirmation.getByTestId('device-user-apply-status')).toHaveText('Not reported by the device');
-  const edit = detail.getByTestId('device-user-edit');
+  const edit = detail.getByTestId('device-user-password-reset');
   await edit.click();
-  await page.getByTestId('edit-display-name').fill('Unsaved fixture value');
+  await page.getByTestId('reset-reason').fill('Unsaved fixture value');
   await page.keyboard.press('Escape');
   await expect(edit).toBeFocused();
   await expect(detail.getByRole('region', { name: 'Account information' })).toContainText(longValue);

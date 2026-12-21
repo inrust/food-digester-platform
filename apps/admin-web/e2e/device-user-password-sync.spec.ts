@@ -13,8 +13,11 @@ test('CP-09 改密后刷新账户版本，分别显示通知、全量快照与�
     deviceUserId,
     customerId: 'cust-a',
     customerName: '租户 A',
-    username: 'morning',
-    displayName: '早班操作员',
+    username: 'admin',
+    role: 'admin',
+    assignedDeviceId: deviceId,
+    passwordConfigured: true,
+    displayName: null,
     status: 'ACTIVE',
     activeDeviceCount: 1,
     createdAt: at,
@@ -65,6 +68,9 @@ test('CP-09 改密后刷新账户版本，分别显示通知、全量快照与�
   });
   await page.goto('/device-users?deviceId=' + deviceId);
   await page.getByTestId('device-user-detail-' + deviceUserId).click();
+  for (const id of ['create', 'edit', 'disable', 'assign', 'assign-existing', 'revoke']) {
+    await expect(page.getByTestId('device-user-' + id)).toHaveCount(0);
+  }
   const status = page.getByTestId('user-sync-' + deviceId);
   await expect(status).toContainText('设备后续同步已确认 v1');
   await page.getByTestId('device-user-password-reset').click();

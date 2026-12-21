@@ -93,7 +93,7 @@ test('M-01 CustomerViewer 从设备详情查询设备用户详情，全部写入
   qa05.proof.viewerReadOnly = true;
 });
 
-test('A/T04 R10 设备用户创建、列表与详情刷新按同一客户归属读回', async ({ qa05 }) => {
+test('A/T04 R10 存量设备用户只读列表与详情刷新按同一客户归属读回', async ({ qa05 }) => {
   const page = await qa05.newPage();
   await seedSession(page, 'PlatformSuperAdmin');
   const customerId = 'cust-t04-id';
@@ -117,7 +117,6 @@ test('A/T04 R10 设备用户创建、列表与详情刷新按同一客户归属�
     assignedAt: '2026-11-24T00:00:00Z',
     revokedAt: null,
   };
-  let created = false;
   let detailReads = 0;
   await page.route('**/api/v1/admin/devices/device-t04', (route) =>
     json(route, {
@@ -127,17 +126,7 @@ test('A/T04 R10 设备用户创建、列表与详情刷新按同一客户归属�
   await page.route('**/api/v1/admin/device-users**', (route) => {
     const request = route.request();
     expect(new URL(request.url()).searchParams.get('scopeDeviceId')).toBe('device-t04');
-    if (request.method() === 'POST') {
-      expect(created).toBe(false);
-      expect(request.postDataJSON()).toEqual({
-        customerId,
-        username: account.username,
-        displayName: account.displayName,
-        password: 'local-t04-fixture',
-      });
-      created = true;
-      return json(route, { data: { ...account, assignedDeviceId: 'device-t04' } }, 201);
-    }
+    expect(request.method()).toBe('GET');
     if (new URL(request.url()).pathname.endsWith('/device-user-t04')) {
       detailReads += 1;
       return json(route, {
@@ -149,20 +138,15 @@ test('A/T04 R10 设备用户创建、列表与详情刷新按同一客户归属�
         },
       });
     }
-    return json(route, { data: created ? [account] : [] });
+    return json(route, { data: [account] });
   });
   await page.goto('/device-users?deviceId=device-t04');
-  await page.getByTestId('device-user-create').click();
-  await expect(page.getByTestId('create-user-customer')).toHaveCount(0);
-  await page.getByTestId('create-username').fill(account.username);
-  await page.getByTestId('create-display-name').fill(account.displayName);
-  await page.getByTestId('create-password').fill('local-t04-fixture');
-  await page.getByTestId('create-user-submit').click();
-
+  await expect(page.getByTestId('device-user-create')).toHaveCount(0);
   const row = page.getByTestId('device-user-row-device-user-t04');
   await expect(row).toContainText(customerName);
   await expect(row).toContainText(account.displayName);
   await row.getByTestId('device-user-detail-device-user-t04').click();
+  await expect(page.getByTestId('device-user-password-reset')).toHaveCount(0);
   await expect(page.getByTestId('detail-customer')).toHaveText(customerName);
   await expect(page.getByTestId('detail-display-name')).toHaveText(account.displayName);
   await expect(page.getByTestId('device-user-assignments')).toContainText(p0Device.serialNumber);

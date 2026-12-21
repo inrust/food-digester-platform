@@ -32,7 +32,7 @@ function collectRefs(node: unknown, out: string[] = []): string[] {
 test('七个端点齐备且 Cognito 认证；写操作强制 If-Match', () => {
   assert.equal(doc.openapi, '3.1.0');
   const expected: [string, string, string, string[]][] = [
-    ['/api/v1/admin/device-users', 'post', 'createDeviceUser', ['201', '400', '401', '403', '404', '409', '500']],
+    ['/api/v1/admin/device-users', 'post', 'createDeviceUser', ['400', '401', '403', '404', '409', '500']],
     ['/api/v1/admin/device-users', 'get', 'listDeviceUsers', ['200', '400', '401', '403', '500']],
     ['/api/v1/admin/device-users/{deviceUserId}', 'get', 'getDeviceUser', ['200', '401', '403', '404', '500']],
     [
@@ -45,23 +45,27 @@ test('七个端点齐备且 Cognito 认证；写操作强制 If-Match', () => {
       '/api/v1/admin/device-users/{deviceUserId}/disable',
       'post',
       'disableDeviceUser',
-      ['200', '400', '401', '403', '404', '409', '500'],
+      ['400', '401', '403', '404', '409', '500'],
     ],
     [
       '/api/v1/admin/device-users/{deviceUserId}/assignments',
       'post',
       'assignDeviceUser',
-      ['201', '400', '401', '403', '404', '409', '500'],
+      ['400', '401', '403', '404', '409', '500'],
     ],
     [
       '/api/v1/admin/device-users/{deviceUserId}/assignments/revoke',
       'post',
       'revokeDeviceUser',
-      ['200', '400', '401', '403', '404', '409', '500'],
+      ['400', '401', '403', '404', '409', '500'],
     ],
   ];
   for (const [path, method, operationId, statuses] of expected) {
     const op = doc.paths[path]?.[method];
+    if (method === 'post') {
+      assert.equal(op.deprecated, true);
+      assert.ok(!Object.keys(op.responses).some((code) => code.startsWith('2')));
+    }
     assert.ok(op, `缺少端点 ${method.toUpperCase()} ${path}`);
     assert.equal(op.operationId, operationId);
     assert.deepEqual(op.security, [{ CognitoJwt: [] }]);
@@ -93,6 +97,8 @@ test('Schema 封闭：管理 DTO 无 PHC；写接口只受控接收 writeOnly pa
   assert.ok(!('passwordHash' in createReq.properties));
   assert.ok(!('verifierValue' in createReq.properties));
   assert.equal(doc.components.schemas.DeviceUserUpdateRequest.properties.password.writeOnly, true);
+  assert.deepEqual(doc.components.schemas.DeviceUserUpdateRequest.required, ['password', 'reason']);
+  assert.deepEqual(user.properties.role.enum, ['admin', 'operator']);
   assert.deepEqual(doc.components.schemas.ReasonRequest.required, ['reason']);
   assert.deepEqual(doc.components.schemas.AssignmentRequest.required.sort(), ['deviceIds', 'reason'].sort());
   assert.deepEqual(doc.components.schemas.DeviceUserAssignment.properties.status.enum, ['ACTIVE', 'REVOKED']);

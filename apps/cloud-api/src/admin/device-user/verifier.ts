@@ -108,3 +108,17 @@ export function assertNoVerifierLeak(text: string, secrets: readonly (string | n
     }
   }
 }
+
+/** Fixed accounts require canonical, unpadded base64 for a 16-byte salt and 32-byte verifier. */
+export function isFixedDeviceVerifier(value: string | null): value is string {
+  if (!value || !DEVICE_USER_PASSWORD_HASH_PATTERN.test(value)) return false;
+  const [, , , , salt, digest] = value.split('$');
+  return [salt, digest].every((encoded, index) => {
+    if (!encoded) return false;
+    const bytes = Buffer.from(encoded, 'base64');
+    return (
+      bytes.length === (index === 0 ? DEVICE_USER_SALT_BYTES : DEVICE_USER_ARGON2_PARAMETERS.hashLength) &&
+      bytes.toString('base64').replace(/=+$/, '') === encoded
+    );
+  });
+}

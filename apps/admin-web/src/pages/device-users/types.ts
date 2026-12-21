@@ -8,6 +8,8 @@
 export type DeviceUserStatus = 'ACTIVE' | 'DISABLED';
 
 export interface DeviceUserView {
+  readonly role?: 'admin' | 'operator';
+  readonly passwordConfigured?: boolean;
   readonly deviceUserId: string;
   readonly customerId: string;
   readonly username: string;
@@ -50,17 +52,6 @@ export interface DeviceUserDetailView extends DeviceUserReadView {
     readonly deviceReportedLastSyncAt: string | null;
     readonly deviceApplyStatus: 'NOT_REPORTED';
   }[];
-}
-
-export interface AssignResultView {
-  readonly deviceUserId: string;
-  readonly deviceIds: readonly string[];
-  readonly assignments: readonly DeviceUserAssignmentView[];
-}
-
-export interface RevokeResultView {
-  readonly deviceUserId: string;
-  readonly deviceIds: readonly string[];
 }
 
 export type DeviceUserDetailState =

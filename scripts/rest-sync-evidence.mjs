@@ -8,6 +8,7 @@ export function snapshotEtag(s) {
       assignment: s.assignment,
       configuration: s.configuration,
       device: s.device,
+      deviceUsersState: s.deviceUsersState,
       deviceUsers: s.deviceUsers,
       license: s.license,
       operationalStatus: {
@@ -113,12 +114,31 @@ export function evaluateSnapshot(row, expected, state) {
       ) && same([...(s.license?.entitlements ?? [])].sort(), ['ESG_REPORTING', 'OTA', 'REMOTE_CONTROL']),
     configuration: same(s.configuration, expected.configuration),
     users:
-      s.deviceUsers.length === 1 &&
-      s.deviceUsers[0].userId === expected.userId &&
-      s.deviceUsers[0].displayName === expected.displayName &&
-      s.deviceUsers[0].status === 'ACTIVE' &&
+      (expected.adminId
+        ? s.deviceUsersState === 'READY' &&
+          s.deviceUsers.length === 2 &&
+          expected.adminId !== expected.userId &&
+          ['admin', 'operator'].every((role) =>
+            s.deviceUsers.some(
+              (u) =>
+                u.userId === (role === 'admin' ? expected.adminId : expected.userId) &&
+                u.username === role &&
+                u.role === role &&
+                u.displayName === role &&
+                u.status === 'ACTIVE' &&
+                eligible.some(
+                  (db) => db.id === u.userId && db.fixed_device_id === expected.deviceId && db.username === role,
+                ),
+            ),
+          )
+        : s.deviceUsersState === undefined &&
+          s.deviceUsers.length === 1 &&
+          s.deviceUsers[0].userId === expected.userId &&
+          s.deviceUsers[0].displayName === expected.displayName &&
+          s.deviceUsers[0].status === 'ACTIVE') &&
       same(s.deviceUsers.map((u) => u.userId).sort(), eligible.map((u) => u.id).sort()) &&
-      row.verifierDigests.length === 1 &&
+      row.verifierDigests.length === s.deviceUsers.length &&
+      same(row.verifierDigests.map((v) => v.userId).sort(), s.deviceUsers.map((u) => u.userId).sort()) &&
       row.verifierDigests.every((v) =>
         eligible.some((u) => u.id === v.userId && u.argon2id && u.password_hash_sha256 === v.sha256),
       ),

@@ -296,6 +296,11 @@
           "status": {
             "type": "string",
             "enum": ["ACTIVE", "DISABLED"]
+          },
+          "role": {
+            "type": "string",
+            "enum": ["admin", "operator"],
+            "description": "固定账户必填，值与 username 相同。"
           }
         }
       },
@@ -447,7 +452,7 @@
           },
           "deviceUsers": {
             "type": "array",
-            "description": "当前客户下有效分配给本设备且具备验证材料的全部有效账户。改密、离线恢复和重复拉取均返回完整列表，lastSyncTime 不裁剪账户。",
+            "description": "固定账户仅在 READY 时下发完整的一对。非 READY 时为空数组。",
             "items": {
               "$ref": "#/components/schemas/SyncDeviceUser"
             }
@@ -464,8 +469,96 @@
           },
           "operationalStatus": {
             "$ref": "#/components/schemas/SyncOperationalStatus"
+          },
+          "deviceUsersState": {
+            "type": "string",
+            "enum": ["NOT_READY", "READY", "REVOKED"],
+            "description": "未迁移设备省略。NOT_READY 保留本地凭据并重试。READY 原子替换两套凭据。REVOKED 清除本地权限，禁止恢复初始密码。"
           }
-        }
+        },
+        "allOf": [
+          {
+            "if": {
+              "required": ["deviceUsersState"],
+              "properties": {
+                "deviceUsersState": {
+                  "const": "READY"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "assignment": {
+                  "type": "object"
+                },
+                "deviceUsers": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "object",
+                    "required": ["role"],
+                    "properties": {
+                      "status": {
+                        "const": "ACTIVE"
+                      },
+                      "passwordHash": {
+                        "pattern": "^\\$argon2id\\$v=19\\$m=32768,t=3,p=1\\$[A-Za-z0-9+/]{21}[AQgw]\\$[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]$"
+                      }
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": ["role", "username"],
+                        "properties": {
+                          "role": {
+                            "const": "admin"
+                          },
+                          "username": {
+                            "const": "admin"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": ["role", "username"],
+                        "properties": {
+                          "role": {
+                            "const": "operator"
+                          },
+                          "username": {
+                            "const": "operator"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": ["deviceUsersState"],
+              "properties": {
+                "deviceUsersState": {
+                  "enum": ["NOT_READY", "REVOKED"]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "deviceUsers": {
+                  "maxItems": 0
+                }
+              }
+            }
+          }
+        ]
       },
       "LicenseConfirmation": {
         "type": "object",

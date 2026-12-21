@@ -262,11 +262,11 @@
         { "id": "settings.button.deletePlatformUser", "kind": "button", "name": "平台用户-删除", "disposition": "Adapt", "basis": "BE-RBAC-01：实现为停用；最后一个 SuperAdmin 不可移除", "source": { "taskId": "BE-RBAC-01", "api": "deactivatePlatformUser" } },
         { "id": "settings.field.permissionCheckboxes", "kind": "field", "name": "权限复选框", "disposition": "Defer", "basis": "DEC-012：V1 权限矩阵固定，复选框只读，仅允许分配已有角色" },
         { "id": "settings.modal.passwordInput", "kind": "modal", "name": "新建/重置用户密码输入", "disposition": "Reject", "rejectCategory": "plaintext-password", "basis": "任务清单 §2.5 / BE-RBAC-01：前后端不读取、回显或持久化平台用户密码；由 Cognito 生成临时凭证" },
-        { "id": "settings.button.addDeviceUser", "kind": "button", "name": "新增设备用户", "disposition": "Adapt", "basis": "BE-DUSR-01：账号与云端 Cognito 用户分离；变化生成 USERS_CHANGED", "source": { "taskId": "BE-DUSR-01", "api": "createDeviceUser" } },
+        { "id": "settings.button.addDeviceUser", "kind": "button", "name": "新增设备用户", "disposition": "Adapt", "basis": "CP-08 固定账户由首个有效心跳创建，页面显示固定账户规则", "source": { "taskId": "BE-DUSR-01", "api": "listDeviceUsers" } },
         { "id": "settings.button.deviceUserFilter", "kind": "button", "name": "设备用户-筛选", "disposition": "Adopt", "source": { "taskId": "BE-DUSR-01", "api": "listDeviceUsers" } },
         { "id": "settings.button.deviceUserFilterReset", "kind": "button", "name": "设备用户-重置", "disposition": "Adopt", "source": { "taskId": "FE-16" }, "clientSide": true },
         { "id": "settings.button.resetDeviceUserPassword", "kind": "button", "name": "设备用户-重置密码", "disposition": "Adapt", "basis": "DEC-004/BE-DUSR-02：设备本地专用加盐验证值，密码只进入一次受控提交，不回显", "source": { "taskId": "BE-DUSR-02", "api": "updateDeviceUser" } },
-        { "id": "settings.button.deleteDeviceUser", "kind": "button", "name": "设备用户-删除", "disposition": "Adapt", "basis": "BE-DUSR-01：实现为停用，停用用户不进入新 Sync", "source": { "taskId": "BE-DUSR-01", "api": "disableDeviceUser" } },
+        { "id": "settings.button.deleteDeviceUser", "kind": "button", "name": "设备用户-删除", "disposition": "Adapt", "basis": "CP-08 固定账户不允许删除或手动停用，页面显示固定账户规则", "source": { "taskId": "BE-DUSR-01", "api": "listDeviceUsers" } },
         { "id": "settings.modal.confirm", "kind": "modal", "name": "通用确认模态框（确认/取消）", "disposition": "Adapt", "basis": "FE-02：危险操作使用明确确认组件，禁止浏览器原生模糊确认", "source": { "taskId": "FE-02" }, "clientSide": true }
       ]
     }

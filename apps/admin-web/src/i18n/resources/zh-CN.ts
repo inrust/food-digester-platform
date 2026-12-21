@@ -451,6 +451,13 @@ export const ZH_CN: Readonly<Record<string, string>> = {
   'cmpT07.openDeviceUsers': '管理设备用户',
   'cmpT07.chooseDeviceUsers': '请先选择设备，再从设备管理详情打开设备用户。',
   'cmpT07.assignExisting': '分配已有账号',
+  'deviceAccounts.hint':
+    '每台设备固定使用 admin 和 operator。请分别设置密码。两个密码都设置后，设备才能同步这两个账户。',
+  'deviceAccounts.password': '云端密码',
+  'deviceAccounts.legacy': '存量账户，只读',
+  'deviceAccounts.set': '已设置',
+  'deviceAccounts.unset': '待设置',
+  'deviceAccounts.setup': '设置密码',
   'cmpT07.accountWideEdits': '修改资料、重设密码和停用账号会影响此账号在所有已分配设备上的使用。',
   'cmpT07.disableAccount': '停用整个账号',
   'cmpT07.revokeDevice': '解除当前设备分配',

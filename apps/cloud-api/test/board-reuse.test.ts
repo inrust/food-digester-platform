@@ -142,6 +142,10 @@ test('retire A, authorize the board, and onboard B with its own certificate and 
     const aRequest = (initial.body as { requestId: string }).requestId;
     expect((await approve(aRequest)).status).toBe(200);
     const old = await issueAndClaim(aRequest, a);
+    const readAccounts = (fixedDeviceId: string) =>
+      prisma.deviceUser.findMany({ where: { fixedDeviceId }, orderBy: { username: 'asc' } });
+    const initialPair = await readAccounts(old.deviceId);
+    expect(initialPair.map((u) => u.username)).toEqual(['admin', 'operator']);
     // A has completed assignment and activation before the board is recovered.
     const customer = await prisma.customer.create({ data: { name: 'Old customer' } });
     const site = await prisma.site.create({ data: { name: 'Old site', customerId: customer.id } });
@@ -149,6 +153,7 @@ test('retire A, authorize the board, and onboard B with its own certificate and 
       where: { id: old.deviceId },
       data: { lifecycleStatus: 'Active', customerId: customer.id, siteId: site.id },
     });
+    expect((await readAccounts(old.deviceId)).map((u) => u.id)).toEqual(initialPair.map((u) => u.id));
     const priorState = await prisma.deviceLatestState.update({
       where: { deviceId: old.deviceId },
       data: { customerId: customer.id, operationalStatus: 'Active' },
@@ -269,6 +274,12 @@ test('retire A, authorize the board, and onboard B with its own certificate and 
     const replacement = await issueAndClaim(bRequest, b, aRequest);
     expect(approved.body).toMatchObject({ data: { deviceId: replacement.deviceId } });
     expect(replacement.deviceId).not.toBe(old.deviceId);
+    const freshPair = await readAccounts(replacement.deviceId);
+    expect(freshPair.map((u) => u.username)).toEqual(['admin', 'operator']);
+    expect(
+      freshPair.every((u) => !u.passwordHash && !u.customerId && !initialPair.some((oldUser) => oldUser.id === u.id)),
+    ).toBe(true);
+    expect((await readAccounts(old.deviceId)).every((u) => u.status === 'DISABLED' && !u.passwordHash)).toBe(true);
     expect(replacement.certificateId).not.toBe(old.certificateId);
     expect(certificateStatuses.get(replacement.certificateId)).toBe('ACTIVE');
 

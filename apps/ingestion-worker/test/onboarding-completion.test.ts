@@ -145,6 +145,7 @@ describe('completeOnboardingOnFirstHeartbeat', () => {
       'PendingOnboarding',
     );
     const certificate = await prisma.deviceCertificate.findUniqueOrThrow({ where: { id: planted.certificateId } });
+    assert.equal(await prisma.deviceUser.count({ where: { fixedDeviceId: planted.deviceId } }), 0);
     assert.equal(certificate.status, 'REVOKED');
     assert.equal(certificate.packageCiphertext, null);
     assert.deepEqual(revoked, [planted.certificateId]);
@@ -189,8 +190,20 @@ describe('completeOnboardingOnFirstHeartbeat', () => {
     const first = await completeOnboardingOnFirstHeartbeat(deps(), { deviceId, certificateFingerprint: fingerprint });
     assert.isTrue(first.transitioned);
 
+    const readPair = () =>
+      prisma.deviceUser.findMany({
+        where: { fixedDeviceId: deviceId },
+        orderBy: { username: 'asc' },
+      });
+    const pair = await readPair();
+    assert.deepEqual(
+      pair.map((u) => u.username),
+      ['admin', 'operator'],
+    );
+    assert.isTrue(pair.every((u) => !u.customerId && !u.passwordHash && u.version === 1));
     const second = await completeOnboardingOnFirstHeartbeat(deps(), { deviceId, certificateFingerprint: fingerprint });
     assert.isFalse(second.transitioned);
+    assert.deepEqual(await readPair(), pair);
     assert.isFalse(second.packageDestroyed);
     assert.equal(await prisma.deviceStateHistory.count({ where: { deviceId } }), 1);
     assert.equal(

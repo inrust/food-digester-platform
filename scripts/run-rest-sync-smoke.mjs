@@ -618,6 +618,7 @@ export async function main(output) {
       baselineSync.status === 200 &&
         baselineSync.raw.assignment === null &&
         baselineSync.raw.license === null &&
+        baselineSync.raw.deviceUsersState === 'NOT_READY' &&
         baselineSync.raw.deviceUsers.length === 0,
     );
     await waitFor('initial-rest-recorded', (s) => !!s.certificates[0]?.rest_verified_at);
@@ -679,63 +680,57 @@ export async function main(output) {
     save();
     check('license-active-readback', r.license.status === 'Active');
     const userPasswords = new Map();
-    for (const [suffix, cid] of [
-      ['operator', customer.id],
-      ['unassigned', customer.id],
-      ['disabled', customer.id],
-      ['foreign', r.customers[1].id],
-    ]) {
+    const userBase = '/api/v1/admin/device-users';
+    const userScope = '?scopeDeviceId=' + encodeURIComponent(deviceId);
+    const accounts = await admin('fixed-accounts', 'GET', userBase + userScope, 200);
+    check(
+      'two-fixed-accounts',
+      accounts.length === 2 &&
+        ['admin', 'operator'].every((role) =>
+          accounts.some(
+            (u) =>
+              u.role === role &&
+              u.username === role &&
+              u.assignedDeviceId === deviceId &&
+              u.customerId === customer.id &&
+              u.status === 'ACTIVE' &&
+              !u.passwordConfigured,
+          ),
+        ),
+    );
+    for (const account of accounts) {
       const password = 'T!a9' + randomBytes(22).toString('base64url');
       secretCanaries.push(password);
-      const user = await admin('user-create-' + suffix, 'POST', '/api/v1/admin/device-users', 201, {
-        customerId: cid,
-        username: serial + '-' + suffix,
-        displayName: serial + '-' + suffix,
-        password,
-        reason: serial,
-      });
-      r.deviceUsers.push({ ...user, testRole: suffix });
-      userPasswords.set(user.deviceUserId, password);
-      save();
-    }
-    for (const role of ['operator', 'disabled']) {
-      const u = r.deviceUsers.find((u) => u.testRole === role),
-        up = '/api/v1/admin/device-users/' + u.deviceUserId;
-      await admin(
-        'user-assign-' + role,
-        'POST',
-        up + '/assignments',
-        201,
-        { deviceIds: [deviceId], reason: serial },
-        { 'If-Match': String(u.version) },
-      );
-      const read = await admin('user-after-assign-' + role, 'GET', up, 200);
-      Object.assign(u, read);
-      save();
-    }
-    const disabled = r.deviceUsers.find((u) => u.testRole === 'disabled');
-    Object.assign(
-      disabled,
-      await admin(
-        'user-disable',
-        'POST',
-        '/api/v1/admin/device-users/' + disabled.deviceUserId + '/disable',
+      const path = userBase + '/' + encodeURIComponent(account.deviceUserId) + userScope;
+      const updated = await admin(
+        'user-set-' + account.role,
+        'PATCH',
+        path,
         200,
-        { reason: serial },
-        { 'If-Match': String(disabled.version) },
-      ),
-    );
-    save();
-    const foreign = r.deviceUsers.find((u) => u.testRole === 'foreign');
-    await admin(
-      'foreign-user-assignment-denied',
-      'POST',
-      '/api/v1/admin/device-users/' + foreign.deviceUserId + '/assignments',
-      409,
-      { deviceIds: [deviceId], reason: serial },
-      { 'If-Match': String(foreign.version) },
-    );
-    const operator = r.deviceUsers.find((u) => u.testRole === 'operator');
+        { password, reason: serial },
+        { 'If-Match': String(account.version) },
+      );
+      check(
+        'fixed-' + account.role + '-set',
+        updated.deviceUserId === account.deviceUserId &&
+          updated.role === account.role &&
+          updated.passwordConfigured === true,
+      );
+      userPasswords.set(account.deviceUserId, password);
+      r.deviceUsers.push(updated);
+      save();
+      if (r.deviceUsers.length === 1) {
+        const pending = await mtls('partial-pair', initial);
+        check(
+          'partial-pair-withheld',
+          pending.status === 200 &&
+            pending.raw.deviceUsersState === 'NOT_READY' &&
+            pending.raw.deviceUsers.length === 0,
+        );
+      }
+    }
+    const operator = r.deviceUsers.find((u) => u.role === 'operator');
+    const administrator = r.deviceUsers.find((u) => u.role === 'admin');
     const expected = {
       deviceId,
       serial,
@@ -749,7 +744,7 @@ export async function main(output) {
       subregion: site.subregion,
       licenseId: r.license.licenseId,
       userId: operator.deviceUserId,
-      displayName: operator.displayName,
+      adminId: administrator.deviceUserId,
       lifecycle: 'Assigned',
     };
     const publishConfig = async (label, config, payload, effectiveAt) => {
@@ -798,13 +793,17 @@ export async function main(output) {
           .every(([, v]) => v),
         { results },
       );
-      const actualUser = response.raw.deviceUsers[0];
-      const password = userPasswords.get(actualUser.userId);
-      const verifierValid = await verifyDeviceUserPassword(actualUser.passwordHash, password);
-      const wrongPasswordRejected = !(await verifyDeviceUserPassword(
-        actualUser.passwordHash,
-        'Wrong!' + randomBytes(12).toString('hex'),
-      ));
+      const verified = await Promise.all(
+        response.raw.deviceUsers.map(async (user) => ({
+          valid: await verifyDeviceUserPassword(user.passwordHash, userPasswords.get(user.userId)),
+          rejectsWrong: !(await verifyDeviceUserPassword(
+            user.passwordHash,
+            'Wrong!' + randomBytes(12).toString('hex'),
+          )),
+        })),
+      );
+      const verifierValid = verified.length === 2 && verified.every((v) => v.valid);
+      const wrongPasswordRejected = verified.length === 2 && verified.every((v) => v.rejectsWrong);
       response.row.verifierChecks = { correctPassword: verifierValid, wrongPasswordRejected };
       save();
       check(label + '-device-verifier', verifierValid && wrongPasswordRejected);
@@ -831,7 +830,7 @@ export async function main(output) {
     const served = await admin(
       'user-sync-state-after-ack',
       'GET',
-      '/api/v1/admin/device-users/' + operator.deviceUserId,
+      userBase + '/' + encodeURIComponent(operator.deviceUserId) + userScope,
       200,
     );
     check(
@@ -911,7 +910,7 @@ export async function main(output) {
       volatile.raw.etag === future.raw.etag &&
         volatile.raw.operationalStatus.lastHeartbeatAt !== future.raw.operationalStatus.lastHeartbeatAt,
     );
-    const up = '/api/v1/admin/device-users/' + operator.deviceUserId;
+    const up = userBase + '/' + encodeURIComponent(operator.deviceUserId) + userScope;
     const currentUser = await admin('operator-before-password-change', 'GET', up, 200);
     const oldPassword = userPasswords.get(operator.deviceUserId),
       newPassword = 'T!a9' + randomBytes(22).toString('base64url');
@@ -919,23 +918,25 @@ export async function main(output) {
     Object.assign(
       operator,
       await admin(
-        'operator-password-and-name-update',
+        'operator-password-update',
         'PATCH',
         up,
         200,
-        { password: newPassword, displayName: serial + '-operator-updated', reason: serial },
+        { password: newPassword, reason: serial },
         { 'If-Match': String(currentUser.version) },
       ),
     );
     userPasswords.set(operator.deviceUserId, newPassword);
-    expected.displayName = operator.displayName;
     save();
     const changed = await full('user-new-version', p2);
+    const verifierOf = (snapshot, user) =>
+      snapshot.raw.deviceUsers.find((u) => u.userId === user.deviceUserId).passwordHash;
     check(
       'user-change-invalidates-etag-and-old-password',
       changed.raw.etag !== volatile.raw.etag &&
-        !(await verifyDeviceUserPassword(changed.raw.deviceUsers[0].passwordHash, oldPassword)) &&
-        changed.row.verifierDigests[0].sha256 !== volatile.row.verifierDigests[0].sha256,
+        !(await verifyDeviceUserPassword(verifierOf(changed, operator), oldPassword)) &&
+        verifierOf(changed, operator) !== verifierOf(volatile, operator) &&
+        verifierOf(changed, administrator) === verifierOf(volatile, administrator),
     );
     const changedReceipt = db('observe');
     check(

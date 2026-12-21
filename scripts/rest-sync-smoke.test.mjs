@@ -282,3 +282,44 @@ test('legacy status probe refuses missing or noncanonical own state before any w
     assert.equal(calls.at(-1), 'ROLLBACK');
   }
 });
+
+test('CP-08 fixed-pair evidence matches both roles, scoped digests and readiness', () => {
+  const { s, expected, state } = facts();
+  expected.adminId = 'a';
+  s.deviceUsersState = 'READY';
+  Object.assign(s.deviceUsers[0], { role: 'operator', displayName: 'operator' });
+  s.deviceUsers.push({ ...s.deviceUsers[0], role: 'admin', userId: 'a', username: 'admin', displayName: 'admin' });
+  Object.assign(state.deviceUsers[0], { fixed_device_id: 'd', username: 'operator' });
+  state.deviceUsers.push({ ...state.deviceUsers[0], id: 'a', username: 'admin' });
+  state.userAssignments.push({ ...state.userAssignments[0], device_user_id: 'a' });
+  s.etag = snapshotEtag(s);
+  const row = { ...publicSnapshot(s), schemaValid: true };
+  assert.equal(evaluateSnapshot(row, expected, state).users, true);
+  assert.notEqual(snapshotEtag({ ...s, deviceUsersState: 'REVOKED' }), s.etag);
+  for (const mutate of [
+    (r) => r.body.deviceUsers.pop(),
+    (r) => (r.body.deviceUsers[0].role = 'admin'),
+    (r) => (r.body.deviceUsersState = 'NOT_READY'),
+    (r) => (r.verifierDigests[1].userId = 'u'),
+  ]) {
+    const bad = structuredClone(row);
+    mutate(bad);
+    assert.equal(evaluateSnapshot(bad, expected, state).users, false);
+  }
+});
+test('CP-08 refuses a fixed identity outside the exact test device before any cleanup', async () => {
+  const calls = [];
+  const client = {
+    async query(sql) {
+      calls.push(sql);
+      return {
+        rows: sql.startsWith('SELECT id,customer_id,fixed_device_id')
+          ? [{ fixed_device_id: 'unrelated', username: 'admin' }]
+          : [],
+      };
+    },
+  };
+  await assert.rejects(execute(client, 'cleanup', scope), /OWN_USER_SCOPE_DRIFT/);
+  assert(!calls.some((s) => /^(DELETE|INSERT|UPDATE)/.test(s)));
+  assert.equal(calls.at(-1), 'ROLLBACK');
+});

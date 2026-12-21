@@ -266,6 +266,7 @@ function entitlementToWire(code: string): string {
 }
 
 export interface SyncDeviceUserView {
+  readonly role?: 'admin' | 'operator';
   readonly userId: string;
   readonly username: string;
   readonly displayName: string;
@@ -294,6 +295,8 @@ export interface DeviceSyncSnapshot {
   readonly assignment: SyncAssignmentView | null;
   readonly device: SyncDeviceView;
   readonly license: SyncLicenseView | null;
+  /** Absent only on pre-cutover devices. Only explicit REVOKED removes local access. */
+  readonly deviceUsersState?: 'NOT_READY' | 'READY' | 'REVOKED';
   readonly deviceUsers: readonly SyncDeviceUserView[];
   readonly configuration: EffectiveConfiguration['payload'] | null;
   readonly configurationDelivery?: ConfigurationDeliveryView;
@@ -303,6 +306,7 @@ export interface DeviceSyncSnapshot {
 // ---------- 行类型与数据访问 ----------
 
 interface DeviceRow {
+  readonly deviceUserState: string;
   readonly id: string;
   readonly serialNumber: string;
   readonly model: string;
@@ -446,6 +450,7 @@ export function computeSnapshotEtag(
     configuration: snapshot.configuration,
     ...(snapshot.configurationDelivery ? { configurationDelivery: snapshot.configurationDelivery } : {}),
     device: snapshot.device,
+    deviceUsersState: snapshot.deviceUsersState,
     deviceUsers: snapshot.deviceUsers,
     license: snapshot.license,
     operationalStatus: {
@@ -520,15 +525,28 @@ async function assembleSnapshot(
     }
   }
 
-  // Device Users 域：仅本 Customer + ACTIVE 分配到本设备（租户不串线；未分配 Customer → 空）
-  const deliveredUsers = assignmentView ? await listDeviceUsersForSync(deps, assignmentView.customerId, device.id) : [];
+  // Preserve the legacy wire shape until a device is explicitly cut over.
+  const fixed = device.deviceUserState !== 'LEGACY';
+  const deliveredUsers =
+    assignmentView && device.lifecycleStatus !== 'Retired'
+      ? await listDeviceUsersForSync(deps, assignmentView.customerId, device.id, device.deviceUserState)
+      : [];
+  const deviceUsersState =
+    device.deviceUserState === 'REVOKED' ||
+    device.lifecycleStatus === 'Retired' ||
+    (device.deviceUserState === 'READY' && !assignmentView)
+      ? ('REVOKED' as const)
+      : deliveredUsers.length === 2
+        ? ('READY' as const)
+        : ('NOT_READY' as const);
   const deviceUsers: SyncDeviceUserView[] = deliveredUsers.map(
-    ({ userId, username, displayName, passwordHash, status }) => ({
+    ({ userId, username, displayName, passwordHash, status, role }) => ({
       userId,
       username,
       displayName,
       passwordHash,
       status,
+      ...(role ? { role } : {}),
     }),
   );
 
@@ -590,6 +608,7 @@ async function assembleSnapshot(
     },
     license: license ? toLicenseView(license, now) : null,
     deviceUsers,
+    ...(fixed ? { deviceUsersState } : {}),
     configuration: configuration?.payload ?? null,
     ...(configurationDelivery ? { configurationDelivery } : {}),
     operationalStatus: operational,

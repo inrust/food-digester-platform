@@ -183,7 +183,7 @@ export const PAGE_ZH_CN: Readonly<Record<string, string>> = {
   'page.29d0552d2e4c': '时长',
   'page.2a076b4dcce7': '升级包列表',
   'page.2a4080ad9f60': '运行状态',
-  'page.2a4dfcd4b8bf': '云端密码已更新。设备将在下次同步时拉取全部有效账户。请在设备上确认新密码是否生效。',
+  'page.2a4dfcd4b8bf': '云端密码已更新。两个账户均设置密码后，设备将在同步时拉取全部有效账户。请在设备上确认登录。',
   'page.2a990bdd005a': '）；请在 URL 过期前完成直传',
   'page.2b1b63de6e4a': '唯一ID',
   'page.2b398be8d2e2': '校验通过，包',
@@ -515,8 +515,7 @@ export const PAGE_ZH_CN: Readonly<Record<string, string>> = {
   'page.8df1c00436b1': '审批时间',
   'page.8e8d12dca017': '服务期内 Contract',
   'page.9019638102fb': '处理备注',
-  'page.907970494838':
-    '本页不会保存或回显新密码。请勿在原因中填写密码。若其他设备也分配了此账户，改密将同时影响这些设备。',
+  'page.907970494838': '本页不会保存或回显新密码。请勿在原因中填写密码。仅修改本机所选账户，其他设备不受影响。',
   'page.918468e7557e': '失败原因',
   'page.920160f6e04d': '尚未生成同步通知',
   'page.9272e8abe5ad': '严重度',
@@ -1375,7 +1374,7 @@ export const PAGE_EN: Readonly<Record<string, string>> = {
   'page.2a076b4dcce7': 'Firmware package list',
   'page.2a4080ad9f60': 'Running status',
   'page.2a4dfcd4b8bf':
-    'Password updated in the cloud. The next sync retrieves all active accounts. Check the new password on the device.',
+    'Password updated in the cloud. Sync delivers both accounts once both passwords are set. Check the new password on the device.',
   'page.2a990bdd005a': '); please complete the direct upload before the URL expires',
   'page.2b1b63de6e4a': 'Unique ID',
   'page.2b398be8d2e2': 'Verification passed, package',
@@ -1722,7 +1721,7 @@ export const PAGE_EN: Readonly<Record<string, string>> = {
   'page.8e8d12dca017': 'Contract within service period',
   'page.9019638102fb': 'Processing remarks',
   'page.907970494838':
-    'This page does not save or display the new password. Keep it out of the reason. The change affects every device assigned to this account.',
+    'This page does not save or display the new password. Keep it out of the reason. Only the selected account on this device will change.',
   'page.918468e7557e': 'Reason for failure',
   'page.920160f6e04d': 'No sync notification has been generated yet',
   'page.9272e8abe5ad': 'Severity',

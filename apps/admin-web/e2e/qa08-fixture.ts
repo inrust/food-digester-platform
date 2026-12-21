@@ -155,7 +155,10 @@ export const test = base.extend<{ qa08: Qa08 }>({
       };
       f.deviceUser = {
         deviceUserId: f.deviceUserId,
-        username: prefix,
+        username: 'admin',
+        role: 'admin',
+        assignedDeviceId: f.deviceId,
+        passwordConfigured: true,
         displayName: prefix,
         customerId: f.customerId,
         status: 'ACTIVE',

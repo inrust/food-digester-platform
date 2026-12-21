@@ -127,6 +127,8 @@ model UserScope {
 model Device {
   id              String   @id // 设备 ID，Onboarding 审批通过后签发
   serialNumber    String   @map("serial_number")
+  // CP-08: existing devices remain LEGACY until an explicit, per-device cutover.
+  deviceUserState String @default("LEGACY") @map("device_user_state")
   boardReleasedAt DateTime? @map("board_released_at") @db.Timestamptz
   model           String
   hardwareVersion String   @map("hardware_version")
@@ -587,7 +589,10 @@ model ConfigurationDelivery {
 
 model DeviceUser {
   id              String   @id @default(uuid())
-  customerId      String   @map("customer_id")
+  customerId      String?  @map("customer_id")
+  // Fixed username is also the device role. Only pre-assignment fixed rows can lack a customer.
+  fixedDeviceId   String?  @map("fixed_device_id")
+  bindingVersion  Int      @default(1) @map("binding_version")
   username        String
   displayName     String?  @map("display_name")
   // DEC-004@1.0.0：设备本地专用 Argon2id PHC；旧四组件仅保留兼容读取窗口，不再写入/下发
@@ -603,7 +608,8 @@ model DeviceUser {
 
   assignments DeviceUserAssignment[]
 
-  @@unique([customerId, username])
+  // Legacy customer/username uniqueness is a partial index in SQL.
+  @@unique([fixedDeviceId, username])
   @@map("device_users")
 }
 

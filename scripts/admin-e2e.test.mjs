@@ -45,7 +45,8 @@ function fixture(repeatEach = 1) {
         proof.buttons = [
           ['/customers', 'create-customer', ['PlatformSuperAdmin', 'PlatformOperator']],
           ['/sites', 'create-site', ['PlatformSuperAdmin', 'PlatformOperator']],
-          ['/device-users', 'device-user-create', ['PlatformSuperAdmin', 'CustomerAdmin']],
+          ['/device-users', 'device-user-create', []],
+          ['/device-users', 'device-user-password-reset', ['PlatformSuperAdmin', 'CustomerAdmin']],
           ['/settings', 'user-invite-open', ['PlatformSuperAdmin']],
           ['/consumables', 'consumable-request-create-open', ['PlatformSuperAdmin', 'PlatformOperator']],
           ['/licenses', 'license-create', ['PlatformSuperAdmin', 'PlatformOperator']],
@@ -89,7 +90,7 @@ test('serial and parallel repeated browser receipts are validated', () => {
     const f = fixture(repeat);
     const summary = summarizePhase(f.report, f.rows, repeat);
     assert.equal(summary.testCount, REQUIRED_TITLES.length * repeat);
-    assert.equal(summary.buttonAssertions, 33 * repeat);
+    assert.equal(summary.buttonAssertions, 37 * repeat);
   }
 });
 const probes = [

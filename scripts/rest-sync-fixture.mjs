@@ -73,10 +73,19 @@ export async function execute(client, action, scope) {
       throw Error('OWN_CONFIGURATION_SCOPE_DRIFT');
     const cfgids = configurations.map((c) => c.id);
     const userRows = await rows(
-      'SELECT id,customer_id,username,display_name,status,version,password_hash FROM device_users WHERE customer_id=ANY($1::text[]) ORDER BY username',
-      [cids],
+      'SELECT id,customer_id,fixed_device_id,username,display_name,status,version,password_hash FROM device_users WHERE customer_id=ANY($1::text[]) OR fixed_device_id=ANY($2::text[]) ORDER BY username',
+      [cids, ids],
     );
-    if (userRows.some((u) => !u.username.startsWith(scope.serial + '-'))) throw Error('OWN_USER_SCOPE_DRIFT');
+    if (
+      userRows.some((u) =>
+        u.fixed_device_id != null
+          ? !ids.includes(u.fixed_device_id) ||
+            !['admin', 'operator'].includes(u.username) ||
+            !devices.some((d) => d.id === u.fixed_device_id && d.customer_id === u.customer_id)
+          : !u.username.startsWith(scope.serial + '-'),
+      )
+    )
+      throw Error('OWN_USER_SCOPE_DRIFT');
     const uids = userRows.map((u) => u.id);
     const deviceUsers = userRows.map(({ password_hash, ...u }) => ({
       ...u,
@@ -96,7 +105,7 @@ export async function execute(client, action, scope) {
       ['license_entitlements', 'license_id=ANY($1::text[])', lids],
       ['device_configurations', 'id=ANY($1::text[])', cfgids],
       ['configuration_versions', 'configuration_id=ANY($1::text[])', cfgids],
-      ['device_users', 'customer_id=ANY($1::text[])', cids],
+      ['device_users', 'id=ANY($1::text[])', uids],
       ['device_user_assignments', 'device_user_id=ANY($1::text[])', uids],
       ['device_user_sync_receipts', 'device_id=ANY($1::text[])', ids],
     ];

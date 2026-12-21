@@ -486,15 +486,12 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
         .toBe(true);
       await page.getByTestId('device-user-filter-reset').click();
       await expect(page.getByTestId('device-user-keyword')).toHaveValue('');
-      await page.getByTestId('device-user-create').click();
-      await expect(page.getByTestId('create-password')).toBeVisible();
-      await close(page);
+      for (const id of ['create', 'disable', 'assign', 'revoke', 'edit'])
+        await expect(page.getByTestId('device-user-' + id)).toHaveCount(0);
       await page.getByTestId(`device-user-detail-${f.deviceUserId}`).click();
-      for (const action of ['password-reset', 'disable']) {
-        await page.getByTestId(`device-user-${action}`).click();
-        await expect(page.getByRole('dialog')).toBeVisible();
-        await close(page);
-      }
+      await page.getByTestId('device-user-password-reset').click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await close(page);
       break;
     default:
       throw Error(`UNBOUND_ASSERTION ${key}`);

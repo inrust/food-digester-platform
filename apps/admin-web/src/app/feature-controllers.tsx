@@ -47,14 +47,7 @@ import {
 } from '../pages/device-manage/device-manage-api.js';
 import { DeviceManagePage } from '../pages/device-manage/DeviceManagePage.js';
 import type { DeviceAssignmentView, RetirementRecordView, RotationRequestView } from '../pages/device-manage/types.js';
-import {
-  createDeviceUser,
-  fetchDeviceUsers,
-  updateDeviceUser,
-  disableDeviceUser,
-  assignDeviceUser,
-  revokeDeviceUser,
-} from '../pages/device-users/device-users-api.js';
+import { fetchDeviceUsers, updateDeviceUser } from '../pages/device-users/device-users-api.js';
 import { DeviceUsersPage, EMPTY_DEVICE_USER_FILTER } from '../pages/device-users/DeviceUsersPage.js';
 import type { DeviceUserFilter } from '../pages/device-users/DeviceUsersPage.js';
 import { useDeviceUserDetail } from '../pages/device-users/use-device-user-detail.js';
@@ -716,25 +709,7 @@ export function DeviceUsersController({
       detail={detail}
       onSelect={(id) => void openDetail(id)}
       onCloseDetail={closeDetail}
-      assignableDevices={[]}
-      onCreate={(input) => createDeviceUser(api, input, device.id)}
       onUpdate={(id, input) => updateDeviceUser(api, id, versionFor(id), input, device.id)}
-      onDisable={(id, reason) => disableDeviceUser(api, id, versionFor(id), reason, device.id)}
-      onAssign={(id, ids, reason) => assignDeviceUser(api, id, versionFor(id), ids, reason, device.id)}
-      onRevoke={async (id, ids, reason) => {
-        const result = await revokeDeviceUser(api, id, versionFor(id), ids, reason, device.id);
-        closeDetail();
-        return result;
-      }}
-      onListEligible={async () => {
-        const rows = await fetchDeviceUsers(api, { scopeDeviceId: device.id, eligible: true });
-        if (rows.some((row) => row.customerId !== customerId || row.activeDeviceCount !== 0 || row.status !== 'ACTIVE'))
-          throw deviceScopeMismatch();
-        return rows;
-      }}
-      onAssignEligible={(user, reason) =>
-        assignDeviceUser(api, user.deviceUserId, user.version, [device.id], reason, device.id)
-      }
     />
   );
 }

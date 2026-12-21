@@ -1,25 +1,19 @@
-/**
- * BE-DUSR-01 Device User 管理 API 验收（PGlite 真实 PostgreSQL）。
- *
- * 验收基准覆盖：
- * - 跨 Customer 分配失败（409）；
- * - 停用用户不进入新 Sync（listDeviceUsersForSync 仅 ACTIVE）；
- * - 通知（USERS_CHANGED Outbox 每设备一条）和审计正确（device.user.* 各一次）；
- * - 受控接收明文密码并立即派生 PHC（DEC-004）；DTO 永不返回 PHC；CustomerAdmin 租户强制。
- */
+// CP-08 / CP-09 management API acceptance against PostgreSQL (PGlite).
+import { applyDeviceUserCutover, previewDeviceUserCutover } from '@fdp/database';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, test } from 'vitest';
+import { rejects } from 'node:assert/strict';
 import { assert } from 'vitest';
 import type { PrismaClient } from '@fdp/database';
 import type { ActorContext } from '@fdp/auth';
 import {
   ADMIN_DEVICE_USER_ERROR_HTTP_STATUS,
-  USERS_CHANGED_NOTIFICATION,
   createAdminDeviceUserHandlers,
   listDeviceUsersForSync,
 } from '../src/index.js';
 import type { AdminHttpRequest } from '../src/index.js';
+import { assignDevice } from '../src/admin/device-assignment/service.js';
 import { createTestDb } from './helpers.js';
 import { assertOpenApiResponse } from './openapi-response.js';
 
@@ -68,7 +62,6 @@ function writeReq(actor: ActorContext, version: number, options: Partial<AdminHt
 
 type DataBody = { data: Record<string, unknown>; meta: Record<string, unknown> };
 type ListBody = { data: Record<string, unknown>[]; meta: Record<string, unknown> };
-type ErrorBody = { error: { code: string; message: string; requestId: string } };
 
 const DEVICE_PASSWORD = 'device-local-password';
 const DEVICE_USER_PHC =
@@ -81,7 +74,7 @@ async function plantCustomer() {
   return customer.id;
 }
 
-async function plantDevice(customerId: string, options: { lifecycle?: string; siteId?: string } = {}) {
+async function plantDevice(customerId: string | null, options: { lifecycle?: string; siteId?: string } = {}) {
   seq += 1;
   const deviceId = `dev-du-${seq}`;
   await prisma.device.create({
@@ -109,20 +102,8 @@ describe('Region/Subregion/Device 权威拓扑筛选', () => {
     });
     const matchingDevice = await plantDevice(customerId, { siteId: site.id });
     const otherDevice = await plantDevice(customerId);
-    const matchingUser = await createUser(h, customerId, `matching-${seq}`);
-    const otherUser = await createUser(h, customerId, `other-${seq}`);
-    await h.assign(
-      writeReq(superAdmin, 1, {
-        params: { deviceUserId: matchingUser.deviceUserId as string },
-        body: { deviceIds: [matchingDevice], reason: 'topology test' },
-      }),
-    );
-    await h.assign(
-      writeReq(superAdmin, 1, {
-        params: { deviceUserId: otherUser.deviceUserId as string },
-        body: { deviceIds: [otherDevice], reason: 'topology test' },
-      }),
-    );
+    const matchingUser = await legacyUser(customerId, 'matching', [matchingDevice]);
+    await legacyUser(customerId, 'other', [otherDevice]);
     for (const query of [
       { region: 'Region-DU' },
       { subregion: 'Sub-DU' },
@@ -146,344 +127,161 @@ describe('Region/Subregion/Device 权威拓扑筛选', () => {
   });
 });
 
-async function createUser(h: ReturnType<typeof handlers>, customerId: string, username?: string) {
-  const res = await h.create(
-    req(superAdmin, {
-      body: {
-        customerId,
-        username: username ?? `operator-${seq}-${Math.random().toString(36).slice(2, 6)}`,
-        displayName: '操作员',
-        password: DEVICE_PASSWORD,
-        reason: '开通',
-      },
-    }),
+async function legacyUser(customerId: string, username: string, deviceIds: string[], displayName?: string) {
+  const user = await prisma.deviceUser.create({
+    data: { customerId, username, displayName: displayName ?? null, passwordHash: DEVICE_USER_PHC },
+  });
+  for (const deviceId of deviceIds)
+    await prisma.deviceUserAssignment.create({ data: { deviceId, customerId, deviceUserId: user.id } });
+  return { deviceUserId: user.id };
+}
+
+async function fixedDevice(customerId: string) {
+  const site = await prisma.site.create({
+    data: { customerId, name: 'Fixed' + seq, region: 'CN', subregion: 'Shanghai' },
+  });
+  const deviceId = await plantDevice(customerId, { siteId: site.id });
+  await prisma.deviceAssignment.create({
+    data: { deviceId, customerId, siteId: site.id, assignedAt: NOW, assignedBy: 'admin' },
+  });
+  await prisma.device.update({ where: { id: deviceId }, data: { deviceUserState: 'NOT_READY' } });
+  const users = await prisma.deviceUser.findMany({ where: { fixedDeviceId: deviceId }, orderBy: { username: 'asc' } });
+  assert.deepEqual(
+    users.map((u) => u.username),
+    ['admin', 'operator'],
   );
-  assert.equal(res.status, 201, JSON.stringify(res.body));
-  assertOpenApiResponse('createDeviceUser', 201, res.body);
-  return (res.body as DataBody).data;
+  return { deviceId, params: { deviceUserId: users[0]!.id }, query: { scopeDeviceId: deviceId }, users };
 }
 
-async function auditCount(objectId: string, action: string) {
-  return prisma.auditLog.count({ where: { objectId, action, result: 'SUCCESS' } });
-}
-
-async function usersChangedCount(deviceId: string) {
-  const events = await prisma.outboxEvent.findMany({ where: { eventType: USERS_CHANGED_NOTIFICATION } });
-  return events.filter((e) => (e.payload as { deviceId?: string }).deviceId === deviceId).length;
-}
-
-describe('完整链路：创建→修改→分配→撤销→停用', () => {
-  test('每步 version+1、审计各一次、USERS_CHANGED 每设备一条', async () => {
-    const h = handlers();
-    const customerId = await plantCustomer();
-    const d1 = await plantDevice(customerId);
-    const d2 = await plantDevice(customerId);
-    const u = await createUser(h, customerId);
-    const userId = u.deviceUserId as string;
-    assert.equal(u.version, 1);
-    // DTO 不含验证材料
-    assert.ok(!('passwordHash' in u) && !('password' in u), 'DTO 脱敏');
-
-    // 分配两台设备（device-user:write = SuperAdmin/CustomerAdmin；Operator 无该权限）
-    const assigned = await h.assign(
-      writeReq(superAdmin, 1, { params: { deviceUserId: userId }, body: { deviceIds: [d1, d2], reason: '上岗' } }),
-    );
-    assert.equal(assigned.status, 201, JSON.stringify(assigned.body));
-    assert.equal(await usersChangedCount(d1), 1);
-    assert.equal(await usersChangedCount(d2), 1);
-    let detail = ((await h.detail(req(auditor, { params: { deviceUserId: userId } }))).body as DataBody).data;
-    assert.equal(detail.version, 2);
-    assert.equal((detail.assignments as unknown[]).length, 2);
-    const syncStates = detail.syncStates as {
-      deviceId: string;
-      entityVersion: number | null;
-      notificationStatus: string;
-      deliveredEntityVersion: number | null;
-      snapshotStatus: string;
-      deviceApplyStatus: string;
-    }[];
-    assert.equal(syncStates.find((state) => state.deviceId === d1)?.entityVersion, 2);
-    assert.equal(syncStates.find((state) => state.deviceId === d1)?.notificationStatus, 'PENDING');
-    assert.equal(syncStates.find((state) => state.deviceId === d1)?.snapshotStatus, 'NOT_SERVED');
-    assert.equal(syncStates.find((state) => state.deviceId === d1)?.deviceApplyStatus, 'NOT_REPORTED');
-
-    await (
-      prisma as unknown as {
-        deviceUserSyncReceipt: { create(args: { data: Record<string, unknown> }): Promise<unknown> };
-      }
-    ).deviceUserSyncReceipt.create({
-      data: {
-        deviceId: d1,
-        deviceUserId: userId,
-        entityVersion: 2,
-        servedAt: NOW,
-        acknowledgedAt: NOW,
-        deviceReportedLastSyncAt: NOW,
-      },
-    });
-    detail = ((await h.detail(req(auditor, { params: { deviceUserId: userId } }))).body as DataBody).data;
-    const acknowledged = (detail.syncStates as typeof syncStates).find((state) => state.deviceId === d1);
-    assert.equal(acknowledged?.deliveredEntityVersion, 2);
-    assert.equal(acknowledged?.snapshotStatus, 'ACKNOWLEDGED');
-
-    // 密码轮换 → version+1 + 两设备各再一条通知
-    const rotated = await h.update(
-      writeReq(superAdmin, 2, {
-        params: { deviceUserId: userId },
-        body: { password: 'rotated-device-password', reason: '改密' },
-      }),
-    );
-    assert.equal(rotated.status, 200);
-    assert.equal((rotated.body as DataBody).data.version, 3);
-    assert.equal(await usersChangedCount(d1), 2);
-
-    // 撤销 d1
-    const revoked = await h.revoke(
-      writeReq(superAdmin, 3, { params: { deviceUserId: userId }, body: { deviceIds: [d1], reason: '调岗' } }),
-    );
-    assert.equal(revoked.status, 200);
-    assert.equal(await usersChangedCount(d1), 3);
-    detail = ((await h.detail(req(auditor, { params: { deviceUserId: userId } }))).body as DataBody).data;
-    const history = detail.assignments as { deviceId: string; status: string; revokedAt: string | null }[];
-    const d1Rows = history.filter((a) => a.deviceId === d1);
-    assert.equal(d1Rows[0]?.status, 'REVOKED');
-    assert.equal(d1Rows[0]?.revokedAt, NOW.toISOString());
-
-    // 停用
-    const disabled = await h.disable(
-      writeReq(superAdmin, 4, { params: { deviceUserId: userId }, body: { reason: '离职' } }),
-    );
-    assert.equal(disabled.status, 200);
-    assert.equal((disabled.body as DataBody).data.status, 'DISABLED');
-    assert.equal((disabled.body as DataBody).data.version, 5);
-    assert.equal(await usersChangedCount(d2), 3, '停用通知剩余 ACTIVE 分配设备');
-
-    // 审计各恰好一次
-    assert.equal(await auditCount(customerId, 'device.user.create'), 1);
-    assert.equal(await auditCount(userId, 'device.user.assign'), 1);
-    assert.equal(await auditCount(userId, 'device.user.update'), 1);
-    assert.equal(await auditCount(userId, 'device.user.revoke'), 1);
-    assert.equal(await auditCount(userId, 'device.user.disable'), 1);
-  });
-
-  test('停用用户不进入新 Sync；停用后不可更新/新分配', async () => {
-    const h = handlers();
-    const customerId = await plantCustomer();
-    const d1 = await plantDevice(customerId);
-    const u = await createUser(h, customerId);
-    const userId = u.deviceUserId as string;
-    await h.assign(
-      writeReq(superAdmin, 1, { params: { deviceUserId: userId }, body: { deviceIds: [d1], reason: 'x' } }),
-    );
-
-    // Sync 读取路径：ACTIVE 用户含 ACTIVE 分配
-    let sync = await listDeviceUsersForSync({ client: prisma, now }, customerId, d1);
-    assert.ok(sync.some((s) => s.userId === userId));
-
-    await h.disable(writeReq(superAdmin, 2, { params: { deviceUserId: userId }, body: { reason: '停用' } }));
-    sync = await listDeviceUsersForSync({ client: prisma, now }, customerId, d1);
-    assert.ok(!sync.some((s) => s.userId === userId), '停用用户不进入新 Sync');
-
-    // 停用后不可更新/新分配
+test('CP-08 only scoped password writes survive, including for platform administrators', async () => {
+  const h = handlers();
+  const customerId = await plantCustomer();
+  const { params, query, users, deviceId } = await fixedDevice(customerId);
+  const peer = await fixedDevice(customerId);
+  const body = { password: DEVICE_PASSWORD, reason: '首次设置' };
+  const valid = { params, query, body };
+  for (const actor of [
+    auditor,
+    operator,
+    { ...superAdmin, actorType: 'customer' as const, customerId, roles: ['CustomerViewer'] as const },
+  ]) {
+    assert.equal((await h.update(writeReq(actor, 1, valid))).status, 403);
+  }
+  assert.equal((await h.update(req(undefined, valid))).status, 401);
+  const foreign: ActorContext = {
+    ...superAdmin,
+    actorType: 'customer',
+    customerId: await plantCustomer(),
+    roles: ['CustomerAdmin'],
+  };
+  assert.equal((await h.update(writeReq(foreign, 1, valid))).status, 404);
+  assert.equal((await h.update(writeReq(superAdmin, 1, { ...valid, query: peer.query }))).status, 404);
+  assert.equal((await h.update(writeReq(superAdmin, 1, { params, body }))).status, 400);
+  assert.equal((await h.update(req(superAdmin, valid))).status, 400);
+  for (const patch of [
+    { role: 'operator' },
+    { username: 'other' },
+    { displayName: 'other' },
+    { passwordHash: DEVICE_USER_PHC },
+    { verifierSalt: 'x' },
+    { deviceId: peer.deviceId },
+    { password: ' ' },
+    { reason: '' },
+  ]) {
+    assert.equal((await h.update(writeReq(superAdmin, 1, { params, query, body: { ...body, ...patch } }))).status, 400);
+  }
+  for (const scope of [query, {}]) {
     assert.equal(
       (
-        await h.update(
-          writeReq(superAdmin, 3, { params: { deviceUserId: userId }, body: { displayName: 'x', reason: 'x' } }),
+        await h.create(
+          req(superAdmin, { query: scope, body: { username: 'admin', customerId, password: DEVICE_PASSWORD } }),
         )
       ).status,
       409,
     );
-    assert.equal(
-      (
-        await h.assign(
-          writeReq(superAdmin, 3, { params: { deviceUserId: userId }, body: { deviceIds: [d1], reason: 'x' } }),
-        )
-      ).status,
-      409,
-    );
-    // 重复停用 → 409
-    assert.equal(
-      (await h.disable(writeReq(superAdmin, 3, { params: { deviceUserId: userId }, body: { reason: 'x' } }))).status,
-      409,
-    );
-  });
-});
-
-describe('安全与冲突', () => {
-  test('受控 password 可用；预计算 Hash/冻结前四组件被拒；空密码 400；用户名唯一 409', async () => {
-    const h = handlers();
-    const customerId = await plantCustomer();
-    const created = await h.create(
-      req(superAdmin, {
-        body: { customerId, username: 'op-x', password: DEVICE_PASSWORD },
-      }),
-    );
-    assert.equal(created.status, 201);
-    const precomputed = await h.create(
-      req(superAdmin, {
-        body: { customerId, username: 'op-precomputed', password: DEVICE_PASSWORD, passwordHash: DEVICE_USER_PHC },
-      }),
-    );
-    assert.equal(precomputed.status, 400);
-    assert.equal((precomputed.body as ErrorBody).error.code, 'VALIDATION_FAILED');
-    assert.equal(
-      (await h.create(req(superAdmin, { body: { customerId, username: 'op-y', password: '' } }))).status,
-      400,
-    );
-    // 用户名唯一
-    const u = await createUser(h, customerId, 'dup-name');
-    const dup = await h.create(
-      req(superAdmin, { body: { customerId, username: 'dup-name', password: DEVICE_PASSWORD } }),
-    );
-    assert.equal(dup.status, 409);
-    // 冻结前四组件 → 400
-    assert.equal(
-      (
-        await h.update(
-          writeReq(superAdmin, 1, {
-            params: { deviceUserId: u.deviceUserId as string },
-            body: { verifierValue: 'legacy', reason: 'x' },
-          }),
-        )
-      ).status,
-      400,
-    );
-  });
-
-  test('跨 Customer 分配失败且全成或全败；部分撤销无 ACTIVE → 409 回滚；If-Match 漂移 409', async () => {
-    const h = handlers();
-    const customerId = await plantCustomer();
-    const otherCustomer = await plantCustomer();
-    const d1 = await plantDevice(customerId);
-    const cross = await plantDevice(otherCustomer);
-    const u = await createUser(h, customerId);
-    const userId = u.deviceUserId as string;
-
-    // 跨 Customer 分配 → 409 零写入零通知
-    const crossAssign = await h.assign(
-      writeReq(superAdmin, 1, { params: { deviceUserId: userId }, body: { deviceIds: [d1, cross], reason: 'x' } }),
-    );
-    assert.equal(crossAssign.status, 409);
-    assert.equal(await prisma.deviceUserAssignment.count({ where: { deviceUserId: userId } }), 0, '全部回滚');
-    assert.equal(await usersChangedCount(d1), 0);
-    assert.equal(await auditCount(userId, 'device.user.assign'), 0);
-
-    // 正常分配 d1
-    await h.assign(
-      writeReq(superAdmin, 1, { params: { deviceUserId: userId }, body: { deviceIds: [d1], reason: 'x' } }),
-    );
-    // 重复 ACTIVE 分配（部分唯一索引兜底）→ 409
-    assert.equal(
-      (
-        await h.assign(
-          writeReq(superAdmin, 2, { params: { deviceUserId: userId }, body: { deviceIds: [d1], reason: 'x' } }),
-        )
-      ).status,
-      409,
-    );
-    // 部分撤销无 ACTIVE（d2 未分配）→ 409 且 d1 仍 ACTIVE
-    const d2 = await plantDevice(customerId);
-    const partial = await h.revoke(
-      writeReq(superAdmin, 2, { params: { deviceUserId: userId }, body: { deviceIds: [d1, d2], reason: 'x' } }),
-    );
-    assert.equal(partial.status, 409);
-    assert.equal(
-      await prisma.deviceUserAssignment.count({ where: { deviceUserId: userId, deviceId: d1, status: 'ACTIVE' } }),
-      1,
-      '全成或全败：回滚',
-    );
-    // If-Match 漂移 → 409 VERSION_CONFLICT
-    const stale = await h.disable(writeReq(superAdmin, 1, { params: { deviceUserId: userId }, body: { reason: 'x' } }));
-    assert.equal(stale.status, 409);
-    assert.equal((stale.body as ErrorBody).error.code, 'VERSION_CONFLICT');
-    // 缺 If-Match / 缺原因 → 400
-    assert.equal(
-      (await h.disable(req(superAdmin, { params: { deviceUserId: userId }, body: { reason: 'x' } }))).status,
-      400,
-    );
-    assert.equal(
-      (await h.disable(writeReq(superAdmin, 2, { params: { deviceUserId: userId }, body: {} }))).status,
-      400,
-    );
-  });
-});
-
-describe('租户隔离与权限', () => {
-  test('CustomerAdmin 只能管理自身 Customer；跨 Customer 404；未认证 401；Viewer 写 403', async () => {
-    const h = handlers();
-    const customerId = await plantCustomer();
-    const otherCustomer = await plantCustomer();
-    const u = await createUser(h, customerId);
-    const userId = u.deviceUserId as string;
-    const customerAdmin: ActorContext = {
-      ...superAdmin,
-      actorId: 'ca-1',
-      actorType: 'customer',
-      roles: ['CustomerAdmin'],
-      customerId,
-    };
-    const otherAdmin: ActorContext = { ...customerAdmin, actorId: 'ca-2', customerId: otherCustomer };
-    const viewer: ActorContext = { ...customerAdmin, actorId: 'cv-1', roles: ['CustomerViewer'] };
-
-    // CustomerAdmin 创建强制本 Customer（入参他 Customer 被覆盖）
-    const forced = await h.create(
-      req(customerAdmin, {
-        body: { customerId: otherCustomer, username: 'op-ca', password: DEVICE_PASSWORD },
-      }),
-    );
-    assert.equal(forced.status, 201);
-    assert.equal((forced.body as DataBody).data.customerId, customerId, '租户强制本 Customer');
-    // 本 Customer 读写放行；跨 Customer 详情/停用 → 404
-    assert.equal((await h.detail(req(customerAdmin, { params: { deviceUserId: userId } }))).status, 200);
-    assert.equal((await h.detail(req(otherAdmin, { params: { deviceUserId: userId } }))).status, 404);
-    assert.equal(
-      (await h.disable(writeReq(otherAdmin, 1, { params: { deviceUserId: userId }, body: { reason: 'x' } }))).status,
-      404,
-    );
-    // 列表租户隔离
-    const otherList = await h.list(req(otherAdmin, {}));
-    assert.ok(!(otherList.body as ListBody).data.some((r) => r.deviceUserId === userId));
-    // CustomerViewer 只读：写 403
-    assert.equal(
-      (await h.disable(writeReq(viewer, 1, { params: { deviceUserId: userId }, body: { reason: 'x' } }))).status,
-      403,
-    );
-    const ownList = await h.list(req(viewer, {}));
-    assert.equal(ownList.status, 200);
-    assert.ok((ownList.body as ListBody).data.some((row) => row.deviceUserId === userId));
-    assert.ok((ownList.body as ListBody).data.every((row) => row.customerId === customerId));
-    assert.equal((await h.detail(req(viewer, { params: { deviceUserId: userId } }))).status, 200);
-    const foreignUser = await createUser(h, otherCustomer);
-    assert.equal(
-      (await h.detail(req(viewer, { params: { deviceUserId: foreignUser.deviceUserId as string } }))).status,
-      404,
-    );
-    const foreignFilter = await h.list(req(viewer, { query: { customerId: otherCustomer } }));
-    assert.equal(foreignFilter.status, 200);
-    assert.ok((foreignFilter.body as ListBody).data.every((row) => row.customerId === customerId));
-    // 隐藏按钮之外，直接调用全部写入口仍拒绝。
-    assert.equal(
-      (await h.create(req(viewer, { body: { customerId, username: 'viewer-write', password: DEVICE_PASSWORD } })))
-        .status,
-      403,
-    );
-    for (const mutate of [h.update, h.assign, h.revoke]) {
+    for (const action of [h.assign, h.revoke, h.disable]) {
+      const fields = action === h.disable ? {} : { deviceIds: [peer.deviceId] };
       assert.equal(
-        (await mutate(writeReq(viewer, 1, { params: { deviceUserId: userId }, body: { reason: 'x' } }))).status,
-        403,
+        (await action(writeReq(superAdmin, 1, { query: scope, params, body: { ...fields, reason: 'test' } }))).status,
+        409,
       );
     }
-    // Operator 无 device-user 权限（DEC-012）：读/写均 403
-    assert.equal((await h.list(req(operator, {}))).status, 403);
-    assert.equal(
-      (await h.create(req(operator, { body: { customerId, username: 'op-z', password: DEVICE_PASSWORD } }))).status,
-      403,
-    );
-    // Auditor 只读放行
-    assert.equal((await h.list(req(auditor, {}))).status, 200);
-    // 未认证 401
-    assert.equal((await h.list(req(undefined, {}))).status, 401);
+  }
+  const eligible = await h.list(req(superAdmin, { query: { ...query, eligible: 'true' } }));
+  assert.deepEqual((eligible.body as ListBody).data, []);
+  await rejects(
+    prisma.deviceUserAssignment.create({
+      data: { deviceId: peer.deviceId, deviceUserId: params.deviceUserId, customerId },
+    }),
+  );
+  await rejects(prisma.deviceUser.create({ data: { customerId, fixedDeviceId: deviceId, username: 'third' } }));
+  await rejects(prisma.deviceUser.create({ data: { customerId, fixedDeviceId: deviceId, username: 'admin' } }));
+  assert.deepEqual(
+    await prisma.deviceUser.findMany({ where: { fixedDeviceId: deviceId }, orderBy: { username: 'asc' } }),
+    users,
+  );
+  await rejects(prisma.deviceUser.delete({ where: { id: params.deviceUserId } }));
+  await rejects(prisma.deviceUser.update({ where: { id: params.deviceUserId }, data: { fixedDeviceId: null } }));
+  const written = await h.update(writeReq(superAdmin, 1, valid));
+  assert.equal(written.status, 200);
+  assertOpenApiResponse('updateDeviceUser', 200, written.body);
+  assert.equal((written.body as DataBody).data.passwordConfigured, true);
+  assert.equal((await h.update(writeReq(superAdmin, 1, valid))).status, 409);
+  const logs = await prisma.auditLog.findMany({ where: { objectId: params.deviceUserId } });
+  assert.sameMembers(
+    logs.map((l) => l.result),
+    ['SUCCESS', 'FAILURE'],
+  );
+  assert.isTrue(
+    logs.every((l) => l.actorId === superAdmin.actorId && JSON.stringify(l.beforeValue).includes(deviceId)),
+  );
+  assert.notInclude(JSON.stringify(logs), DEVICE_PASSWORD);
+  assert.notInclude(JSON.stringify(logs), '$argon2id$');
+  await prisma.device.update({ where: { id: deviceId }, data: { lifecycleStatus: 'Retired' } });
+  assert.equal((await h.update(writeReq(superAdmin, 2, valid))).status, 409);
+  assert.equal(await prisma.deviceUser.count({ where: { fixedDeviceId: deviceId, passwordHash: { not: null } } }), 0);
+  assert.equal(await prisma.deviceUserAssignment.count({ where: { deviceId, status: 'ACTIVE' } }), 0);
+});
+test('CP-08 migration inventories conflicts, rolls back the batch and never resets rotated credentials', async () => {
+  const customerId = await plantCustomer();
+  const first = await plantDevice(customerId),
+    second = await plantDevice(customerId);
+  const { deviceUserId } = await legacyUser(customerId, 'Admin', [first, second]);
+  const ids = [first, second].sort();
+  const plan = await previewDeviceUserCutover(prisma, ids);
+  assert.isTrue(plan.every((d) => d.legacy[0]?.shared && d.legacy[0]?.nameConflict));
+  assert.notInclude(JSON.stringify(plan), DEVICE_USER_PHC);
+  assert.equal(
+    (
+      await handlers().update(
+        writeReq(superAdmin, 1, {
+          params: { deviceUserId },
+          query: { scopeDeviceId: first },
+          body: { password: DEVICE_PASSWORD, reason: 'old' },
+        }),
+      )
+    ).status,
+    409,
+  );
+  await rejects(applyDeviceUserCutover(prisma, plan, [ids[0]!], 'reviewer'));
+  assert.deepEqual(await previewDeviceUserCutover(prisma, ids), plan);
+  const single = plan.filter((d) => d.id === first);
+  await applyDeviceUserCutover(prisma, single, [first], 'reviewer');
+  assert.lengthOf(await listDeviceUsersForSync({ client: prisma }, customerId, second), 1);
+  assert.lengthOf(await listDeviceUsersForSync({ client: prisma }, customerId, first), 0);
+  const read = () => prisma.deviceUser.findMany({ where: { fixedDeviceId: first }, orderBy: { id: 'asc' } });
+  const pair = await read();
+  assert.lengthOf(pair, 2);
+  assert.isTrue(pair.every((u) => !u.passwordHash));
+  await prisma.deviceUser.update({
+    where: { id: pair[0]!.id },
+    data: { passwordHash: DEVICE_USER_PHC, version: { increment: 1 } },
   });
+  const rotated = await read();
+  await applyDeviceUserCutover(prisma, single, [first], 'reviewer');
+  assert.deepEqual(await read(), rotated);
+  await rejects(applyDeviceUserCutover(prisma, plan, ids, 'reviewer'));
+  assert.equal((await previewDeviceUserCutover(prisma, [second]))[0]!.deviceUserState, 'LEGACY');
 });
 
 describe('契约一致性', () => {
@@ -501,15 +299,7 @@ describe('契约一致性', () => {
       assert.equal(catalog.get(code), status, `${code} 与 CT-05 目录不一致`);
     }
     const api = loadJson('admin-device-user-api.json');
-    const h = handlers();
-    const customerId = await plantCustomer();
-    const u = await createUser(h, customerId);
-    assert.deepEqual(Object.keys(u).sort(), [...api.components.schemas.DeviceUserFields.required].sort());
-    // 脱敏：DB 行有 PHC，DTO 无
-    const row = await prisma.deviceUser.findFirst({ where: { id: u.deviceUserId as string } });
-    assert.match(row?.passwordHash ?? '', /^\$argon2id\$v=19\$m=32768,t=3,p=1\$/);
-    assert.isNull(row?.verifierValue, '不再写冻结前 verifierValue');
-    assert.ok(!JSON.stringify(u).includes(row?.passwordHash ?? '__missing__'), 'DTO 不含 PHC');
+    assert.deepEqual(api.components.schemas.DeviceUserFields.properties.role.enum, ['admin', 'operator']);
   });
 
   test('admin/device-user 模块无任何 AWS 依赖', () => {
@@ -529,32 +319,10 @@ test('A/T04 R10 客户名称按已授权的持久化归属读取，与账号及�
   const displayName = '夜班操作账号';
   await prisma.customer.update({ where: { id: customerId }, data: { name: customerName } });
 
-  const created = await h.create(
-    req(superAdmin, {
-      body: { customerId, username: 't04-night', displayName, password: DEVICE_PASSWORD },
-    }),
-  );
-  assert.equal(created.status, 201);
-  assertOpenApiResponse('createDeviceUser', 201, created.body);
-  const deviceUserId = (created.body as DataBody).data.deviceUserId as string;
-  const params = { deviceUserId };
-  const stored = await prisma.deviceUser.findUniqueOrThrow({ where: { id: deviceUserId } });
-  assert.equal(stored.customerId, customerId);
-  assert.equal(stored.displayName, displayName);
-
   const deviceId = await plantDevice(customerId);
-  assert.equal(
-    (
-      await h.assign(
-        writeReq(superAdmin, 1, {
-          params,
-          body: { deviceIds: [deviceId], reason: 'T04 归属回归' },
-        }),
-      )
-    ).status,
-    201,
-  );
-  const foreignUser = await createUser(h, foreignId, 't04-foreign');
+  const params = await legacyUser(customerId, 't04-night', [deviceId], displayName);
+  const { deviceUserId } = params;
+  const foreignUser = await legacyUser(foreignId, 't04-foreign', []);
   const viewer: ActorContext = {
     ...superAdmin,
     actorType: 'customer',
@@ -607,146 +375,16 @@ test('A/T04 R10 客户名称按已授权的持久化归属读取，与账号及�
   assert.equal((legacyDetail.body as DataBody).data.customerId, customerId);
 });
 
-test('B/T07 R10 R17 device scope isolates details and makes create plus assignment retryable', async () => {
-  const h = handlers();
-  const customerId = await plantCustomer();
-  const deviceId = await plantDevice(customerId);
-  const sameCustomerPeer = await plantDevice(customerId);
-  const otherCustomer = await plantCustomer();
-  const foreignDevice = await plantDevice(otherCustomer);
-  const admin: ActorContext = { ...superAdmin, actorType: 'customer', roles: ['CustomerAdmin'], customerId };
-  const viewer: ActorContext = { ...admin, roles: ['CustomerViewer'] };
-  const query = { scopeDeviceId: deviceId };
-  const body = { username: 't07-rollback', displayName: 'T07 account display', password: DEVICE_PASSWORD };
-
-  await prisma.$executeRawUnsafe(`CREATE FUNCTION t07_fail_assignment() RETURNS trigger LANGUAGE plpgsql AS $$
-    BEGIN
-      IF EXISTS (SELECT 1 FROM device_users WHERE id = NEW.device_user_id AND username = 't07-rollback')
-        THEN RAISE EXCEPTION 'controlled assignment failure';
-      END IF;
-      RETURN NEW;
-    END $$`);
-  await prisma.$executeRawUnsafe(`CREATE TRIGGER t07_fail_assignment BEFORE INSERT ON device_user_assignments
-    FOR EACH ROW EXECUTE FUNCTION t07_fail_assignment()`);
-  try {
-    assert.equal((await h.create(req(admin, { query, body }))).status, 500);
-    assert.equal(await prisma.deviceUser.count({ where: { customerId, username: body.username } }), 0);
-  } finally {
-    await prisma.$executeRawUnsafe('DROP TRIGGER t07_fail_assignment ON device_user_assignments');
-    await prisma.$executeRawUnsafe('DROP FUNCTION t07_fail_assignment()');
-  }
-
-  const created = await h.create(req(admin, { query, body }));
-  assert.equal(created.status, 201, JSON.stringify(created.body));
-  assertOpenApiResponse('createDeviceUser', created.status, created.body);
-  const data = (created.body as DataBody).data;
-  assert.equal(data.assignedDeviceId, deviceId);
-  const id = data.deviceUserId as string;
-  const params = { deviceUserId: id };
-  assert.equal(await prisma.deviceUserAssignment.count({ where: { deviceUserId: id, deviceId, status: 'ACTIVE' } }), 1);
-  assert.equal(
-    await prisma.outboxEvent.count({ where: { aggregateId: id, eventType: USERS_CHANGED_NOTIFICATION } }),
-    1,
-  );
-  assert.equal((await h.create(req(admin, { query, body }))).status, 409);
-  assert.equal((await h.create(req(viewer, { query, body }))).status, 403);
-
-  const peer = { scopeDeviceId: sameCustomerPeer };
-  const foreign = { scopeDeviceId: foreignDevice };
-  assert.equal((await h.list(req(viewer, { query: foreign }))).status, 404);
-  assert.equal((await h.detail(req(viewer, { params, query: peer }))).status, 404);
-  assert.equal(
-    (
-      await h.update(
-        writeReq(admin, 1, { params, query: peer, body: { displayName: 'unauthorized', reason: 'fixture' } }),
-      )
-    ).status,
-    404,
-  );
-  assert.equal(
-    (await h.revoke(writeReq(admin, 1, { params, query, body: { deviceIds: [sameCustomerPeer], reason: 'fixture' } })))
-      .status,
-    404,
-  );
-  assert.equal((await h.list(req(viewer, { query: { ...peer, eligible: 'true' } }))).status, 403);
-  const candidates = await h.list(req(admin, { query: { ...peer, eligible: 'true' } }));
-  assert.equal(candidates.status, 200);
-  assert.deepInclude((candidates.body as ListBody).data[0], { deviceUserId: id, activeDeviceCount: 0 });
-
-  const assigned = await h.assign(
-    writeReq(admin, 1, { params, query: peer, body: { deviceIds: [sameCustomerPeer], reason: 'fixture' } }),
-  );
-  assert.equal(assigned.status, 201, JSON.stringify(assigned.body));
-  const detail = await h.detail(req(viewer, { params, query }));
-  assert.equal(detail.status, 200, JSON.stringify(detail.body));
-  assertOpenApiResponse('getDeviceUser', detail.status, detail.body);
-  assert.equal((detail.body as DataBody).data.displayName, body.displayName);
-  assert.equal(((detail.body as DataBody).data.assignments as { deviceId: string }[])[0]?.deviceId, deviceId);
-  assert.lengthOf((detail.body as DataBody).data.assignments as unknown[], 1);
-  assert.lengthOf((detail.body as DataBody).data.syncStates as unknown[], 1);
-  const scopedList = await h.list(req(viewer, { query }));
-  assert.deepInclude((scopedList.body as ListBody).data[0], { activeDeviceCount: 1, customerId, deviceUserId: id });
-
-  const revoke = { params, query, body: { deviceIds: [deviceId], reason: 'Remove from this device only' } };
-  assert.equal((await h.revoke(writeReq(admin, 1, revoke))).status, 409);
-  assert.equal((await h.revoke(writeReq(admin, 2, revoke))).status, 200);
-  assert.equal((await h.detail(req(viewer, { params, query }))).status, 404);
-  assert.equal((await prisma.deviceUser.findUniqueOrThrow({ where: { id } })).status, 'ACTIVE');
-  assert.equal(
-    await prisma.deviceUserAssignment.count({
-      where: { deviceUserId: id, deviceId: sameCustomerPeer, status: 'ACTIVE' },
-    }),
-    1,
-  );
-  assert.equal(
-    (await h.disable(writeReq(admin, 3, { params, query: peer, body: { reason: 'Disable account everywhere' } })))
-      .status,
-    200,
-  );
-  assert.equal((await prisma.deviceUser.findUniqueOrThrow({ where: { id } })).status, 'DISABLED');
-});
-
-test('CP-09 转客后残留的分配不向新客户的设备投递改密通知，同一客户共享的有效分配仍各收到一条', async () => {
-  const h = handlers();
-  const customerId = await plantCustomer();
-  const [deviceId, shared, transferred] = await Promise.all([
-    plantDevice(customerId),
-    plantDevice(customerId),
-    plantDevice(customerId),
-  ]);
-  const params = { deviceUserId: (await createUser(h, customerId)).deviceUserId as string };
-  const assigned = await h.assign(
-    writeReq(superAdmin, 1, {
-      params,
-      body: { deviceIds: [deviceId, shared, transferred], reason: '分配' },
-    }),
-  );
-  assert.equal(assigned.status, 201);
-  await prisma.device.update({ where: { id: transferred }, data: { customerId: await plantCustomer() } });
-  const rotated = await h.update(
-    writeReq(superAdmin, 2, {
-      query: { scopeDeviceId: deviceId },
-      params,
-      body: { password: 'cp09-test-rotation', reason: '定期轮换' },
-    }),
-  );
-  assert.equal(rotated.status, 200);
-  assert.equal(await usersChangedCount(deviceId), 2);
-  assert.equal(await usersChangedCount(shared), 2);
-  assert.equal(await usersChangedCount(transferred), 1);
-});
-
 test('CP-09 改密后旧版确认不能充当新版交付，时间相同时按版本判断通知和快照', async () => {
   const h = handlers();
   const customerId = await plantCustomer();
-  const deviceId = await plantDevice(customerId);
-  const query = { scopeDeviceId: deviceId };
-  const created = await h.create(
-    req(superAdmin, { query, body: { username: 'cp09-status', password: DEVICE_PASSWORD } }),
+  const { deviceId, query, params } = await fixedDevice(customerId);
+  const { deviceUserId } = params;
+  assert.equal(
+    (await h.update(writeReq(superAdmin, 1, { query, params, body: { password: DEVICE_PASSWORD, reason: 'initial' } })))
+      .status,
+    200,
   );
-  assert.equal(created.status, 201);
-  const deviceUserId = (created.body as DataBody).data.deviceUserId as string;
-  const params = { deviceUserId };
   const state = async () => {
     const res = await h.detail(req(superAdmin, { query, params }));
     assert.equal(res.status, 200);
@@ -758,7 +396,7 @@ test('CP-09 改密后旧版确认不能充当新版交付，时间相同时按�
       id: 'cp09-z-old',
       deviceId,
       deviceUserId,
-      entityVersion: 1,
+      entityVersion: 2,
       servedAt: NOW,
       acknowledgedAt: NOW,
       deviceReportedLastSyncAt: NOW,
@@ -766,30 +404,30 @@ test('CP-09 改密后旧版确认不能充当新版交付，时间相同时按�
   });
   assert.equal((await state()).snapshotStatus, 'ACKNOWLEDGED');
   const result = await h.update(
-    writeReq(superAdmin, 1, { params, query, body: { password: 'cp09-new-credential', reason: '轮换' } }),
+    writeReq(superAdmin, 2, { params, query, body: { password: 'cp09-new-credential', reason: '轮换' } }),
   );
   assert.equal(result.status, 200);
   const pending = await state();
-  assert.equal(pending.entityVersion, 2);
+  assert.equal(pending.entityVersion, 3);
   assert.equal(pending.snapshotStatus, 'NOT_SERVED');
   assert.isNull(pending.deliveredEntityVersion);
   assert.isNull(pending.snapshotServedAt);
   assert.isNull(pending.deviceReportedLastSyncAt);
   assert.equal(pending.deviceApplyStatus, 'NOT_REPORTED');
   await prisma.deviceUserSyncReceipt.create({
-    data: { id: 'cp09-a-new', deviceId, deviceUserId, entityVersion: 2, servedAt: NOW },
+    data: { id: 'cp09-a-new', deviceId, deviceUserId, entityVersion: 3, servedAt: NOW },
   });
   const events = await prisma.outboxEvent.findMany({ where: { aggregateId: deviceUserId } });
   for (const event of events) {
     const version = (event.payload as { entityVersion: number }).entityVersion;
     await prisma.outboxEvent.update({
       where: { id: event.id },
-      data: { id: version === 1 ? 'cp09-z-event' : 'cp09-a-event', createdAt: NOW },
+      data: { id: version === 2 ? 'cp09-z-event' : 'cp09-a-event', createdAt: NOW },
     });
   }
   const served = await state();
-  assert.equal(served.entityVersion, 2);
-  assert.equal(served.deliveredEntityVersion, 2);
+  assert.equal(served.entityVersion, 3);
+  assert.equal(served.deliveredEntityVersion, 3);
   assert.equal(served.snapshotStatus, 'SERVED');
   assert.equal(served.deviceApplyStatus, 'NOT_REPORTED');
 });
@@ -797,15 +435,7 @@ test('CP-09 改密后旧版确认不能充当新版交付，时间相同时按�
 test('CP-09 误将新密码或验证材料填进原因时审计遮蔽，正常原因保留', async () => {
   const h = handlers();
   const customerId = await plantCustomer();
-  const query = { scopeDeviceId: await plantDevice(customerId) };
-  const created = await h.create(
-    req(superAdmin, {
-      query,
-      body: { username: 'cp09-audit', password: DEVICE_PASSWORD, reason: '复制了 ' + DEVICE_PASSWORD },
-    }),
-  );
-  assert.equal(created.status, 201);
-  const params = { deviceUserId: (created.body as DataBody).data.deviceUserId as string };
+  const { params, query } = await fixedDevice(customerId);
   for (const [index, reason] of ['误填 cp09-private-audit-1', '误填 ' + DEVICE_USER_PHC, '定期轮换'].entries()) {
     const version = index + 1;
     const result = await h.update(
@@ -814,7 +444,100 @@ test('CP-09 误将新密码或验证材料填进原因时审计遮蔽，正常�
     assert.equal(result.status, 200);
   }
   const rows = await prisma.auditLog.findMany({ where: { customerId, objectType: 'deviceUser' } });
-  assert.lengthOf(rows, 4);
-  assert.equal(rows.filter((r) => r.reason === '[REDACTED]').length, 3);
+  assert.lengthOf(rows, 3);
+  assert.equal(rows.filter((r) => r.reason === '[REDACTED]').length, 2);
   assert.equal(rows.filter((r) => r.reason === '定期轮换').length, 1);
+});
+
+test('CP-08 首次分配和同客换站保留两份凭据，真实转客后重新设置，隔离旧回执', async () => {
+  const deviceId = await plantDevice(null, { lifecycle: 'Onboarded' });
+  await prisma.device.update({ where: { id: deviceId }, data: { deviceUserState: 'NOT_READY' } });
+  const accounts = () =>
+    prisma.deviceUser.findMany({ where: { fixedDeviceId: deviceId }, orderBy: { username: 'asc' } });
+  const pair = await accounts();
+  const h = handlers(),
+    query = { scopeDeviceId: deviceId };
+  const list = async () => ((await h.list(req(superAdmin, { query }))).body as ListBody).data;
+  const initialCustomer = await plantCustomer();
+  const assign = async (customerId: string, siteName: string, seconds: number) => {
+    const site = await prisma.site.create({ data: { customerId, name: siteName } });
+    const input = { deviceId, customerId, siteId: site.id };
+    const at = () => new Date(NOW.getTime() + seconds * 1000);
+    await assignDevice(prisma, superAdmin, input, at);
+    await assignDevice(prisma, superAdmin, input, at);
+  };
+  await assign(initialCustomer, 'first', -3);
+  assert.sameMembers(
+    (await list()).map((u) => u.deviceUserId),
+    pair.map((u) => u.id),
+  );
+  const set = async (id: string, version: number) => {
+    const result = await h.update(
+      writeReq(superAdmin, version, {
+        query,
+        params: { deviceUserId: id },
+        body: { password: DEVICE_PASSWORD + version, reason: 'setup' },
+      }),
+    );
+    assert.equal(result.status, 200);
+  };
+  for (const user of pair) await set(user.id, 1);
+  const previous = await accounts();
+  await assign(initialCustomer, 'second', -2);
+  assert.deepEqual(await accounts(), previous);
+  await prisma.deviceUserSyncReceipt.create({
+    data: { deviceId, deviceUserId: pair[0]!.id, entityVersion: 2, servedAt: NOW },
+  });
+  const currentCustomer = await plantCustomer();
+  await assign(currentCustomer, 'third', -1);
+  const current = await accounts();
+  assert.lengthOf(current, 2);
+  assert.isTrue(current.every((u) => u.customerId === currentCustomer && u.version === 3 && !u.passwordHash));
+  assert.isTrue((await list()).every((u) => !u.passwordConfigured));
+  const detail = await h.detail(req(superAdmin, { query, params: { deviceUserId: pair[0]!.id } }));
+  assertOpenApiResponse('getDeviceUser', 200, detail.body);
+  const state = ((detail.body as DataBody).data.syncStates as Record<string, unknown>[])[0]!;
+  assert.equal(state.notificationStatus, 'NOT_REQUESTED');
+  assert.equal(state.snapshotStatus, 'NOT_SERVED');
+  await set(current[0]!.id, 3);
+  assert.lengthOf(await listDeviceUsersForSync({ client: prisma }, currentCustomer, deviceId), 0);
+  await set(current[1]!.id, 3);
+  const delivered = await listDeviceUsersForSync({ client: prisma }, currentCustomer, deviceId);
+  assert.lengthOf(delivered, 2);
+  assert.isFalse(delivered.some((u) => previous.some((p) => p.passwordHash === u.passwordHash)));
+});
+
+test('CP-08 损坏的设备验证值或缺失分配不会触发单账户交付', async () => {
+  const customerId = await plantCustomer();
+  const { deviceId, users } = await fixedDevice(customerId);
+  const read = () => listDeviceUsersForSync({ client: prisma }, customerId, deviceId);
+  await prisma.deviceUser.updateMany({ where: { fixedDeviceId: deviceId }, data: { passwordHash: DEVICE_USER_PHC } });
+  await prisma.device.update({ where: { id: deviceId }, data: { deviceUserState: 'READY' } });
+  assert.lengthOf(await read(), 2);
+  await prisma.deviceUser.update({
+    where: { id: users[1]!.id },
+    data: { passwordHash: '$argon2id$v=19$m=32768,t=3,p=1$AA$AA' },
+  });
+  assert.deepEqual(await read(), []);
+  await prisma.deviceUser.update({ where: { id: users[1]!.id }, data: { passwordHash: DEVICE_USER_PHC } });
+  await prisma.deviceUserAssignment.updateMany({
+    where: { deviceId, deviceUserId: users[1]!.id },
+    data: { status: 'REVOKED', revokedAt: NOW },
+  });
+  assert.deepEqual(await read(), []);
+});
+
+test('CP-08 预建账户不能单独删除，临时设备可在同一事务完整清理', async () => {
+  const deviceId = await plantDevice(null, { lifecycle: 'Onboarded' });
+  await prisma.device.update({ where: { id: deviceId }, data: { deviceUserState: 'NOT_READY' } });
+  const where = { fixedDeviceId: deviceId };
+  const plan = await previewDeviceUserCutover(prisma, [deviceId]);
+  assert.isTrue(plan[0]!.unassigned);
+  await rejects(prisma.deviceUser.deleteMany({ where }));
+  assert.equal(await prisma.deviceUser.count({ where }), 2);
+  await prisma.$transaction(async (tx) => {
+    await tx.deviceUser.deleteMany({ where });
+    await tx.device.delete({ where: { id: deviceId } });
+  });
+  assert.equal(await prisma.deviceUser.count({ where }), 0);
 });

@@ -19,6 +19,8 @@ import {
 } from '@fdp/auth';
 import { createHeartbeatHandler } from '../src/index.js';
 import type { ValidatedMessage } from '../src/index.js';
+import { createAdminDeviceUserHandlers } from '../../cloud-api/src/admin/device-user/handler.js';
+import { assignDevice } from '../../cloud-api/src/admin/device-assignment/service.js';
 import { createTestDb } from '../../cloud-api/test/helpers.js';
 
 const NOW = new Date('2026-08-28T08:00:00Z');
@@ -302,6 +304,66 @@ describe('createHeartbeatHandler（BE-IOT-04）', () => {
     );
     assert.isFalse(second.onboardingTransitioned);
     assert.equal(second.stateApplied, 'updated');
+  });
+
+  test('CP-08 首次心跳建账后分配客户，设置并轮换正式密码，后续心跳保留标识和密码', async () => {
+    const ctx = await plantDevice({
+      lifecycleStatus: 'OnboardingApproved',
+      certificateStatus: 'PENDING_CLAIM',
+      withPackage: true,
+    });
+    const { customerId, deviceId } = ctx;
+    const admin = {
+      actorId: 'cp08',
+      username: 'cp08',
+      actorType: 'platform',
+      roles: ['PlatformSuperAdmin'],
+      customerId: null,
+      tokenUse: 'access',
+    } as const;
+    await handler()(
+      heartbeatMessage(ctx, { seq: 1, ts: '2026-08-28T07:55:00.000Z', lifecycleStatus: 'OnboardingApproved' }),
+    );
+    const read = () => prisma.deviceUser.findMany({ where: { fixedDeviceId: deviceId }, orderBy: { username: 'asc' } });
+    const initial = await read();
+    assert.deepEqual(
+      initial.map((u) => u.username),
+      ['admin', 'operator'],
+    );
+    const site = await prisma.site.create({ data: { customerId, name: 'CP-08' } });
+    await assignDevice(prisma, admin, { deviceId, customerId, siteId: site.id }, now);
+    const api = createAdminDeviceUserHandlers({ client: prisma, now });
+    for (const [index, account] of [...initial, initial[0]!].entries()) {
+      const status = await api.update({
+        actor: admin,
+        requestId: 'set-' + index,
+        params: { deviceUserId: account.id },
+        query: { scopeDeviceId: deviceId },
+        headers: { 'If-Match': index === 2 ? '2' : '1' },
+        body: { password: 'local-credential-' + index, reason: 'setup' },
+      });
+      assert.equal(status.status, 200);
+    }
+    const before = await read();
+    assert.deepEqual(
+      before.map((u) => u.id),
+      initial.map((u) => u.id),
+    );
+    assert.deepEqual(
+      before.map((u) => u.version),
+      [3, 2],
+    );
+    const repeated = await handler()(
+      heartbeatMessage(ctx, { seq: 2, ts: '2026-08-28T07:56:00.000Z', lifecycleStatus: 'Assigned' }),
+    );
+    assert.isFalse(repeated.onboardingTransitioned);
+    assert.isTrue(
+      (await read()).every(
+        (u, i) =>
+          u.id === before[i]?.id && u.passwordHash === before[i]?.passwordHash && u.version === before[i]?.version,
+      ),
+    );
+    assert.lengthOf(await read(), 2);
   });
 
   test('首次心跳副作用失败后，同一 receipt 重试仍可完成 Onboarding', async () => {

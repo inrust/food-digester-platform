@@ -191,16 +191,11 @@ test('任务 06 客户只读账号仅见静态合约摘要，直接打开详情�
   expect(reads).toEqual([]);
 });
 
-test('B/T07 R10 R17 创建并分配可重试，解除当前设备不等于停用账号', async ({ page }) => {
+test('B/T07 R10 R17 CP-08 同客户双设备固定账户互不混用', async ({ page }) => {
   await seedSession(page, 'CustomerAdmin', { customerId });
   await page.setViewportSize({ width: 375, height: 900 });
   await routeP0Apis(page);
   const calls: { method: string; scope: string | null }[] = [];
-  const assigned = new Set([peerId]);
-  let created = false;
-  let failCreate = true;
-  let version = 1;
-  let disabled = false;
   await page.route('**/api/v1/admin/devices/*', (route) => {
     const id = new URL(route.request().url()).pathname.split('/').at(-1);
     return json(route, {
@@ -213,51 +208,22 @@ test('B/T07 R10 R17 创建并分配可重试，解除当前设备不等于停用
     const scope = url.searchParams.get('scopeDeviceId');
     calls.push({ method: request.method(), scope });
     if (scope !== deviceId && scope !== peerId) return json(route, fault, 404);
-    const user = { ...account, version, status: disabled ? 'DISABLED' : 'ACTIVE' };
+    expect(request.method()).toBe('GET');
+    const prefix = scope === peerId ? 'peer' : 'self';
+    const users = ['admin', 'operator'].map((role) => ({
+      ...account,
+      username: role,
+      role,
+      displayName: null,
+      deviceUserId: prefix + '-' + role,
+      assignedDeviceId: scope,
+      passwordConfigured: role === 'admin',
+    }));
+    if (url.pathname.endsWith('/device-users')) return json(route, { data: users });
+    const user = users.find((u) => url.pathname.endsWith('/' + u.deviceUserId));
+    if (!user) return json(route, fault, 404);
     const assignment = { assignmentId: 't07-a', deviceId: scope, status: 'ACTIVE', assignedAt: at, revokedAt: null };
-    if (url.pathname.endsWith('/assignments/revoke')) {
-      expect(request.postDataJSON().deviceIds).toEqual([scope]);
-      expect(request.headers()['if-match']).toBe(String(version));
-      assigned.delete(scope);
-      version++;
-      return json(route, { data: { deviceUserId: account.deviceUserId, deviceIds: [scope] } });
-    }
-    if (url.pathname.endsWith('/assignments')) {
-      expect(request.postDataJSON().deviceIds).toEqual([scope]);
-      expect(request.headers()['if-match']).toBe(String(version));
-      assigned.add(scope);
-      version++;
-      return json(
-        route,
-        { data: { deviceUserId: account.deviceUserId, deviceIds: [scope], assignments: [assignment] } },
-        201,
-      );
-    }
-    if (url.pathname.endsWith('/disable')) {
-      expect(request.headers()['if-match']).toBe(String(version));
-      disabled = true;
-      version++;
-      return json(route, { data: { ...user, status: 'DISABLED', version } });
-    }
-    if (request.method() === 'POST') {
-      expect(created).toBe(false);
-      expect(request.postDataJSON().customerId).toBe(customerId);
-      if (failCreate) {
-        failCreate = false;
-        return json(route, { error: { code: 'CONFLICT', message: 'fixture assignment failed' } }, 409);
-      }
-      created = true;
-      assigned.add(scope);
-      return json(route, { data: { ...user, assignedDeviceId: scope } }, 201);
-    }
-    if (url.pathname.endsWith('/du-t07')) {
-      return assigned.has(scope) && created
-        ? json(route, { data: { ...user, assignments: [assignment], syncStates: [] } })
-        : json(route, fault, 404);
-    }
-    if (url.searchParams.get('eligible') === 'true')
-      return json(route, { data: created && !assigned.has(scope) ? [{ ...user, activeDeviceCount: 0 }] : [] });
-    return json(route, { data: created && assigned.has(scope) ? [user] : [] });
+    return json(route, { data: { ...user, assignments: [assignment], syncStates: [] } });
   });
 
   await page.goto('/device-users');
@@ -266,48 +232,19 @@ test('B/T07 R10 R17 创建并分配可重试，解除当前设备不等于停用
   await page.goto(`/devices/manage?deviceId=${deviceId}`);
   await page.getByTestId('manage-device-users').click();
   await expect(page.getByTestId('device-user-device-scope')).toContainText(p0Device.serialNumber);
-  await page.getByTestId('device-user-create').click();
-  const create = page.getByTestId('device-user-create-dialog');
-  await create.getByTestId('create-username').fill(account.username);
-  await create.getByTestId('create-display-name').fill(account.displayName);
-  await create.getByTestId('create-password').fill('device-fixture-password');
-  await create.getByTestId('create-user-submit').click();
-  await expect(create.getByRole('alert')).toContainText('fixture assignment failed');
-  await expect(create.getByTestId('create-username')).toHaveValue(account.username);
-  expect(await layoutViolations(page)).toEqual([]);
-  await expect(create.getByTestId('create-password')).toHaveValue('');
-  await create.getByTestId('create-password').fill('device-fixture-password');
-  await create.getByTestId('create-user-submit').click();
-  await expect(page.getByTestId('action-notice')).toContainText('已创建并分配');
-  await page.getByTestId('device-user-detail-du-t07').click();
-  await expect(page.getByTestId('detail-customer')).toHaveText(account.customerName);
-  await expect(page.getByTestId('device-user-assignments')).not.toContainText(peerHardwareId);
-
-  await page.getByTestId('device-user-revoke').click();
-  const revoke = page.getByTestId('device-user-revoke-dialog');
-  await expect(revoke).toContainText('解除当前设备分配');
-  await expect(revoke).not.toContainText(peerHardwareId);
-  await revoke.getByTestId('revoke-reason').fill('fixture removal');
-  await revoke.getByTestId('revoke-submit').click();
-  await expect(page.getByTestId('device-user-empty')).toBeVisible();
-  expect(assigned.has(peerId)).toBe(true);
-  expect(disabled).toBe(false);
-
-  await page.getByTestId('device-user-assign-existing').click();
-  await page.getByTestId('existing-device-user').selectOption(account.deviceUserId);
-  await page.getByTestId('existing-device-reason').fill('fixture reassignment');
-  await page.getByTestId('assign-existing-submit').click();
-  await expect(page.getByTestId('device-user-row-du-t07')).toBeVisible();
-
-  await page.goto(`/device-users?deviceId=${peerId}&deviceUserId=du-t07`);
-  await expect(page.getByTestId('device-user-detail')).toBeVisible();
+  await page.getByTestId('device-user-detail-self-operator').click();
+  await expect(page.getByTestId('device-user-password-reset')).toHaveText('设置密码');
+  await expect(page.getByTestId('device-user-detail')).toContainText('operator');
+  for (const id of ['create', 'edit', 'disable', 'assign', 'assign-existing', 'revoke']) {
+    await expect(page.getByTestId('device-user-' + id)).toHaveCount(0);
+  }
+  await page.goto(`/device-users?deviceId=${peerId}&deviceUserId=self-operator`);
+  await expect(page.getByTestId('device-user-detail-peer-admin')).toBeVisible();
+  await expect(page.getByTestId('device-user-password-reset')).toHaveCount(0);
+  await page.getByTestId('device-user-detail-peer-admin').click();
   await expect(page.getByTestId('device-user-assignments')).toContainText(peerHardwareId);
-  await page.getByTestId('device-user-disable').click();
-  const disable = page.getByTestId('confirm-dialog');
-  await expect(disable).toContainText('所有已分配设备');
-  await disable.getByRole('textbox').fill('fixture account disable');
-  await disable.getByRole('button', { name: /停用/ }).click();
-  await expect(page.getByTestId('device-user-detail')).toContainText('已停用');
+  await expect(page.getByTestId('device-user-detail')).toContainText('admin');
+  expect(await layoutViolations(page)).toEqual([]);
   expect(calls.every((call) => call.scope === deviceId || call.scope === peerId)).toBe(true);
 });
 

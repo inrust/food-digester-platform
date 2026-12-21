@@ -252,7 +252,8 @@ export async function completeOnboardingOnFirstHeartbeat(
       // 原子条件更新：并发首个 Heartbeat 仅一个生效
       const { count } = await devices(tx).updateMany({
         where: { id: device.id, lifecycleStatus: 'OnboardingApproved' },
-        data: { lifecycleStatus: 'Onboarded' },
+        // CP-08: the state change creates the pair in the same transaction (fdp_bind_device_users).
+        data: { lifecycleStatus: 'Onboarded', deviceUserState: 'NOT_READY' },
       });
       if (count !== 1) throw new ConcurrentCompletion();
 

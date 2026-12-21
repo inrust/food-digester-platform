@@ -25,3 +25,4 @@ export { observeContractLoad } from './contract-load-observation.js';
 export * from './live-image-authority.js';
 export * from './live-image-io.js';
 export * from './ota-app-release.js';
+export * from './device-user-cutover.js';

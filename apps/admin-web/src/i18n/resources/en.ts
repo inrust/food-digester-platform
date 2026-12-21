@@ -476,6 +476,13 @@ export const EN: Readonly<Record<string, string>> = {
   'cmpT07.openDeviceUsers': 'Manage device users',
   'cmpT07.chooseDeviceUsers': 'Choose a device, then open Device Users from its management details.',
   'cmpT07.assignExisting': 'Assign an existing account',
+  'deviceAccounts.hint':
+    'Each device has an admin and an operator account. Set both passwords before the device can sync the pair.',
+  'deviceAccounts.password': 'Cloud password',
+  'deviceAccounts.legacy': 'Legacy, read only',
+  'deviceAccounts.set': 'Set',
+  'deviceAccounts.unset': 'Not set',
+  'deviceAccounts.setup': 'Set password',
   'cmpT07.accountWideEdits':
     'Editing, resetting the password, or disabling this account affects all its assigned devices.',
   'cmpT07.disableAccount': 'Disable the entire account',

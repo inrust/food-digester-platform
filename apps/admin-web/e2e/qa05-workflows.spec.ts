@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { test } from './qa05-fixture.js';
-import { seedSession, json, routeFe11To15Apis, dashboard, jwt } from './qa05-api-fixtures.js';
+import { seedSession, json, routeFe11To15Apis, dashboard, jwt, p0Device } from './qa05-api-fixtures.js';
 import type { Role } from './qa05-api-fixtures.js';
 
 const ROLES: Role[] = ['PlatformSuperAdmin', 'PlatformOperator', 'Auditor', 'CustomerAdmin', 'CustomerViewer'];
@@ -93,14 +93,45 @@ for (const role of ROLES)
       await page.goto('/devices/manage?deviceId=dev-p0');
       await page.getByTestId('manage-device-users').click();
       await expect(page).toHaveURL(/\/device-users\?deviceId=dev-p0$/);
-      await expect(page.getByTestId('device-user-create')).toBeEnabled();
+      await expect(page.getByTestId('device-account-policy')).toBeVisible();
       await expect.poll(() => deviceUserReads.length).toBe(readsBeforeSettings + 1);
     }
+    const at = '2026-12-21T09:00:00Z';
+    const account = {
+      deviceUserId: 'qa05-operator',
+      username: 'operator',
+      role: 'operator',
+      passwordConfigured: true,
+      assignedDeviceId: p0Device.id,
+      customerId: p0Device.customer.id,
+      displayName: null,
+      status: 'ACTIVE',
+      version: 2,
+      createdAt: at,
+      updatedAt: at,
+      activeDeviceCount: 1,
+    };
+    await page.route('**/api/v1/admin/device-users**', (route) => {
+      const url = new URL(route.request().url());
+      expect(url.searchParams.get('scopeDeviceId')).toBe(p0Device.id);
+      return json(route, {
+        data: url.pathname.endsWith('/device-users')
+          ? [account]
+          : {
+              ...account,
+              assignments: [
+                { assignmentId: 'a', deviceId: p0Device.id, status: 'ACTIVE', assignedAt: at, revokedAt: null },
+              ],
+              syncStates: [],
+            },
+      });
+    });
     const buttons = [];
     for (const [path, id, allowed, hidden] of [
       ['/customers', 'create-customer', platform.slice(0, 2), true],
       ['/sites', 'create-site', platform.slice(0, 2), true],
-      ['/device-users', 'device-user-create', ['PlatformSuperAdmin', 'CustomerAdmin'], true],
+      ['/device-users', 'device-user-create', [], true],
+      ['/device-users', 'device-user-password-reset', ['PlatformSuperAdmin', 'CustomerAdmin'], true],
       ['/settings', 'user-invite-open', ['PlatformSuperAdmin'], false],
       ['/consumables', 'consumable-request-create-open', platform.slice(0, 2), false],
       ['/licenses', 'license-create', platform.slice(0, 2), true],
@@ -115,6 +146,10 @@ for (const role of ROLES)
           ? `${path}?deviceId=dev-p0`
           : path,
       );
+      if (path === '/device-users') {
+        await page.getByTestId('device-user-detail-qa05-operator').click();
+        await expect(page.getByTestId('device-user-detail')).toBeVisible();
+      }
       const button = page.getByTestId(id);
       if (allowed.includes(role)) await expect(button).toBeEnabled();
       else if (hidden) await expect(button).toHaveCount(0);
