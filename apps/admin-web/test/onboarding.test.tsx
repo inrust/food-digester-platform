@@ -112,6 +112,23 @@ test('CSR 申请详情展示公钥指纹供管理员线下核验', () => {
   assert.equal(screen.getByTestId('detail-csr-fingerprint').textContent, fingerprint);
 });
 
+test('主板复用审批显示原整机和本次申请指纹，仅旧版放行展示生产记录', () => {
+  const fingerprint = 'b'.repeat(64);
+  for (const productionRecord of [null, 'BUILD-B-01']) {
+    const request = makeRequest({
+      publicKeyFingerprint: fingerprint,
+      boardReuse: { sourceDeviceId: 'previous-unit', productionRecord },
+    });
+    const { unmount } = renderPanel({ detail: { kind: 'ready', request } });
+    assert.ok(screen.getByText('previous-unit'));
+    assert.equal(screen.getByTestId('detail-csr-fingerprint').textContent, fingerprint);
+    assert.ok(screen.getByTestId('approve-button'));
+    if (productionRecord) assert.ok(screen.getByText(productionRecord));
+    else assert.isNull(screen.queryByText('新整机生产记录编号'));
+    unmount();
+  }
+});
+
 test('详情：TIMED_OUT 显示超时状态与原因且不可审批', () => {
   renderPanel({
     detail: {
@@ -146,6 +163,24 @@ test('批准：确认后提交并跳转设备详情（携带序列号，不伪�
   });
   assert.equal(calls.approved[0]?.version, 1);
   assert.deepEqual(calls.navigated, ['/devices/manage?serialNumber=SN-2026-001']);
+});
+
+test('主板复用批准后和从已批准记录进入业务分配时，均定位本次申请的整机 ID', async () => {
+  const user = userEvent.setup();
+  const pending = makeRequest({ boardReuse: { sourceDeviceId: 'old-unit', productionRecord: null } });
+  const approved = { ...pending, status: 'APPROVED' as const, deviceId: 'new-unit' };
+  const path = '/devices/manage?serialNumber=SN-2026-001&deviceId=new-unit';
+  const first = renderPanel({
+    detail: { kind: 'ready', request: pending },
+    onApprove: async () => approved,
+  });
+  await user.click(screen.getByTestId('approve-button'));
+  await user.click(screen.getByRole('button', { name: '确认批准' }));
+  await waitFor(() => assert.deepEqual(first.navigated, [path]));
+  first.unmount();
+  const history = renderPanel({ detail: { kind: 'ready', request: approved } });
+  await user.click(screen.getByTestId('onboarding-business-assignment'));
+  assert.deepEqual(history.navigated, [path]);
 });
 
 test('CMP-12 拒绝提交包含必填原因和当前版本', async () => {

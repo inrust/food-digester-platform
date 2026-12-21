@@ -272,7 +272,7 @@ export function DeviceManageController({
   readonly onNavigate: Navigate;
 }) {
   const deviceId = uniqueQueryId(search, 'deviceId');
-  const serialNumber = deviceId === null ? uniqueQueryId(search, 'serialNumber') : null;
+  const serialNumber = uniqueQueryId(search, 'serialNumber');
   const [device, setDevice] = useState<DeviceView | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<unknown>();
@@ -299,13 +299,17 @@ export function DeviceManageController({
     setAssignmentsError(undefined);
     try {
       if (deviceId === '' || serialNumber === '') throw deviceScopeMismatch();
-      const resolvedId =
-        deviceId ??
-        (
+      let resolvedId = deviceId;
+      if (resolvedId === null) {
+        // Legacy links only have a serial. Never guess between multiple units sharing a board.
+        const matches = (
           await collectAll((cursor) =>
             fetchDevices(api, { serialNumber, customerId: session.customerId }, { cursor, limit: 100 }),
           )
-        ).find((candidate) => candidate.serialNumber === serialNumber)?.id;
+        ).filter((candidate) => candidate.serialNumber === serialNumber);
+        if (matches.length !== 1) throw deviceScopeMismatch();
+        resolvedId = matches[0]!.id;
+      }
       if (generation !== loadGeneration.current) return;
       if (!resolvedId) throw deviceScopeMismatch();
       const [detail, history] = await Promise.allSettled([

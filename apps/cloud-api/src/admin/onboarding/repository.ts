@@ -16,7 +16,7 @@ export type AdminOnboardingStatus = (typeof ADMIN_ONBOARDING_STATUSES)[number];
 
 interface BoardReuseReference {
   readonly sourceDeviceId: string;
-  readonly productionRecord: string;
+  readonly productionRecord: string | null;
 }
 
 export interface AdminOnboardingRequestRecord {
@@ -50,6 +50,7 @@ export type CertificateProvisioningStatus =
 export interface AdminOnboardingRequestDto {
   readonly resetAwaitingSubmission?: boolean;
   readonly boardReuse?: BoardReuseReference;
+  readonly deviceId?: string;
   readonly requestId: string;
   readonly serialNumber: string;
   readonly publicKeyFingerprint?: string | null;
@@ -70,6 +71,7 @@ export interface AdminOnboardingRequestDto {
 export function toDto(record: AdminOnboardingRequestRecord): AdminOnboardingRequestDto {
   return {
     requestId: record.id,
+    ...(record.deviceId ? { deviceId: record.deviceId } : {}),
     ...(record.boardReuseRelease ? { boardReuse: record.boardReuseRelease } : {}),
     serialNumber: record.serialNumber,
     ...(record.publicKeyFingerprint ? { publicKeyFingerprint: record.publicKeyFingerprint } : {}),

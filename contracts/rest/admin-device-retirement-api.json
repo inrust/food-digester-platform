@@ -117,7 +117,7 @@
         "tags": ["admin"],
         "operationId": "releaseDeviceBoard",
         "summary": "放行退役设备的主板用于新整机",
-        "description": "仅 PlatformSuperAdmin。",
+        "description": "仅 PlatformSuperAdmin。退役确认且云端停证完成后，按原设备的主板序列号放行一次新整机接入申请。无需请求体，重复调用只返回已有放行状态。新申请仍需审批。",
         "security": [
           {
             "CognitoJwt": []
@@ -134,16 +134,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BoardReuseReleaseInput"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "主板复用状态",
@@ -380,28 +370,8 @@
       "CognitoJwt": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" }
     },
     "schemas": {
-      "BoardReuseReleaseInput": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["productionRecord", "publicKeyFingerprint", "reason"],
-        "properties": {
-          "productionRecord": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200
-          },
-          "publicKeyFingerprint": {
-            "type": "string",
-            "pattern": "^[A-Fa-f0-9]{64}$"
-          },
-          "reason": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 500
-          }
-        }
-      },
       "BoardReuseRelease": {
+        "description": "旧版放行保留生产记录、预核验公钥指纹和原因。一键放行时这三项为 null，实际公钥指纹随接入申请保存。",
         "type": "object",
         "additionalProperties": false,
         "required": [
@@ -417,16 +387,16 @@
         ],
         "properties": {
           "productionRecord": {
-            "type": "string",
+            "type": ["string", "null"],
             "minLength": 1,
             "maxLength": 200
           },
           "publicKeyFingerprint": {
-            "type": "string",
+            "type": ["string", "null"],
             "pattern": "^[A-Fa-f0-9]{64}$"
           },
           "reason": {
-            "type": "string",
+            "type": ["string", "null"],
             "minLength": 1,
             "maxLength": 500
           },

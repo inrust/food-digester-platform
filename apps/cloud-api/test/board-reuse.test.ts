@@ -185,55 +185,89 @@ test('retire A, authorize the board, and onboard B with its own certificate and 
       },
     });
     const req = { actor: admin, headers: {}, params: { deviceId: old.deviceId }, requestId: 'retire' };
-    const release = {
-      ...req,
-      body: {
-        productionRecord: 'BUILD-B-01',
-        reason: 'Verified new unit and its public key',
-        publicKeyFingerprint: inspectCsr(b.csrPem).fingerprint,
-      },
-    };
     expect((await submit(b.csrPem, '2026-12-01')).status).toBe(409);
     expect((await retirement.retire({ ...req, body: { reason: 'Dismantled', confirm: true } })).status).toBe(200);
-    expect((await retirement.releaseBoard(release)).status).toBe(409);
+    expect((await retirement.releaseBoard(req)).status).toBe(409);
     expect((await retirement.forceComplete({ ...req, body: { reason: 'Board removed' } })).status).toBe(500);
-    expect((await retirement.releaseBoard(release)).status).toBe(409);
+    expect((await retirement.releaseBoard(req)).status).toBe(409);
     failDeactivation = false;
     expect((await retirement.forceComplete({ ...req, body: { reason: 'Board removed' } })).status).toBe(200);
     expect(certificateStatuses.get(old.certificateId)).toBe('INACTIVE');
 
-    expect(
-      (await retirement.releaseBoard({ ...release, actor: { ...admin, roles: ['PlatformOperator'] } })).status,
-    ).toBe(403);
-    expect(
-      (
-        await retirement.releaseBoard({
-          ...release,
-          body: { ...release.body, publicKeyFingerprint: inspectCsr(a.csrPem).fingerprint },
-        })
-      ).status,
-    ).toBe(409);
-    const initialRelease = await retirement.releaseBoard({
-      ...release,
-      body: { ...release.body, publicKeyFingerprint: 'f'.repeat(64) },
-    });
-    expect(initialRelease.status).toBe(200);
+    expect((await retirement.releaseBoard({ ...req, actor: { ...admin, roles: ['PlatformOperator'] } })).status).toBe(
+      403,
+    );
+    expect((await retirement.boardReuse(req)).body).toMatchObject({ data: { eligible: true, release: null } });
     expect((await submit(b.csrPem, '2026-12-01')).status).toBe(409);
-    const released = await retirement.releaseBoard(release);
-    expect(released).toMatchObject({ status: 200, body: { data: { eligible: true, release: { claimedAt: null } } } });
+    // Never silently ignore a fingerprint sent by an outdated admin client.
+    expect((await retirement.releaseBoard({ ...req, body: { publicKeyFingerprint: 'f'.repeat(64) } })).status).toBe(
+      400,
+    );
+    const released = await retirement.releaseBoard(req);
+    expect(released).toMatchObject({
+      status: 200,
+      body: {
+        data: {
+          serialNumber,
+          eligible: false,
+          release: {
+            sourceDeviceId: old.deviceId,
+            releasedBy: admin.actorId,
+            productionRecord: null,
+            publicKeyFingerprint: null,
+            reason: null,
+            claimedAt: null,
+            requests: [],
+          },
+        },
+      },
+    });
     assertOpenApiResponse('releaseDeviceBoard', released.status, released.body);
-    expect((await retirement.releaseBoard(release)).status).toBe(200);
+    expect(await retirement.releaseBoard({ ...req, body: {} })).toEqual(released);
+    expect((await submit('invalid CSR', '2026-12-01')).status).toBe(400);
     expect((await submit(a.csrPem, '2026-12-01')).status).toBe(409);
+    expect((await retirement.boardReuse(req)).body).toMatchObject({
+      data: { release: { claimedAt: null, requests: [] } },
+    });
     const submissions = await Promise.all([submit(b.csrPem, '2026-12-01'), submit(b.csrPem, '2026-12-01')]);
     expect(submissions.map((result) => result.status).sort()).toEqual([201, 409]);
     const bRequest = (submissions.find((item) => item.status === 201)?.body as { requestId: string }).requestId;
+    const pending = await createAdminOnboardingHandlers({ client: prisma, now }).detail({
+      actor: admin,
+      headers: {},
+      params: { requestId: bRequest },
+      requestId: 'read-pending',
+    });
+    expect(pending).toMatchObject({
+      status: 200,
+      body: {
+        data: {
+          status: 'PENDING',
+          publicKeyFingerprint: inspectCsr(b.csrPem).fingerprint,
+          boardReuse: { sourceDeviceId: old.deviceId, productionRecord: null },
+          certificateProvisioningStatus: 'NOT_STARTED',
+        },
+      },
+    });
+    assertOpenApiResponse('getOnboardingRequest', pending.status, pending.body);
+    expect(await prisma.device.count({ where: { serialNumber } })).toBe(1);
+    expect((await retirement.releaseBoard(req)).body).toMatchObject({
+      data: { eligible: false, release: { requests: [{ id: bRequest, status: 'PENDING' }] } },
+    });
+    expect(
+      await prisma.auditLog.count({
+        where: { action: 'device.retire.board_reuse_release', objectId: old.deviceId, result: 'SUCCESS' },
+      }),
+    ).toBe(1);
     expect((await poll(bRequest, a)).status).toBe(401);
     expect((await poll(bRequest, b)).body).toEqual({ status: 'PENDING' });
-    expect((await Promise.all([approve(bRequest), approve(bRequest)])).map((result) => result.status).sort()).toEqual([
-      200, 409,
-    ]);
+    const reviews = await Promise.all([approve(bRequest), approve(bRequest)]);
+    expect(reviews.map((result) => result.status).sort()).toEqual([200, 409]);
+    const approved = reviews.find((result) => result.status === 200)!;
+    assertOpenApiResponse('approveOnboardingRequest', approved.status, approved.body);
     expect((await poll(aRequest, a)).body).toEqual({ status: 'REJECTED', reason: 'DEVICE_RETIRED' });
     const replacement = await issueAndClaim(bRequest, b, aRequest);
+    expect(approved.body).toMatchObject({ data: { deviceId: replacement.deviceId } });
     expect(replacement.deviceId).not.toBe(old.deviceId);
     expect(replacement.certificateId).not.toBe(old.certificateId);
     expect(certificateStatuses.get(replacement.certificateId)).toBe('ACTIVE');
@@ -293,6 +327,44 @@ test('retire A, authorize the board, and onboard B with its own certificate and 
       operationalStatus: priorState.operationalStatus,
     });
     expect(await prisma.deviceStateHistory.count({ where: { deviceId: old.deviceId } })).toBeGreaterThanOrEqual(3);
+  } finally {
+    await prisma.$disconnect();
+    await pg.close();
+  }
+}, 60_000);
+
+test('an existing unclaimed release retains its verified key and production record', async () => {
+  const { pg, prisma } = await createTestDb();
+  try {
+    const serialNumber = 'BOARD-LEGACY-0001';
+    const form = { serialNumber, model: 'BNX-100', hardwareVersion: '1', manufacturer: 'Bio-Nexa' };
+    const expected = csrFixture(serialNumber);
+    const evidence = {
+      productionRecord: 'BUILD-B-01',
+      publicKeyFingerprint: inspectCsr(expected.csrPem).fingerprint,
+      reason: 'Verified before upgrade',
+      releasedBy: admin.actorId,
+      releasedAt: new Date('2026-12-05'),
+    };
+    const source = await prisma.device.create({
+      data: {
+        ...form,
+        id: 'legacy-unit',
+        manufactureDate: new Date('2026-01-01'),
+        lifecycleStatus: 'Retired',
+        boardReleasedAt: evidence.releasedAt,
+        boardReuseRelease: { create: { ...evidence, serialNumber } },
+      },
+    });
+    const handler = createOnboardingRequestHandler({ client: prisma });
+    const submit = (csrPem: string) =>
+      handler({ headers: {}, body: { ...form, csrPem, manufactureDate: '2026-01-01' }, requestId: 'apply' });
+    expect((await submit(csrFixture(serialNumber).csrPem)).status).toBe(409);
+    expect((await submit(expected.csrPem)).status).toBe(201);
+    expect(await prisma.boardReuseRelease.findUnique({ where: { sourceDeviceId: source.id } })).toMatchObject({
+      ...evidence,
+      claimedAt: expect.any(Date),
+    });
   } finally {
     await prisma.$disconnect();
     await pg.close();

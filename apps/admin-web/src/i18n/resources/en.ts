@@ -562,9 +562,8 @@ export const EN: Readonly<Record<string, string>> = {
   'boardReuse.requests': 'New unit onboarding requests',
   'boardReuse.waiting': 'Waiting for the new unit to apply',
   'boardReuse.action': 'Release board for a new unit',
-  'boardReuse.confirm': 'Confirm release',
-  'boardReuse.cancel': 'Cancel',
+  'boardReuse.hint':
+    'After release, the new unit can apply with this board serial number. Admin approval is still required.',
   'boardReuse.refresh': 'Refresh board reuse status',
-  'boardReuse.amend': 'Correct release details',
   'boardReuse.sourceDevice': 'Previous unit deviceId',
 } as const;

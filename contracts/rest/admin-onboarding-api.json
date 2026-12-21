@@ -344,6 +344,11 @@
         "additionalProperties": false,
         "description": "申请 DTO 仅暴露 CSR 公钥指纹，不包含 CSR 或私钥",
         "properties": {
+          "deviceId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "审批后关联的整机 ID，用于区分同一主板序列号对应的新旧整机"
+          },
           "requestId": {
             "type": "string",
             "minLength": 1
@@ -412,7 +417,7 @@
             "required": ["sourceDeviceId", "productionRecord"],
             "properties": {
               "sourceDeviceId": { "type": "string" },
-              "productionRecord": { "type": "string" }
+              "productionRecord": { "type": ["string", "null"] }
             }
           },
           "publicKeyFingerprint": {

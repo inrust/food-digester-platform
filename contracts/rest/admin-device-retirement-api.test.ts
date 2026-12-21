@@ -43,6 +43,17 @@ test('retire/force-complete 端点齐备且 Cognito 认证；响应码齐备', (
   }
 });
 
+test('主板放行无需请求体，旧版核验资料允许为空', () => {
+  const release = doc.paths['/api/v1/admin/devices/{deviceId}/retire/board-reuse'].post;
+  assert.equal(release.operationId, 'releaseDeviceBoard');
+  assert.deepEqual(release.security, [{ CognitoJwt: [] }]);
+  assert.equal(release.requestBody, undefined);
+  const fields = doc.components.schemas.BoardReuseRelease.properties;
+  for (const field of ['productionRecord', 'publicKeyFingerprint', 'reason']) {
+    assert.deepEqual(fields[field].type, ['string', 'null']);
+  }
+});
+
 test('请求体封闭：retire 强制原因 + confirm 恒 true；视图封闭且通知枚举正确', () => {
   const retireReq = doc.components.schemas.RetireRequest;
   assert.deepEqual(retireReq.required.sort(), ['confirm', 'reason']);

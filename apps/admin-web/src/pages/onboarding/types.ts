@@ -7,9 +7,10 @@ export type OnboardingStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'TIMED_OUT'
 
 export interface OnboardingRequestView {
   readonly requestId: string;
+  readonly deviceId?: string;
   readonly resetAwaitingSubmission?: boolean;
   readonly serialNumber: string;
-  readonly boardReuse?: { readonly sourceDeviceId: string; readonly productionRecord: string };
+  readonly boardReuse?: { readonly sourceDeviceId: string; readonly productionRecord: string | null };
   readonly publicKeyFingerprint?: string | null;
   readonly submittedBy: string;
   readonly model: string;

@@ -303,9 +303,10 @@ model OnboardingRequest {
 model BoardReuseRelease {
   sourceDeviceId       String    @id @map("source_device_id")
   serialNumber         String    @map("serial_number")
-  productionRecord     String    @map("production_record")
-  publicKeyFingerprint String    @map("public_key_fingerprint")
-  reason               String
+  // Only legacy releases have pre-verified details. New CSRs belong to the application.
+  productionRecord     String?   @map("production_record")
+  publicKeyFingerprint String?   @map("public_key_fingerprint")
+  reason               String?
   releasedBy           String    @map("released_by")
   releasedAt           DateTime  @map("released_at") @db.Timestamptz
   claimedAt            DateTime? @map("claimed_at") @db.Timestamptz

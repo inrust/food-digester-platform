@@ -7,7 +7,7 @@ import { translate } from '../../i18n/i18n.js';
  * - 详情：设备资料 + 申请信息（录入来源与证书发放状态来自 BE-ONB-02；不显示私钥/Token）；
  * - 审批与重置仅对 PlatformSuperAdmin 开放，重置需要新 CSR 公钥指纹及核验说明；
  *   If-Match 并发冲突经 ErrorNotice(version-conflict) 提示刷新；提交期间按钮禁用防重复点击；
- * - 批准成功后跳转设备详情（/devices/manage?serialNumber=…），不在前端伪造设备记录；
+ * - 批准后按申请关联的整机 ID 跳转，兼容只返回序列号的旧接口；
  * - 页面不渲染任何 privateKey/Token 字段（契约已排除，测试快照为 0）。
  */
 import { useRef, useState } from 'react';
@@ -62,6 +62,13 @@ export interface OnboardingReviewPanelProps {
   readonly onNavigate: (path: string) => void;
 }
 type ReviewAction = 'approve' | 'reject' | 'reset';
+
+function assignmentPath(request: OnboardingRequestView): string {
+  const params = new URLSearchParams({ serialNumber: request.serialNumber });
+  if (request.deviceId) params.set('deviceId', request.deviceId);
+  return `/devices/manage?${params}`;
+}
+
 const STATUS_TABS: readonly OnboardingStatus[] = ['PENDING', 'APPROVED', 'REJECTED', 'TIMED_OUT', 'RESET'];
 export function OnboardingReviewPanel({
   activeStatus,
@@ -111,7 +118,7 @@ export function OnboardingReviewPanel({
     try {
       if (action === 'approve') {
         const approved = await onApprove(request);
-        onNavigate(`/devices/manage?serialNumber=${encodeURIComponent(approved.serialNumber)}`);
+        onNavigate(assignmentPath(approved));
       } else if (action === 'reject') {
         await onReject(request, reason);
       } else {
@@ -229,8 +236,12 @@ export function OnboardingReviewPanel({
                 <>
                   <dt>{translate('boardReuse.sourceDevice')}</dt>
                   <dd>{request.boardReuse.sourceDeviceId}</dd>
-                  <dt>{translate('boardReuse.production')}</dt>
-                  <dd>{request.boardReuse.productionRecord}</dd>
+                  {request.boardReuse.productionRecord ? (
+                    <>
+                      <dt>{translate('boardReuse.production')}</dt>
+                      <dd>{request.boardReuse.productionRecord}</dd>
+                    </>
+                  ) : null}
                 </>
               ) : null}
               {request.publicKeyFingerprint ? (
@@ -278,7 +289,7 @@ export function OnboardingReviewPanel({
               <Button
                 type="button"
                 data-testid="onboarding-business-assignment"
-                onClick={() => onNavigate(`/devices/manage?serialNumber=${encodeURIComponent(request.serialNumber)}`)}
+                onClick={() => onNavigate(assignmentPath(request))}
               >
                 {translate('siteFlow.businessAssignment')}
               </Button>

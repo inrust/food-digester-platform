@@ -530,9 +530,7 @@ export const ZH_CN: Readonly<Record<string, string>> = {
   'boardReuse.requests': '新整机接入申请',
   'boardReuse.waiting': '等待新整机提交',
   'boardReuse.action': '放行主板用于新整机',
-  'boardReuse.confirm': '确认放行',
-  'boardReuse.cancel': '取消',
+  'boardReuse.hint': '放行后，上位机可用此主板序列号提交新设备申请，仍需管理员审批。',
   'boardReuse.refresh': '刷新主板复用状态',
-  'boardReuse.amend': '更正放行资料',
   'boardReuse.sourceDevice': '原整机 deviceId',
 } as const;

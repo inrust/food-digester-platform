@@ -226,6 +226,7 @@ export async function reviewOnboardingRequest(
             nextAttemptAt: now,
           },
         });
+        return { ...updated, deviceId: device.id };
       }
       return updated;
     },

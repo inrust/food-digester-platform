@@ -82,7 +82,7 @@
       },
       {
         "file": "admin-device-retirement-api.json",
-        "sha256": "cd3975dd540b719ae5137f984e11a08e342d24e095a32f41b8465b5748794dd4",
+        "sha256": "62ded9743b00439ce656a0a0e257cfe5db52a427bdee3d468efda0efeeebe856",
         "status": "implemented"
       },
       {
@@ -112,7 +112,7 @@
       },
       {
         "file": "admin-onboarding-api.json",
-        "sha256": "2dc4e51588cfc8a5d70c4015cc5ef603c831eec656de58b4a4aa7b4cfc3e5c84",
+        "sha256": "0514b4ca42889f362ba359d075c0770b2f2a1ffad6764f58bd9a0a590874134e",
         "status": "implemented"
       },
       {
@@ -162,7 +162,7 @@
       },
       {
         "file": "device-onboarding-api.json",
-        "sha256": "6818d5dd79e708634c5f2208a8ad0d6dd9da086bd08b895204357ad8d2ebe761",
+        "sha256": "d4a54f9f281d3de2846369366fc41d7e4d9f73ca7cf37bc84d7e83836b8f6c6d",
         "status": "implemented"
       },
       {
@@ -5087,7 +5087,7 @@
         ],
         "operationId": "releaseDeviceBoard",
         "summary": "放行退役设备的主板用于新整机",
-        "description": "仅 PlatformSuperAdmin。",
+        "description": "仅 PlatformSuperAdmin。退役确认且云端停证完成后，按原设备的主板序列号放行一次新整机接入申请。无需请求体，重复调用只返回已有放行状态。新申请仍需审批。",
         "security": [
           {
             "CognitoJwt": []
@@ -5104,16 +5104,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AdminDeviceRetirementApi__BoardReuseReleaseInput"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "主板复用状态",
@@ -10650,7 +10640,7 @@
         ],
         "operationId": "submitOnboardingRequest",
         "summary": "提交设备 Onboarding 申请",
-        "description": "设备提交自签名 CSR 和资料即可首次申请，无需预先登记设备库存。首次提交创建 PENDING。旧申请超时且撤证完成后，同序列号可重新提交，旧申请与关联的轮询随机数和发证任务被原子替换，返回新的 PENDING 申请 ID。管理员重置未发证申请后，只有与现场核验指纹匹配的 CSR 可为同一序列号创建新的 PENDING 申请，原申请保留为 RESET 历史。其他重复提交返回 409 CONFLICT。新申请仍需管理员审核，批准时创建或复用设备台账并绑定公钥。",
+        "description": "设备提交自签名 CSR 和资料即可首次申请，无需预先登记设备库存。首次提交创建 PENDING。旧申请超时且撤证完成后，同序列号可重新提交，旧申请与关联的轮询随机数和发证任务被原子替换，返回新的 PENDING 申请 ID。管理员重置未发证申请后，只有与现场核验指纹匹配的 CSR 可为同一序列号创建新的 PENDING 申请，原申请保留为 RESET 历史。退役主板放行后，上位机沿用序列号并提交使用新密钥的 CSR，首个有效申请进入 PENDING。旧版放行已登记指纹的，仍需匹配该指纹。其他重复提交返回 409 CONFLICT。新申请仍需管理员审核，批准时创建或复用设备台账并绑定公钥。",
         "security": [],
         "requestBody": {
           "required": true,
@@ -10684,7 +10674,7 @@
             }
           },
           "409": {
-            "description": "序列号已有不可重提的申请，或重提 CSR 与管理员核验的公钥不匹配（CONFLICT）",
+            "description": "序列号不可用、复用主板时公钥已被使用，或 CSR 与已登记的公钥不匹配（CONFLICT）",
             "content": {
               "application/json": {
                 "schema": {
@@ -18336,32 +18326,8 @@
           }
         }
       },
-      "AdminDeviceRetirementApi__BoardReuseReleaseInput": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "productionRecord",
-          "publicKeyFingerprint",
-          "reason"
-        ],
-        "properties": {
-          "productionRecord": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200
-          },
-          "publicKeyFingerprint": {
-            "type": "string",
-            "pattern": "^[A-Fa-f0-9]{64}$"
-          },
-          "reason": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 500
-          }
-        }
-      },
       "AdminDeviceRetirementApi__BoardReuseRelease": {
+        "description": "旧版放行保留生产记录、预核验公钥指纹和原因。一键放行时这三项为 null，实际公钥指纹随接入申请保存。",
         "type": "object",
         "additionalProperties": false,
         "required": [
@@ -18377,16 +18343,25 @@
         ],
         "properties": {
           "productionRecord": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "minLength": 1,
             "maxLength": 200
           },
           "publicKeyFingerprint": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "pattern": "^[A-Fa-f0-9]{64}$"
           },
           "reason": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "minLength": 1,
             "maxLength": 500
           },
@@ -20554,6 +20529,11 @@
         "additionalProperties": false,
         "description": "申请 DTO 仅暴露 CSR 公钥指纹，不包含 CSR 或私钥",
         "properties": {
+          "deviceId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "审批后关联的整机 ID，用于区分同一主板序列号对应的新旧整机"
+          },
           "requestId": {
             "type": "string",
             "minLength": 1
@@ -20648,7 +20628,10 @@
                 "type": "string"
               },
               "productionRecord": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             }
           },

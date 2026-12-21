@@ -13,6 +13,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { ApiClientError, ForbiddenError } from '../src/api/errors.js';
 import type { ApiClient, ApiRequestOptions } from '../src/api/http-client.js';
+import { DeviceManageController } from '../src/app/feature-controllers.js';
 import { DeviceManagePage } from '../src/pages/device-manage/DeviceManagePage.js';
 import type { DeviceManagePageProps } from '../src/pages/device-manage/DeviceManagePage.js';
 import {
@@ -355,23 +356,28 @@ test('退役记录已确认/非 SuperAdmin：强制完成禁用', () => {
   assert.ok(disabled('retire-force-complete'));
 });
 
-test('超级管理员从退役详情放行并在刷新后看到核验记录', async () => {
+test('超级管理员从退役详情一键放行，无需填写资料，刷新后保留放行状态', async () => {
   const user = userEvent.setup();
   const calls: { path: string; body: unknown }[] = [];
-  const fingerprint = 'a'.repeat(64);
-  let release: unknown = null;
+  let released = false;
   const boardReuseApi = {
     async request(path: string, options?: ApiRequestOptions) {
       if (options?.method === 'POST') {
         calls.push({ path, body: options.body });
-        release = {
-          ...(options.body as object),
-          releasedBy: 'admin',
-          releasedAt: '2026-12-05T08:00:00Z',
-          requests: [],
-        };
+        released = true;
       }
-      return { data: { serialNumber: 'XJ-2026-001', revocationStatus: 'COMPLETED', eligible: true, release } };
+      const release = released
+        ? {
+            releasedBy: 'admin',
+            releasedAt: '2026-12-05T08:00:00Z',
+            productionRecord: null,
+            publicKeyFingerprint: null,
+            reason: null,
+            claimedAt: null,
+            requests: [],
+          }
+        : null;
+      return { data: { serialNumber: 'XJ-2026-001', revocationStatus: 'COMPLETED', eligible: !released, release } };
     },
   } as ApiClient;
   const props = {
@@ -382,23 +388,81 @@ test('超级管理员从退役详情放行并在刷新后看到核验记录', as
   let page = renderPage(props);
   const panel = within(screen.getByTestId('retirement-panel'));
   await user.click(await panel.findByRole('button', { name: '放行主板用于新整机' }));
-  await user.type(panel.getByLabelText('新整机生产记录编号'), 'BUILD-B-01');
-  await user.type(panel.getByLabelText('新 CSR 公钥指纹'), fingerprint);
-  await user.type(panel.getByLabelText('核验及放行原因'), '已核对实物');
-  await user.click(panel.getByRole('button', { name: '确认放行' }));
   await panel.findByText('等待新整机提交');
-  assert.deepEqual(calls, [
-    {
-      path: '/admin/devices/dev-001/retire/board-reuse',
-      body: { productionRecord: 'BUILD-B-01', publicKeyFingerprint: fingerprint, reason: '已核对实物' },
-    },
-  ]);
+  assert.deepEqual(calls, [{ path: '/admin/devices/dev-001/retire/board-reuse', body: undefined }]);
+  for (const label of ['确认放行', '新整机生产记录编号', '新 CSR 公钥指纹', '核验及放行原因', '更正放行资料']) {
+    assert.isNull(panel.queryByText(label));
+  }
+  assert.isNull(panel.queryByRole('button', { name: '放行主板用于新整机' }));
   page.unmount();
   page = renderPage(props);
-  await screen.findByText('BUILD-B-01');
+  await screen.findByText('已放行');
+  await user.click(screen.getByRole('button', { name: '刷新主板复用状态' }));
+  assert.equal(calls.length, 1);
   page.unmount();
   renderPage({ ...props, role: 'PlatformOperator' });
   assert.isNull(screen.queryByRole('heading', { name: '主板复用' }));
+});
+
+test('同一主板存在新旧整机时仅凭序列号不猜测归属，带申请设备 ID 可进入新整机业务分配', async () => {
+  const retired = makeDevice({ id: 'old-unit', lifecycleStatus: 'Retired' });
+  const next = makeDevice({ id: 'new-unit', lifecycleStatus: 'OnboardingApproved', customer: null, site: null });
+  const paths: string[] = [];
+  const api = {
+    async request(path: string) {
+      paths.push(path);
+      if (path.startsWith('/admin/devices?')) return { data: [retired, next], meta: { nextCursor: null } };
+      if (path === '/admin/devices/new-unit') return { data: next };
+      return { data: [], meta: { nextCursor: null } };
+    },
+  } as ApiClient;
+  const props = {
+    api,
+    session: { username: 'admin', roles: ['PlatformSuperAdmin'] as const, customerId: null },
+    onNavigate: () => {},
+  };
+  const search = '?serialNumber=XJ-2026-001';
+  const page = render(<DeviceManageController {...props} search={search} />);
+  await screen.findByRole('alert');
+  assert.isFalse(paths.includes('/admin/devices/old-unit'));
+  page.rerender(<DeviceManageController {...props} search={search + '&deviceId=new-unit'} />);
+  await screen.findByTestId('onboarding-assignment-waiting');
+  assert.ok(paths.includes('/admin/devices/new-unit'));
+  assert.isNull(screen.queryByTestId('retirement-panel'));
+});
+
+test('退役主板尚未停证时不能放行，停证后可刷新并重试失败的放行请求', async () => {
+  const user = userEvent.setup();
+  let eligible = false;
+  const boardReuseApi = {
+    async request(_path: string, options?: ApiRequestOptions) {
+      if (options?.method === 'POST') {
+        throw new ApiClientError(409, 'CONFLICT', '放行条件未满足', 'r-409');
+      }
+      return {
+        data: {
+          serialNumber: 'XJ-2026-001',
+          revocationStatus: eligible ? 'COMPLETED' : 'PENDING',
+          eligible,
+          release: null,
+        },
+      };
+    },
+  } as ApiClient;
+  renderPage({
+    boardReuseApi,
+    device: makeDevice({ lifecycleStatus: 'Retired' }),
+    retirement: { ...PENDING_RETIREMENT, status: 'CONFIRMED' as const },
+  });
+  await screen.findByText(/云端停证尚未完成/);
+  assert.isNull(screen.queryByRole('button', { name: '放行主板用于新整机' }));
+  eligible = true;
+  await user.click(screen.getByRole('button', { name: '刷新主板复用状态' }));
+  const release = await screen.findByRole('button', { name: '放行主板用于新整机' });
+  await user.click(release);
+  assert.ok((await screen.findByTestId('error-generic')).textContent?.includes('放行条件未满足'));
+  assert.isFalse((release as HTMLButtonElement).disabled);
+  assert.isNull(screen.queryByText('已放行'));
 });
 
 // ---------- 后端拒绝呈现 ----------

@@ -78,8 +78,25 @@ export function submitOnboardingRequest(
         where: { serialNumber: data.serialNumber, claimedAt: null },
       });
       if (release) {
-        if (release.publicKeyFingerprint !== data.publicKeyFingerprint) {
+        // Preserve pre-authorized keys on legacy releases. New releases only reserve the serial.
+        const fingerprint = data.publicKeyFingerprint;
+        if (release.publicKeyFingerprint !== null && release.publicKeyFingerprint !== fingerprint) {
           throw new OnboardingApiError('CONFLICT', 'Use the CSR public key verified by the administrator');
+        }
+        // Check the submitted key before consuming the release, including legacy devices without a key binding.
+        const [owner, oldCertificate, oldRequest] = await Promise.all([
+          tx.devicePublicKey.findUnique({ where: { fingerprint }, select: { deviceId: true } }),
+          tx.deviceCertificate.findFirst({
+            where: { deviceId: release.sourceDeviceId, publicKeyFingerprint: fingerprint },
+            select: { id: true },
+          }),
+          tx.onboardingRequest.findFirst({
+            where: { deviceId: release.sourceDeviceId, publicKeyFingerprint: fingerprint },
+            select: { id: true },
+          }),
+        ]);
+        if (owner || oldCertificate || oldRequest) {
+          throw new OnboardingApiError('CONFLICT', 'Use a fresh CSR public key for the new device');
         }
         const created = await tx.onboardingRequest.create({
           data: { ...data, boardReuseRelease: { connect: { sourceDeviceId: release.sourceDeviceId } } },
