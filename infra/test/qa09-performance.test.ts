@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { matchesGlob } from 'node:path';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { assert, test } from 'vitest';
@@ -168,25 +170,32 @@ test('observability and immediate queue synth retain narrow logs and hard DB bud
   }
 }, 60000);
 
-test('Gateway service-boundary additions allow only required discovery and own-log reads for the exact log role', async () => {
-  const { readFileSync } = await import('node:fs');
+test('service boundary preserves QA09 discovery and own-log reads only for the test gateway role', () => {
   const patch = JSON.parse(
     readFileSync(new URL('../iam/QA09-AdminGatewayLogsBoundary-additions.json', import.meta.url), 'utf8'),
   );
-  assert.equal(patch.Statement.length, 3);
-  for (const row of patch.Statement) {
-    assert.equal(
-      row.Condition.ArnEquals['aws:PrincipalArn'],
-      'arn:aws:iam::065986019555:role/fdp-test-admin-gateway-logs-role',
-    );
-    assert.isTrue(
-      row.Action.every((a: string) =>
-        ['logs:DescribeLogGroups', 'logs:DescribeLogStreams', 'logs:GetLogEvents', 'logs:FilterLogEvents'].includes(a),
-      ),
-    );
-  }
-  assert.include(JSON.stringify(patch.Statement[1].Resource), '/aws/apigateway/fdp-test-admin-api-access');
-  assert.notInclude(JSON.stringify(patch), '/aws/apigateway/welcome');
+  const boundary = JSON.parse(readFileSync(new URL('../iam/FDP-ServiceBoundary.json', import.meta.url), 'utf8'));
+  const group = 'arn:aws:logs:ap-southeast-1:065986019555:log-group:/aws/apigateway/fdp-test-admin-api-access';
+  const ownLogs = [group, `${group}:*`];
+  const expected = [
+    { Sid: 'Qa09AdminGatewayLogDiscovery', Action: ['logs:DescribeLogGroups'], Resource: '*' },
+    { Sid: 'Qa09AdminGatewayLogStreamDiscovery', Action: ['logs:DescribeLogStreams'], Resource: ownLogs },
+    { Sid: 'Qa09AdminGatewayOwnLogRead', Action: ['logs:GetLogEvents', 'logs:FilterLogEvents'], Resource: ownLogs },
+  ].map((statement) => ({
+    ...statement,
+    Effect: 'Allow',
+    Condition: { ArnEquals: { 'aws:PrincipalArn': 'arn:aws:iam::065986019555:role/fdp-test-admin-gateway-logs-role' } },
+  }));
+  const actions = expected.flatMap((s) => s.Action);
+  const grants = boundary.Statement.filter(
+    (s: { Effect: string; Action: string | string[] }) =>
+      s.Effect === 'Allow' &&
+      [s.Action]
+        .flat()
+        .some((pattern) => actions.some((action) => matchesGlob(action.toLowerCase(), pattern.toLowerCase()))),
+  );
+  assert.sameDeepMembers(patch.Statement, expected);
+  assert.sameDeepMembers(grants, expected);
 });
 
 test('account read stack cannot bypass preconnect/engine/test capacity guards', () => {
