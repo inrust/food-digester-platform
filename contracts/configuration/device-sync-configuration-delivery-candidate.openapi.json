@@ -4,7 +4,7 @@
     "title": "D/T11 Device Sync configuration delivery candidate",
     "version": "1.0.0-candidate",
     "description": "候选 Schema，需真实上位机构建和回执联调签认后才可启用目标。公开的 Device Sync 兼容基线维持原形。",
-    "x-decision-versions": ["DEC-018@1.0.0", "DEC-028@1.0.0"]
+    "x-decision-versions": ["DEC-018@1.0.0", "DEC-028@1.0.0", "DEC-029@1.0.0"]
   },
   "paths": {
     "/api/v1/device/sync": {
@@ -130,6 +130,9 @@
           },
           "configurationReceipt": {
             "$ref": "#/components/schemas/ConfigurationDeliveryReceipt"
+          },
+          "serviceHotlineVersion": {
+            "$ref": "../rest/device-sync-api.json#/components/schemas/SyncRequest/properties/serviceHotlineVersion"
           }
         }
       },
@@ -259,8 +262,12 @@
         "additionalProperties": false,
         "description": "D/T11 候选快照，只有已核准的设备与上位机构建可获得 configurationDelivery。旧 Sync 字段沿用受治理的现行契约。",
         "allOf": [
-          { "$ref": "../rest/device-sync-api.json#/components/schemas/DeviceSyncSnapshot/allOf/0" },
-          { "$ref": "../rest/device-sync-api.json#/components/schemas/DeviceSyncSnapshot/allOf/1" }
+          {
+            "$ref": "../rest/device-sync-api.json#/components/schemas/DeviceSyncSnapshot/allOf/0"
+          },
+          {
+            "$ref": "../rest/device-sync-api.json#/components/schemas/DeviceSyncSnapshot/allOf/1"
+          }
         ],
         "properties": {
           "deviceId": {
@@ -299,6 +306,9 @@
           },
           "operationalStatus": {
             "$ref": "../rest/device-sync-api.json#/components/schemas/DeviceSyncSnapshot/properties/operationalStatus"
+          },
+          "serviceHotline": {
+            "$ref": "../rest/device-sync-api.json#/components/schemas/DeviceSyncSnapshot/properties/serviceHotline"
           }
         }
       }

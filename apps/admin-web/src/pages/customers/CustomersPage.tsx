@@ -15,7 +15,9 @@ import { Modal } from '../../components/Modal.js';
 import { TimeText } from '../../components/TimeText.js';
 import { CUSTOMER_STATUS_LABELS } from './types.js';
 import type { CustomerStatus, CustomerView } from './types.js';
-export interface CustomersPageProps {
+import { ServiceHotlineDialog, type HotlineActions } from './ServiceHotlineDialog.js';
+
+export interface CustomersPageProps extends HotlineActions {
   readonly list: {
     readonly rows: readonly CustomerView[] | null;
     readonly loading?: boolean;
@@ -113,7 +115,10 @@ export function CustomersPage({
   onCreate,
   onUpdate,
   onDeactivate,
+  onLoadHotline,
+  onSaveHotline,
 }: CustomersPageProps) {
+  const [hotline, setHotline] = useState<{ customer: CustomerView | null } | null>(null);
   const [selected, setSelected] = useState<CustomerView | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
@@ -168,8 +173,20 @@ export function CustomersPage({
             {translate('page.623d4cb5b1d7')}
           </Button>
         ) : null}
+        {canWrite ? (
+          <Button type="button" data-testid="hotline-global" onClick={() => setHotline({ customer: null })}>
+            {translate('hotline.global')}
+          </Button>
+        ) : null}
       </div>
-
+      {hotline && canWrite ? (
+        <ServiceHotlineDialog
+          customer={hotline.customer}
+          onLoadHotline={onLoadHotline}
+          onSaveHotline={onSaveHotline}
+          onClose={() => setHotline(null)}
+        />
+      ) : null}
       <CursorTable
         ariaLabel={translate('page.a630e0099f6a')}
         columns={[
@@ -237,6 +254,14 @@ export function CustomersPage({
                   }}
                 >
                   {translate('page.a7f814c0a40d')}
+                </Button>
+                <Button
+                  type="button"
+                  data-testid="hotline-customer"
+                  disabled={busy}
+                  onClick={() => setHotline({ customer: selected })}
+                >
+                  {translate('hotline.customer')}
                 </Button>
                 {selected.status === 'ACTIVE' ? (
                   <Button

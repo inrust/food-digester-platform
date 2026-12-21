@@ -15,12 +15,15 @@ import { mapDbErrorToHttp } from '@fdp/database';
 import type { AdminHttpRequest, AdminHttpResponse } from '../onboarding/handler.js';
 import { parseStrictObject } from '../shared/strict-object.js';
 import { AdminSettingsError, settingsValidationFailed } from './errors.js';
+import { getServiceHotline, updateServiceHotline, hotlineCustomerId } from './hotline.js';
 import { getSetting, listSettings, updateSetting } from './service.js';
 import type { SettingsDeps } from './service.js';
 
 export type AdminSettingsHandlerDeps = SettingsDeps;
 
 export interface AdminSettingsHandlers {
+  getServiceHotline(req: AdminHttpRequest): Promise<AdminHttpResponse>;
+  updateServiceHotline(req: AdminHttpRequest): Promise<AdminHttpResponse>;
   listSettings(req: AdminHttpRequest): Promise<AdminHttpResponse>;
   getSetting(req: AdminHttpRequest): Promise<AdminHttpResponse>;
   updateSetting(req: AdminHttpRequest): Promise<AdminHttpResponse>;
@@ -79,6 +82,23 @@ export function createAdminSettingsHandlers(deps: AdminSettingsHandlerDeps): Adm
     },
   );
 
+  // CP-10 is a separate resource. Do not grant operators write access to general settings.
+  const hotlineRead = withAuthorization<AdminHttpRequest, AdminHttpResponse>(
+    { permission: 'customer:read' },
+    async (req) => {
+      const customerId = hotlineCustomerId(req.query?.customerId ?? null);
+      return { status: 200, body: { data: await getServiceHotline(deps.client, customerId), meta: meta(req) } };
+    },
+  );
+  const hotlineWrite = withAuthorization<AdminHttpRequest, AdminHttpResponse>(
+    { permission: 'customer:write' },
+    async (req) => {
+      const input = parseStrictObject(req.body, ['customerId', 'phone', 'version'], settingsValidationFailed);
+      const data = await updateServiceHotline(deps, req.actor as ActorContext, input);
+      return { status: 200, body: { data, meta: meta(req) } };
+    },
+  );
+
   const wrap =
     (fn: (req: AdminHttpRequest) => Promise<AdminHttpResponse>) =>
     async (req: AdminHttpRequest): Promise<AdminHttpResponse> => {
@@ -89,5 +109,11 @@ export function createAdminSettingsHandlers(deps: AdminSettingsHandlerDeps): Adm
       }
     };
 
-  return { listSettings: wrap(list), getSetting: wrap(get), updateSetting: wrap(update) };
+  return {
+    getServiceHotline: wrap(hotlineRead),
+    updateServiceHotline: wrap(hotlineWrite),
+    listSettings: wrap(list),
+    getSetting: wrap(get),
+    updateSetting: wrap(update),
+  };
 }

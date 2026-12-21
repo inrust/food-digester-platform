@@ -17,6 +17,7 @@ import type { PrismaClient } from '@fdp/database';
 import type { ActorContext } from '@fdp/auth';
 import { createAdminSettingsHandlers } from '../src/index.js';
 import type { AdminHttpRequest, SettingsDeps } from '../src/index.js';
+import { assertOpenApiResponse } from './openapi-response.js';
 import { createTestDb } from './helpers.js';
 
 let pg: Awaited<ReturnType<typeof createTestDb>>['pg'];
@@ -299,4 +300,80 @@ describe('BE-SET-01 非法配置拒绝（400 且不落库）', () => {
     );
     assert.equal(await prisma.auditLog.count(), beforeAudits);
   });
+});
+
+test('CP-10 only customer writers can set a hotline, without gaining general settings access', async () => {
+  const h = createAdminSettingsHandlers(deps());
+  const customer = await prisma.customer.create({ data: { name: 'CP-10 settings' } });
+  const input = { customerId: customer.id, phone: '+12025550123', version: 0 };
+  const customerActor: ActorContext = {
+    ...operator,
+    actorType: 'customer',
+    customerId: customer.id,
+    roles: ['CustomerAdmin'],
+  };
+  const viewer: ActorContext = { ...customerActor, roles: ['CustomerViewer'] };
+  for (const actor of [undefined, auditor, customerActor, viewer]) {
+    const response = await h.updateServiceHotline(req(actor, { body: input }));
+    assert.equal(response.status, actor ? 403 : 401);
+    assertOpenApiResponse('updateServiceHotline', response.status, response.body);
+  }
+  assert.equal((await h.getServiceHotline(req(customerActor))).status, 403);
+  const initial = await h.getServiceHotline(req(auditor, { query: { customerId: customer.id } }));
+  assertOpenApiResponse('getServiceHotline', initial.status, initial.body);
+  assert.include((initial.body as DataBody).data, {
+    version: 0,
+    phone: null,
+    defaultPhone: null,
+    effectivePhone: null,
+  });
+  for (const body of [
+    ...['', '12025550123', '+01', '+1', '++12345678', '+1 202 555 0123', '+1234567890123456', '+１２３', false, 42].map(
+      (phone) => ({ ...input, phone }),
+    ),
+    { ...input, customerId: '' },
+    { ...input, customerId: undefined },
+    { ...input, version: -1 },
+    { ...input, version: '0' },
+    { ...input, other: true },
+    { version: 0, phone: null },
+    { version: 0, customerId: null },
+  ]) {
+    const res = await h.updateServiceHotline(req(operator, { body }));
+    assert.equal(res.status, 400);
+    assertOpenApiResponse('updateServiceHotline', 400, res.body);
+  }
+  assert.equal(
+    (await h.updateServiceHotline(req(superAdmin, { body: { ...input, customerId: 'not-found' } }))).status,
+    404,
+  );
+  assert.equal((await h.getServiceHotline(req(operator, { query: { customerId: '' } }))).status, 400);
+  assert.equal(await prisma.serviceHotline.count({ where: { customerId: customer.id } }), 0);
+  const write = async (actor: ActorContext, body: unknown) => {
+    const res = await h.updateServiceHotline(req(actor, { body }));
+    assertOpenApiResponse('updateServiceHotline', res.status, res.body);
+    return res;
+  };
+  const first = await write(operator, input);
+  assert.equal(first.status, 200);
+  assert.include((first.body as DataBody).data, { phone: input.phone, version: 1, effectivePhone: input.phone });
+  const replay = await write(superAdmin, { ...input, version: 1 });
+  assert.equal((replay.body as DataBody).data.version, 1);
+  assert.equal((await write(superAdmin, { ...input, version: 1, phone: null })).status, 200);
+  assert.equal((await write(operator, input)).status, 409);
+  const log = await prisma.auditLog.findMany({ where: { objectType: 'service_hotline', customerId: customer.id } });
+  assert.sameMembers(
+    log.filter((x) => x.result === 'SUCCESS').map((x) => x.actorRole),
+    ['PlatformOperator', 'PlatformSuperAdmin'],
+  );
+  assert.equal(log.filter((x) => x.result === 'FAILURE').length, 1);
+  assert.notInclude(JSON.stringify(log), input.phone);
+  const clear = log.find((x) => x.result === 'SUCCESS' && x.actorRole === 'PlatformSuperAdmin')!;
+  assert.include(clear.afterValue as object, { version: 2, configured: false });
+  assert.include(clear.beforeValue as object, { version: 1, configured: true });
+  assert.equal(
+    (await h.updateSetting(req(operator, { params: { key: 'alarm.thresholds' }, body: { value: {}, version: 1 } })))
+      .status,
+    403,
+  );
 });

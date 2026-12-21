@@ -218,7 +218,7 @@ test('manifest exactly matches independent Playwright discovery', () => {
       env: { ...process.env, QA05_PHASE: 'serial' },
     }),
   );
-  assert.equal(validateDiscovery(report).distinctCases, 130);
+  assert.equal(validateDiscovery(report).distinctCases, 131);
 });
 for (const [name, mutate] of [
   ['missing case', (specs) => specs.pop()],

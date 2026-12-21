@@ -34,6 +34,7 @@ model Customer {
   devices       Device[]
   contracts     Contract[]
   mediaTriggers MediaTrigger[]
+  serviceHotline ServiceHotline?
 
   @@map("customers")
 }
@@ -1285,6 +1286,19 @@ model CustomerNotificationConfig {
 }
 
 // ---------- 业务设置（BE-SET-01） ----------
+
+// CP-10. The singleton GLOBAL row also serializes default and override edits.
+model ServiceHotline {
+  scope      String   @id
+  customerId String?  @unique @map("customer_id")
+  phone      String?
+  version    Int      @default(0)
+  updatedBy  String?  @map("updated_by")
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@map("service_hotlines")
+}
 
 model BusinessSetting {
   // 封闭 key 集：alarm.thresholds | command.confirmation | dictionary.displayNames | notification.business

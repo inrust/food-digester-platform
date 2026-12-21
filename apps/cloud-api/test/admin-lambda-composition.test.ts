@@ -157,7 +157,13 @@ const routeSet = (): AdminOnboardingRouteSet => ({
   },
   audit: { listAuditLogs: handler(), getAuditLogDetail: handler() },
   dashboard: { getOverview: handler() },
-  settings: { listSettings: handler(), getSetting: handler(), updateSetting: handler() },
+  settings: {
+    getServiceHotline: handler(),
+    updateServiceHotline: handler(),
+    listSettings: handler(),
+    getSetting: handler(),
+    updateSetting: handler(),
+  },
 });
 
 describe('AUTH-01 管理 API Lambda 组合根', () => {
@@ -176,7 +182,7 @@ describe('AUTH-01 管理 API Lambda 组合根', () => {
     const operations = DELIVERED_OPERATIONS.slice(firstTargetIndex).filter(
       (operation) => operation.runtime === 'admin-api',
     );
-    assert.equal(operations.length, 94);
+    assert.equal(operations.length, 96);
     for (const operation of operations) {
       const path = operation.path.replaceAll(/\{[^}]+\}/gu, 'encoded%2Fid');
       const response = await createAdminRoute(

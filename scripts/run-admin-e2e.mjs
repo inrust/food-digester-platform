@@ -231,6 +231,7 @@ export const REQUIRED_TITLES = [
   ...['allowed', 'role changed', 'license revoked'].map(
     (afterLogin) => `CP-07 reauthentication requires fresh confirmation · ${afterLogin}`,
   ),
+  'CP-10 hotline edits, fallback, clearing and read-only access',
   'CP-09 改密后刷新账户版本，分别显示通知、全量快照与设备应用证据',
 ];
 function reportSpecs(report) {

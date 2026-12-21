@@ -416,6 +416,22 @@ export const EN: Readonly<Record<string, string>> = {
   'deviceOperate.quick.category.DEVICE': 'Device maintenance',
   'deviceOperate.quick.configuration': 'Configuration',
   'deviceOperate.quick.unavailable': 'Why actions are unavailable',
+  'hotline.global': 'Default service hotline',
+  'hotline.customer': 'Customer hotline',
+  'hotline.phone': 'WhatsApp service number',
+  'hotline.globalHint':
+    'Applies where there is no customer override. Clear and save to hide the number on those devices at the next sync.',
+  'hotline.customerHint':
+    'A customer number overrides the default. Restore the default and save to apply it at the next sync.',
+  'hotline.format':
+    'Use E.164 format. Enter + followed by 2–15 digits including the country code, without spaces or hyphens.',
+  'hotline.effective': 'Current number',
+  'hotline.preview': 'After saving and syncing',
+  'hotline.none': 'Not set',
+  'hotline.hide': 'Hotline hidden',
+  'hotline.clear': 'Clear number',
+  'hotline.inherit': 'Restore default',
+  'hotline.saved': 'Hotline saved. Supported devices will update at their next sync.',
   'consumables.demand': 'Consumable demand',
   'consumables.none': 'No open requests',
   'consumables.unavailable': 'Demand unavailable',

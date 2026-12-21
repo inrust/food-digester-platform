@@ -296,6 +296,8 @@ export function createAdminRoute(event: ApiGatewayAdminEvent, routes: AdminOnboa
       listAuditLogs: routes.audit.listAuditLogs,
       getAuditLogDetail: routes.audit.getAuditLogDetail,
       getDashboardOverview: routes.dashboard.getOverview,
+      getServiceHotline: routes.settings.getServiceHotline,
+      updateServiceHotline: routes.settings.updateServiceHotline,
       listSettings: routes.settings.listSettings,
       getSetting: routes.settings.getSetting,
       updateSetting: routes.settings.updateSetting,

@@ -1,6 +1,6 @@
 {
-  "registerVersion": "1.43.0",
-  "updatedAt": "2026-12-21T15:02:09Z",
+  "registerVersion": "1.44.0",
+  "updatedAt": "2026-12-21T23:32:17Z",
   "sourceDocuments": [
     {
       "tier": 1,
@@ -910,6 +910,27 @@
           "at": "2026-12-21T15:02:09Z",
           "by": "项目方",
           "note": "补登记 CP-08 的 Sync 200 响应约束、role 和 deviceUsersState。旧版上位机兼容性、实机与存量切换待验，未授权部署。"
+        }
+      ]
+    },
+    {
+      "id": "DEC-029",
+      "version": "1.0.0",
+      "status": "frozen",
+      "title": "CP-10 服务热线配置与按能力同步",
+      "conflict": "站点联系人与售后热线用途不同。旧版 Sync 响应为封闭结构，客户端需显式声明支持新字段。",
+      "provisionalValue": "平台超级管理员和平台运营员可维护 E.164 全局热线与客户覆盖。清除覆盖回退全局。设备仅在请求声明 serviceHotlineVersion=1 时获得 serviceHotline，null 明确删除。有效号码参与快照版本计算，转客沿用 ASSIGNMENT_CHANGED。",
+      "approver": "项目方（CP-10 云端本地实施范围）",
+      "approvedAt": "2026-12-21T23:32:17Z",
+      "blockingTasks": ["BE-SYNC-01", "QA-02"],
+      "affectedModules": ["BE-SYNC", "FE", "QA"],
+      "sourceRefs": ["factory-review-20261211"],
+      "history": [
+        {
+          "version": "1.0.0",
+          "at": "2026-12-21T23:32:17Z",
+          "by": "项目方",
+          "note": "确认 CP-10 的全局默认、客户覆盖、清空语义、两种维护角色和国际号码格式。仅登记本地契约。上位机实机兼容性和上线待验。"
         }
       ]
     }

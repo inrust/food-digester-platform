@@ -3,9 +3,9 @@
   "info": {
     "title": "Bio-Nexa CMP Admin Settings API",
     "version": "0.1.0",
-    "description": "BE-SET-01 业务设置与字典 API（Cognito 认证；读取 settings:read——PlatformSuperAdmin/Auditor；写入 settings:write——仅 PlatformSuperAdmin）。维护封闭 key 集四项业务设置。运行时状态显式返回：command.confirmation 由 BE-CMD-01 消费；CP-03 耗材需求按未结工单统计，alarm.thresholds、dictionary.displayNames 和 notification.business 为 STORED_ONLY。四类 value 由 business-settings-v1.schema.json 与共享校验器约束。PUT 必须携带当前 version，不匹配 → 409；未知顶层字段或非对象 body → 400。技术约束：不得经本 API 改写固定协议枚举、Topic、DEC-023 确认方式或 AWS 运维配置。功能边界：不管理 CloudWatch 告警、资源阈值或 Budget。错误响应继承 openapi-base.json（CT-05）。",
-    "x-decision-versions": ["DEC-012@1.0.0", "DEC-023@1.0.0"],
-    "x-decision-register-version": "1.43.0"
+    "description": "BE-SET-01 业务设置与字典 API（Cognito 认证；读取 settings:read——PlatformSuperAdmin/Auditor；写入 settings:write——仅 PlatformSuperAdmin）。维护封闭 key 集四项业务设置。运行时状态显式返回：command.confirmation 由 BE-CMD-01 消费；CP-03 耗材需求按未结工单统计，alarm.thresholds、dictionary.displayNames 和 notification.business 为 STORED_ONLY。四类 value 由 business-settings-v1.schema.json 与共享校验器约束。PUT 必须携带当前 version，不匹配 → 409；未知顶层字段或非对象 body → 400。技术约束：不得经本 API 改写固定协议枚举、Topic、DEC-023 确认方式或 AWS 运维配置。功能边界：不管理 CloudWatch 告警、资源阈值或 Budget。错误响应继承 openapi-base.json（CT-05）。 独立的 CP-10 服务热线按 customer:read 读取，由 customer:write 维护，不修改业务设置权限。",
+    "x-decision-versions": ["DEC-012@1.0.0", "DEC-023@1.0.0", "DEC-029@1.0.0"],
+    "x-decision-register-version": "1.44.0"
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "servers": [{ "url": "/" }],
@@ -76,12 +76,60 @@
           "500": { "$ref": "#/components/responses/InternalError" }
         }
       }
+    },
+    "/api/v1/admin/service-hotline": {
+      "get": {
+        "tags": ["admin"],
+        "operationId": "getServiceHotline",
+        "summary": "查询服务热线与回退值（customer:read）",
+        "security": [{ "CognitoJwt": [] }],
+        "parameters": [
+          {
+            "name": "customerId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "description": "省略时查询全局。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "当前范围配置及生效号码",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ServiceHotlineSuccess" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "put": {
+        "tags": ["admin"],
+        "operationId": "updateServiceHotline",
+        "summary": "配置或清除服务热线（customer:write）",
+        "security": [{ "CognitoJwt": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ServiceHotlineUpdate" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "当前范围配置及生效号码",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ServiceHotlineSuccess" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
     }
   },
   "components": {
-    "securitySchemes": {
-      "CognitoJwt": { "$ref": "openapi-base.json#/components/securitySchemes/CognitoJwt" }
-    },
+    "securitySchemes": { "CognitoJwt": { "$ref": "openapi-base.json#/components/securitySchemes/CognitoJwt" } },
     "parameters": {
       "SettingKey": {
         "name": "key",
@@ -104,13 +152,13 @@
         }
       },
       "Forbidden": {
-        "description": "无 settings:read / settings:write 权限",
+        "description": "缺少此操作要求的权限",
         "content": {
           "application/json": { "schema": { "$ref": "openapi-base.json#/components/schemas/ErrorResponse" } }
         }
       },
       "NotFound": {
-        "description": "未知设置 key（封闭集之外不可创建）",
+        "description": "未知设置 key 或客户不存在",
         "content": {
           "application/json": { "schema": { "$ref": "openapi-base.json#/components/schemas/ErrorResponse" } }
         }
@@ -149,10 +197,7 @@
             "enum": ["ACTIVE", "STORED_ONLY"],
             "description": "ACTIVE=已有唯一运行时消费方；STORED_ONLY=本版本仅校验、版本、审计与存储，更新不代表业务行为生效"
           },
-          "runtimeConsumer": {
-            "type": ["string", "null"],
-            "description": "ACTIVE 时为任务 ID；STORED_ONLY 时为 null"
-          }
+          "runtimeConsumer": { "type": ["string", "null"], "description": "ACTIVE 时为任务 ID；STORED_ONLY 时为 null" }
         }
       },
       "SettingUpdate": {
@@ -179,6 +224,56 @@
         "additionalProperties": false,
         "properties": {
           "data": { "type": "array", "items": { "$ref": "#/components/schemas/SettingView" } },
+          "meta": { "$ref": "openapi-base.json#/components/schemas/ResponseMeta" }
+        }
+      },
+      "ServiceHotlineUpdate": {
+        "type": "object",
+        "required": ["customerId", "phone", "version"],
+        "additionalProperties": false,
+        "properties": {
+          "customerId": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "指定客户 ID。全局设置须显式传 null。"
+          },
+          "phone": {
+            "type": ["string", "null"],
+            "pattern": "^[+][1-9][0-9]{1,14}$",
+            "description": "国际号码。null 清空此层级，客户清空后回退至全局。"
+          },
+          "version": { "type": "integer", "minimum": 0, "description": "回传当前范围版本，未配置时为 0。" }
+        }
+      },
+      "ServiceHotlineView": {
+        "type": "object",
+        "required": ["customerId", "phone", "version", "defaultPhone", "effectivePhone", "updatedAt"],
+        "additionalProperties": false,
+        "properties": {
+          "customerId": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "指定客户 ID。全局设置须显式传 null。"
+          },
+          "phone": {
+            "type": ["string", "null"],
+            "pattern": "^[+][1-9][0-9]{1,14}$",
+            "description": "国际号码。null 清空此层级，客户清空后回退至全局。"
+          },
+          "version": { "type": "integer", "minimum": 0, "description": "回传当前范围版本，未配置时为 0。" },
+          "defaultPhone": { "type": ["string", "null"], "pattern": "^[+][1-9][0-9]{1,14}$" },
+          "effectivePhone": { "type": ["string", "null"], "pattern": "^[+][1-9][0-9]{1,14}$" },
+          "updatedAt": { "type": ["string", "null"], "format": "date-time" }
+        }
+      },
+      "ServiceHotlineSuccess": {
+        "type": "object",
+        "required": ["data", "meta"],
+        "additionalProperties": false,
+        "properties": {
+          "data": { "$ref": "#/components/schemas/ServiceHotlineView" },
           "meta": { "$ref": "openapi-base.json#/components/schemas/ResponseMeta" }
         }
       }

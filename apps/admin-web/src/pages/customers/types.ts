@@ -20,3 +20,15 @@ export const CUSTOMER_STATUS_LABELS: Readonly<Record<CustomerStatus, string>> = 
     return translate('page.6c7dcbb73a59');
   },
 };
+
+export interface ServiceHotlineInput {
+  readonly customerId: string | null;
+  readonly phone: string | null;
+  readonly version: number;
+}
+
+export interface ServiceHotlineView extends ServiceHotlineInput {
+  readonly defaultPhone: string | null;
+  readonly effectivePhone: string | null;
+  readonly updatedAt: string | null;
+}

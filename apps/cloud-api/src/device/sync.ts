@@ -3,7 +3,7 @@
  *
  * 定位：POST /api/v1/device/sync 是设备从 CMP 获取完整单一事实源快照的强制接口
  *（实施方案 8.5）。设备经 AUTH-03 verifyDeviceCertificate 认证（mTLS 白名单；
- * Retired 设备 403 不得进入快照）。快照服务仅持久化 Device User 版本进入
+ * Retired 仅在退役确认窗口内放行）。快照服务仅持久化 Device User 版本进入
  * 快照以及后续 lastSyncTime 确认的最小状态，供管理端区分通知发布、快照交付与本地应用。
  *
  * 快照域（完整事实快照，不做增量下发）：
@@ -15,6 +15,7 @@
  * - Device Users：本 Customer ACTIVE 用户中 ACTIVE 分配到本设备者；含 DEC-004 验证材料
  *   （version+kdf+salt+hash，Sync 域是唯一授权下发通道，查询 API 不返回）；
  * - Configuration：resolveEffectiveConfiguration（设备定向优先，未来生效不下发）；无 → null；
+ * - Service Hotline：仅声明 serviceHotlineVersion=1 时返回生效号码或 null，并纳入 ETag；
  * - Operational Status：lifecycleStatus + operationalStatus + connectivity 派生 +
  *   syncIntervalSeconds（Active=300/Suspended=900 为设备契约；Maintenance 经 DEC-001
  *   行为矩阵注入，禁止复制冻结值）。
@@ -33,6 +34,7 @@ import type { DeviceAuthContext } from '@fdp/auth';
 import { normalizeOperationalStatus } from '@fdp/domain';
 import { EFFECTIVE_LICENSE_STATUSES } from '../admin/customer/repository.js';
 import { DEFAULT_CONNECTIVITY_THRESHOLD_MS, deriveConnectivity } from '../admin/device/repository.js';
+import { readHotline } from '../admin/settings/hotline.js';
 import { readConfigurationContext, resolveEffectiveConfiguration } from '../admin/configuration/service.js';
 import type { EffectiveConfiguration } from '../admin/configuration/service.js';
 import { listDeviceUsersForSync } from '../admin/device-user/service.js';
@@ -95,6 +97,7 @@ export interface SyncRequestInput {
   readonly lastSyncTime: string | null;
   /** @deprecated 结构兼容字段；设备激活由云端 License 流程完成。 */
   readonly licenseConfirmation?: LicenseConfirmation;
+  readonly serviceHotlineVersion?: 1;
   readonly configurationProtocol?: ConfigurationProtocol;
   readonly configurationReceipt?: ConfigurationReceipt;
 }
@@ -158,7 +161,14 @@ export function parseSyncRequest(body: unknown): SyncRequestInput {
   }
   const values = body as Record<string, unknown>;
   const unknown = Object.keys(values).filter(
-    (key) => !['lastSyncTime', 'licenseConfirmation', 'configurationProtocol', 'configurationReceipt'].includes(key),
+    (key) =>
+      ![
+        'lastSyncTime',
+        'licenseConfirmation',
+        'configurationProtocol',
+        'configurationReceipt',
+        'serviceHotlineVersion',
+      ].includes(key),
   );
   if (unknown.length > 0) {
     throw new DeviceSyncError('VALIDATION_FAILED', `Unknown fields: ${unknown.join(', ')}`);
@@ -185,7 +195,10 @@ export function parseSyncRequest(body: unknown): SyncRequestInput {
   }
   const configurationProtocol = parseConfigurationProtocol(values.configurationProtocol);
   const configurationReceipt = parseConfigurationReceipt(values.configurationReceipt, configurationProtocol);
+  if (values.serviceHotlineVersion !== undefined && values.serviceHotlineVersion !== 1)
+    throw new DeviceSyncError('VALIDATION_FAILED', 'serviceHotlineVersion must be 1');
   const extra = {
+    ...(values.serviceHotlineVersion === 1 ? { serviceHotlineVersion: 1 as const } : {}),
     ...(licenseConfirmation ? { licenseConfirmation } : {}),
     ...(configurationProtocol ? { configurationProtocol } : {}),
     ...(configurationReceipt ? { configurationReceipt } : {}),
@@ -299,6 +312,8 @@ export interface DeviceSyncSnapshot {
   readonly deviceUsersState?: 'NOT_READY' | 'READY' | 'REVOKED';
   readonly deviceUsers: readonly SyncDeviceUserView[];
   readonly configuration: EffectiveConfiguration['payload'] | null;
+  /** CP-10: omitted for legacy clients. An explicit null clears the cached number. */
+  readonly serviceHotline?: string | null;
   readonly configurationDelivery?: ConfigurationDeliveryView;
   readonly operationalStatus: SyncOperationalStatusView;
 }
@@ -447,6 +462,7 @@ export function computeSnapshotEtag(
 ): string {
   const stable = {
     assignment: snapshot.assignment,
+    serviceHotline: snapshot.serviceHotline,
     configuration: snapshot.configuration,
     ...(snapshot.configurationDelivery ? { configurationDelivery: snapshot.configurationDelivery } : {}),
     device: snapshot.device,
@@ -599,6 +615,14 @@ async function assembleSnapshot(
   const core = {
     deviceId: device.id,
     assignment: assignmentView,
+    ...(input.serviceHotlineVersion === 1
+      ? {
+          serviceHotline:
+            device.lifecycleStatus === 'Retired'
+              ? null
+              : (await readHotline(deps.client, assignmentView?.customerId ?? null)).effectivePhone,
+        }
+      : {}),
     device: {
       deviceId: device.id,
       alias: device.alias,

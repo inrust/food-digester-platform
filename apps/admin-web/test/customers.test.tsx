@@ -34,6 +34,21 @@ function renderPage(overrides: Partial<CustomersPageProps> = {}) {
       calls.refreshed.push(null);
     },
     canWrite: true,
+    onLoadHotline: async (customerId) => ({
+      customerId,
+      phone: null,
+      version: 0,
+      defaultPhone: null,
+      effectivePhone: null,
+      updatedAt: null,
+    }),
+    onSaveHotline: async (input) => ({
+      ...input,
+      version: input.version + 1,
+      defaultPhone: null,
+      effectivePhone: input.phone,
+      updatedAt: CUSTOMER.updatedAt,
+    }),
     onCreate: async (input) => {
       calls.created.push(input);
       return { ...CUSTOMER, id: 'cust-2', name: input.name };
@@ -142,4 +157,52 @@ test('只读角色（canWrite=false）：不显示新建/编辑/停用；列表 
 
   renderPage({ canWrite: false, list: { rows: null, error: new ApiClientError(403, 'FORBIDDEN', 'denied', 'r-403') } });
   assert.ok(screen.getByTestId('error-forbidden'));
+});
+
+test('CP-10 concurrent edits reload the selected scope before another save', async () => {
+  const user = userEvent.setup();
+  const reads: (string | null)[] = [];
+  const writes: unknown[] = [];
+  renderPage({
+    onLoadHotline: async (customerId) => {
+      reads.push(customerId);
+      const phone = reads.length === 1 ? '+12025550100' : '+12025550101';
+      return {
+        customerId,
+        phone,
+        defaultPhone: null,
+        effectivePhone: phone,
+        updatedAt: CUSTOMER.updatedAt,
+        version: reads.length,
+      };
+    },
+    onSaveHotline: async (input) => {
+      writes.push(input);
+      if (input.version === 1) throw new ApiClientError(409, 'VERSION_CONFLICT', 'changed', 'hotline-409');
+      return { ...input, defaultPhone: null, effectivePhone: input.phone, updatedAt: CUSTOMER.updatedAt };
+    },
+  });
+  await user.click(screen.getByTestId('detail-cust-1'));
+  await user.click(screen.getByTestId('hotline-customer'));
+  const field = await screen.findByLabelText('WhatsApp 服务号码');
+  const save = screen.getByTestId('hotline-save') as HTMLButtonElement;
+  await user.clear(field);
+  await user.type(field, '+012345');
+  assert.isTrue(save.disabled);
+  await user.clear(field);
+  await user.type(field, '+12025550122');
+  await user.click(save);
+  assert.ok(await screen.findByTestId('error-version-conflict'));
+  assert.isTrue(save.disabled);
+  await user.click(screen.getByRole('button', { name: '刷新' }));
+  assert.ok(await screen.findByDisplayValue('+12025550101'));
+  await user.click(screen.getByTestId('hotline-clear'));
+  assert.ok(screen.getByTestId('hotline-preview').textContent?.includes('隐藏热线'));
+  await user.click(screen.getByTestId('hotline-save'));
+  await waitFor(() => assert.isNull(screen.queryByTestId('hotline-dialog')));
+  assert.deepEqual(reads, ['cust-1', 'cust-1']);
+  assert.deepEqual(writes, [
+    { customerId: 'cust-1', phone: '+12025550122', version: 1 },
+    { customerId: 'cust-1', phone: null, version: 2 },
+  ]);
 });

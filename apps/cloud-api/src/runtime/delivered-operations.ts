@@ -656,6 +656,8 @@ export const DELIVERED_OPERATIONS = [
     path: '/api/v1/admin/dashboard/overview',
     runtime: 'admin-api',
   },
+  { operationId: 'getServiceHotline', method: 'GET', path: '/api/v1/admin/service-hotline', runtime: 'admin-api' },
+  { operationId: 'updateServiceHotline', method: 'PUT', path: '/api/v1/admin/service-hotline', runtime: 'admin-api' },
   { operationId: 'listSettings', method: 'GET', path: '/api/v1/admin/settings', runtime: 'admin-api' },
   {
     operationId: 'getSetting',

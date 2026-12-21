@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Bio-Nexa CMP Unified Device Sync API",
-    "version": "0.3.1",
+    "version": "0.4.0",
     "description": "BE-SYNC-01 统一设备同步接口（mTLS 认证，设备自身身份）：接收 lastSyncTime，按 Device-Cloud Communication Design 的字段名和嵌套结构返回 Assignment、Device、License、Configuration、Device Users 与 Operational Status 的完整顶层快照。V1 不按 lastSyncTime 或 etag 裁剪必要域。Retired 且退役确认待处理的设备仍可调用 Sync 获取最新状态；生命周期 Endpoint Allowlist 与证书认证分离。错误响应继承 openapi-base.json（CT-05）。",
     "x-decision-versions": [
       "PRI-001@1.0.0",
@@ -14,9 +14,10 @@
       "DEC-020@1.0.0",
       "DEC-024@1.0.0",
       "DEC-027@1.0.0",
-      "DEC-028@1.0.0"
+      "DEC-028@1.0.0",
+      "DEC-029@1.0.0"
     ],
-    "x-decision-register-version": "1.43.0"
+    "x-decision-register-version": "1.44.0"
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "servers": [
@@ -143,7 +144,12 @@
           },
           "licenseConfirmation": {
             "$ref": "#/components/schemas/LicenseConfirmation",
-            "description": "兼容字段，继续校验原结构，但不再参与激活；新客户端仅提交 lastSyncTime。"
+            "description": "兼容字段，继续校验原结构。新客户端无需提交许可证确认即可完成激活流程。"
+          },
+          "serviceHotlineVersion": {
+            "type": "integer",
+            "const": 1,
+            "description": "CP-10。支持服务热线的客户端每次 Sync 声明 1。省略时不返回热线，保留旧快照结构及版本计算。"
           }
         }
       },
@@ -475,6 +481,11 @@
             "type": "string",
             "enum": ["NOT_READY", "READY", "REVOKED"],
             "description": "未迁移设备省略。NOT_READY 保留本地凭据并重试。READY 原子替换两套凭据。REVOKED 清除本地权限，禁止恢复初始密码。"
+          },
+          "serviceHotline": {
+            "type": ["string", "null"],
+            "pattern": "^[+][1-9][0-9]{1,14}$",
+            "description": "仅在请求声明 serviceHotlineVersion=1 时返回。客户专属优先，否则全局默认。null 表示立即清除本地旧值并隐藏入口。"
           }
         },
         "allOf": [

@@ -10,6 +10,8 @@ import { findRoute } from '../router/routes.js';
 import type { SessionSnapshot } from '../session/session-manager.js';
 import { CustomersPage } from '../pages/customers/CustomersPage.js';
 import {
+  getServiceHotline,
+  updateServiceHotline,
   createCustomer,
   deactivateCustomer,
   fetchCustomers,
@@ -148,6 +150,7 @@ export function CustomersController({
   session: SessionSnapshot;
   toasts: ToastQueue;
 }) {
+  const loadHotline = useCallback((customerId: string | null) => getServiceHotline(api, customerId), [api]);
   const [status, setStatus] = useState<CustomerStatus | null>(null);
   const loader = useCallback(
     (cursor: string | null) => fetchCustomers(api, { ...(status ? { status } : {}), cursor, limit: 50 }),
@@ -160,6 +163,12 @@ export function CustomersController({
   };
   return (
     <CustomersPage
+      onLoadHotline={loadHotline}
+      onSaveHotline={async (input) => {
+        const saved = await updateServiceHotline(api, input);
+        success(toasts, translate('hotline.saved'));
+        return saved;
+      }}
       list={{
         rows: page.rows,
         loading: page.loading,

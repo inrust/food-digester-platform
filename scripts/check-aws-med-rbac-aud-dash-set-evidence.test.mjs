@@ -108,7 +108,7 @@ test('完整的 16 API、角色、Cognito、并发、S3、Dashboard、审计与�
   assert.deepEqual(validateEvidence(fixture()), []);
 });
 
-test('历史 16 项操作和后续启用接口共同覆盖六份当前 OpenAPI', () => {
+test('历史 16 项操作和后续启用用户、服务热线接口共同覆盖六份当前 OpenAPI', () => {
   const files = [
     'device-media-api.json',
     'admin-media-api.json',
@@ -126,8 +126,9 @@ test('历史 16 项操作和后续启用接口共同覆盖六份当前 OpenAPI',
         .map(([, operation]) => operation.operationId),
     );
   });
-  assert.ok(!REQUIRED_OPERATIONS.includes('enableUser'));
-  assert.deepEqual(new Set([...REQUIRED_OPERATIONS, 'enableUser']), new Set(actual));
+  const subsequent = ['enableUser', 'getServiceHotline', 'updateServiceHotline'];
+  for (const operation of subsequent) assert.ok(!REQUIRED_OPERATIONS.includes(operation));
+  assert.deepEqual(new Set([...REQUIRED_OPERATIONS, ...subsequent]), new Set(actual));
 });
 
 test('API、角色、租户或安全/并发探针缺口均失败关闭', () => {

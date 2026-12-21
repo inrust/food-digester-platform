@@ -1,4 +1,3 @@
-import { contractHandler, createAjv } from '../../../contracts/testing/device-contract.js';
 /**
  * BE-SYNC-01 Unified Device Sync API 验收（PGlite 真实 PostgreSQL + 全部 migration）。
  *
@@ -18,7 +17,10 @@ import { assert } from 'vitest';
 import type { PrismaClient } from '@fdp/database';
 import { certificateFingerprintFromPem } from '@fdp/auth';
 import { createRedactingLogger } from '@fdp/observability';
+import { contractHandler, createAjv } from '../../../contracts/testing/device-contract.js';
 import { createNotificationPublisher } from '../../ingestion-worker/src/outbox/notification-publisher.js';
+import { assignDevice } from '../src/admin/device-assignment/service.js';
+import { createAdminSettingsHandlers } from '../src/admin/settings/handler.js';
 import type { DeviceSyncSnapshot } from '../src/device/sync.js';
 import type { DeviceUserDetailView } from '../src/admin/device-user/service.js';
 import {
@@ -510,8 +512,13 @@ describe('认证与请求校验', () => {
         initiatedAt: new Date(NOW.getTime() - 71 * 60 * 60 * 1000),
       },
     });
-    const allowed = await handler()({ identity: { clientCertPem: retired.pem }, requestId: 'req-s13a' });
+    const allowed = await handler()({
+      identity: { clientCertPem: retired.pem },
+      requestId: 'req-s13a',
+      body: { serviceHotlineVersion: 1 },
+    });
     assert.equal(allowed.status, 200);
+    assert.isNull(dataOf(allowed).serviceHotline);
     assert.equal(dataOf(allowed).operationalStatus.lifecycleStatus, 'Retired');
 
     await prisma.deviceRetirement.update({
@@ -710,7 +717,8 @@ test('D/T11 R19 authenticated devices pull versioned JSON and only matching rece
   assert.equal(snapshot.operationalStatus.connectivity, 'OFFLINE');
   assert.notEqual(snapshot.etag, legacy.etag);
 
-  const modelSnapshot = dataOf(await sync(b, protocol));
+  const modelSnapshot = dataOf(await sync(b, { ...protocol, serviceHotlineVersion: 1 }));
+  assert.isNull(modelSnapshot.serviceHotline);
   assert.equal(modelSnapshot.configurationDelivery.configurationId, modelConfigId);
   assert.deepEqual(modelSnapshot.configurationDelivery.settings, VALID_PAYLOAD);
   assert.isNull(modelSnapshot.configurationDelivery.context.contract);
@@ -1134,4 +1142,155 @@ test('CP-08 / CP-12 首次交接、CP-09 改密后全量拉取、离线连续轮
   const noCustomer = await pull(unassigned);
   assert.equal(noCustomer.deviceUsersState, 'NOT_READY');
   assert.deepEqual(noCustomer.deviceUsers, []);
+});
+
+test('CP-10 Sync resolves the assigned hotline, clears offline caches and preserves the pre-0.21 wire shape', async () => {
+  const a = await plantDevice({ lifecycleStatus: 'Assigned' });
+  const peer = await plantDevice({ customerId: a.customerId!, lifecycleStatus: 'Suspended' });
+  const b = await plantDevice();
+  const unassigned = await plantDevice({ withAssignment: false });
+  const retired = await plantDevice({ lifecycleStatus: 'Retired' });
+  const sample = [a, peer, b, unassigned, retired];
+  const actor = {
+    actorId: 'cp10',
+    username: 'operator',
+    actorType: 'platform',
+    roles: ['PlatformOperator'],
+    customerId: null,
+    tokenUse: 'access',
+  } as const;
+  const h = createAdminSettingsHandlers({ client: prisma, now });
+  const messages: { topic: string; payload: string; qos: number }[] = [];
+  const publisher = createNotificationPublisher({
+    client: prisma,
+    batchSize: 500,
+    sender: {
+      async publish(m) {
+        messages.push(m);
+      },
+    },
+  });
+  const drain = async (targets: PlantedDevice[], type = 'CONFIG_CHANGED') => {
+    messages.length = 0;
+    await publisher.publishPendingBatch();
+    const topic = (d: PlantedDevice) => 'bnx/device/' + d.deviceId + '/notification';
+    const ours = messages.filter((m) => sample.some((d) => m.topic === topic(d)));
+    assert.sameMembers(
+      ours.map((m) => m.topic),
+      targets.map(topic),
+    );
+    for (const m of ours) {
+      assert.deepEqual(JSON.parse(m.payload).data, { type, action: 'SYNC' });
+      assert.equal(m.qos, 1);
+    }
+  };
+  await drain([]);
+  const site = await prisma.site.update({ where: { id: a.siteId! }, data: { contactPhone: '+12025550199' } });
+  const set = async (customerId: string | null, phone: string | null, version: number) => {
+    const res = await h.updateServiceHotline({
+      headers: {},
+      actor,
+      requestId: 'cp10',
+      body: { customerId, phone, version },
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assertOpenApiResponse('updateServiceHotline', 200, res.body);
+    return dataOf(res).data;
+  };
+  const pull = async (device: PlantedDevice, body: Record<string, unknown> = { serviceHotlineVersion: 1 }) => {
+    const res = await handler()({ requestId: 'cp10-sync', identity: { clientCertPem: device.pem }, body });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    return res.body as DeviceSyncSnapshot;
+  };
+  const legacySchema = JSON.parse(
+    readFileSync(new URL('../../../contracts/testing/baselines/0.20.0.json', import.meta.url), 'utf8'),
+  ).rest.syncDevice.responses['200'].content['application/json'].schema;
+  const acceptsOld = createAjv().compile(legacySchema);
+  const legacy = await pull(a, {});
+  assert.isTrue(acceptsOld(legacy));
+  assert.notProperty(legacy, 'serviceHotline');
+  const initial = await pull(a);
+  assert.isNull(initial.serviceHotline);
+  for (const serviceHotlineVersion of [null, 0, '1', 2]) {
+    assert.equal(
+      (
+        await handler()({
+          requestId: 'cp10-version',
+          identity: { clientCertPem: a.pem },
+          body: { serviceHotlineVersion },
+        })
+      ).status,
+      400,
+    );
+  }
+  const common = '+12025550100',
+    custom = '+442079460123',
+    newDefault = '+12025550101';
+  await set(null, common, 0);
+  await drain([a, peer, b, unassigned]);
+  const defaultSnapshot = await pull(a);
+  assert.equal(defaultSnapshot.serviceHotline, common);
+  assert.notEqual(defaultSnapshot.etag, initial.etag);
+  assert.equal((await pull(unassigned)).serviceHotline, common);
+  // An explicit override equal to the default changes inheritance only.
+  await set(a.customerId, common, 0);
+  await drain([]);
+  assert.equal((await pull(a)).etag, defaultSnapshot.etag);
+  await set(null, newDefault, 1);
+  await drain([b, unassigned]);
+  const other = await pull(b);
+  assert.equal(other.serviceHotline, newDefault);
+  await set(a.customerId, custom, 1);
+  await drain([a, peer]);
+  assert.equal((await pull(b)).etag, other.etag);
+  const own = await pull(a);
+  assert.equal(own.serviceHotline, custom);
+  assert.equal((await pull(a)).etag, own.etag);
+  const unchanged = await pull(a, { lastSyncTime: legacy.snapshotAt });
+  assert.isTrue(acceptsOld(unchanged));
+  assert.notProperty(unchanged, 'serviceHotline');
+  assert.equal(unchanged.etag, legacy.etag);
+  assert.deepEqual(unchanged.configuration, legacy.configuration);
+  assert.deepEqual(unchanged.deviceUsers, legacy.deviceUsers);
+  assert.deepEqual(await prisma.site.findUnique({ where: { id: site.id } }), site);
+  // Transfer through the real service. The existing event is sufficient to trigger a new snapshot.
+  await assignDevice(
+    prisma,
+    actor,
+    { deviceId: a.deviceId, customerId: b.customerId!, siteId: b.siteId!, reason: 'CP-10' },
+    now,
+  );
+  await drain([a], 'ASSIGNMENT_CHANGED');
+  assert.equal((await pull(a)).serviceHotline, newDefault);
+  // Model a persistent About-page cache. An absent field is not a deletion instruction.
+  const cache = new Map<string, string>();
+  const applySnapshot = (snapshot: DeviceSyncSnapshot) => {
+    if (snapshot.serviceHotline === null) cache.delete('serviceHotline');
+    else if (snapshot.serviceHotline !== undefined) cache.set('serviceHotline', snapshot.serviceHotline);
+  };
+  const about = () => cache.get('serviceHotline') ?? null;
+  applySnapshot(await pull(peer));
+  assert.equal(about(), custom);
+  const fallback = await set(peer.customerId, null, 2);
+  assert.equal(fallback.effectivePhone, newDefault);
+  await drain([peer]);
+  const cachedPeer = await pull(peer);
+  applySnapshot(cachedPeer);
+  assert.equal(about(), newDefault);
+  // Go offline and miss both the edit and the clear.
+  await set(null, '+12025550102', 2);
+  await drain([a, peer, b, unassigned]);
+  await set(null, null, 3);
+  await drain([a, peer, b, unassigned]);
+  assert.equal(about(), newDefault);
+  const reconnected = await pull(peer, { serviceHotlineVersion: 1, lastSyncTime: cachedPeer.snapshotAt });
+  assert.isNull(reconnected.serviceHotline);
+  applySnapshot(reconnected);
+  assert.isNull(about());
+  assert.isFalse(cache.has('serviceHotline'));
+  assert.isNull((await pull(a)).serviceHotline);
+  const repeated = await pull(peer);
+  assert.equal(repeated.etag, reconnected.etag);
+  applySnapshot(repeated);
+  assert.isNull(about());
 });

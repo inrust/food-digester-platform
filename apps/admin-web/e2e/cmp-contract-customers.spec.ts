@@ -354,3 +354,89 @@ test('Part1 saves a site before binding and re-signs on the original master', as
   await page.getByTestId('contract-open-existing').click();
   await expect(page).toHaveURL(new RegExp(`contractId=${master.contractId}$`));
 });
+
+test('CP-10 hotline edits, fallback, clearing and read-only access', async ({ qa05 }) => {
+  const writes: unknown[] = [];
+  const numbers = new Map<string | null, { phone: string | null; version: number }>();
+  const openPage = async (role: 'PlatformSuperAdmin' | 'PlatformOperator' | 'Auditor', width: number) => {
+    const page = await qa05.newPage();
+    await seedSession(page, role);
+    await page.setViewportSize({ width, height: 840 });
+    if (role === 'PlatformOperator') await page.addInitScript(() => localStorage.setItem('fdp.admin.lang.v1', 'en'));
+    await page.route('**/api/v1/admin/customers**', (route) =>
+      json(route, { data: [customer], meta: { nextCursor: null } }),
+    );
+    await page.route('**/api/v1/admin/service-hotline**', (route) => {
+      const request = route.request();
+      const body = request.method() === 'PUT' ? request.postDataJSON() : null;
+      const customerId = body ? body.customerId : new URL(request.url()).searchParams.get('customerId');
+      if (body) {
+        writes.push(body);
+        expect(body.version).toEqual(numbers.get(customerId)?.version ?? 0);
+        numbers.set(customerId, { version: body.version + 1, phone: body.phone });
+      }
+      const { phone, version } = numbers.get(customerId) ?? { phone: null, version: 0 };
+      const defaultPhone = numbers.get(null)?.phone ?? null;
+      return json(route, {
+        data: {
+          customerId,
+          phone,
+          version,
+          defaultPhone,
+          effectivePhone: phone ?? defaultPhone,
+          updatedAt: version ? at : null,
+        },
+      });
+    });
+    await page.goto('/customers');
+    await page.getByTestId('detail-' + customer.id).click();
+    return page;
+  };
+  const superAdmin = await openPage('PlatformSuperAdmin', 1440);
+  const save = async (page: Page) => {
+    await page.getByTestId('hotline-save').click();
+    await expect(page.getByTestId('hotline-dialog')).toHaveCount(0);
+  };
+  await superAdmin.getByTestId('hotline-global').click();
+  await superAdmin.locator('#hotline-phone').fill('123 456');
+  await expect(superAdmin.getByTestId('hotline-save')).toBeDisabled();
+  await expect(superAdmin.getByRole('alert')).toContainText('E.164');
+  expect(writes).toEqual([]);
+  await superAdmin.locator('#hotline-phone').fill('+12025550101');
+  await save(superAdmin);
+
+  const operator = await openPage('PlatformOperator', 375);
+  const open = operator.getByTestId('hotline-customer');
+  await open.click();
+  const modal = operator.getByTestId('hotline-dialog');
+  await expect(modal).toContainText('Customer hotline');
+  await expect(modal).toContainText(customer.name);
+  await expect(operator.getByTestId('hotline-effective')).toContainText('+12025550101');
+  await operator.locator('#hotline-phone').fill('+442079460123');
+  await expect(operator.getByTestId('hotline-preview')).toContainText('+442079460123');
+  const rect = await operator.getByTestId('hotline-save').boundingBox();
+  expect(rect!.x).toBeGreaterThanOrEqual(0);
+  expect(rect!.x + rect!.width).toBeLessThanOrEqual(375);
+  await save(operator);
+  await open.click();
+  await expect(operator.locator('#hotline-phone')).toHaveValue('+442079460123');
+  await operator.getByTestId('hotline-clear').click();
+  await expect(operator.getByTestId('hotline-preview')).toContainText('+12025550101');
+  expect(writes).toHaveLength(2);
+  await save(operator);
+  await superAdmin.getByTestId('hotline-global').click();
+  await superAdmin.getByTestId('hotline-clear').click();
+  await expect(superAdmin.getByTestId('hotline-preview')).toContainText('隐藏热线');
+  await save(superAdmin);
+  await open.click();
+  await expect(operator.getByTestId('hotline-effective')).toContainText('Not set');
+  const auditor = await openPage('Auditor', 768);
+  await expect(auditor.getByTestId('hotline-global')).toHaveCount(0);
+  await expect(auditor.getByTestId('hotline-customer')).toHaveCount(0);
+  expect(writes).toEqual([
+    { customerId: null, phone: '+12025550101', version: 0 },
+    { customerId: customer.id, phone: '+442079460123', version: 0 },
+    { customerId: customer.id, phone: null, version: 1 },
+    { customerId: null, phone: null, version: 1 },
+  ]);
+});

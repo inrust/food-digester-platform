@@ -3,7 +3,7 @@
  * 写操作携 If-Match；权限由后端强制（customer:read/customer:write）。
  */
 import type { ApiClient } from '../../api/http-client.js';
-import type { CustomerStatus, CustomerView } from './types.js';
+import type { CustomerStatus, CustomerView, ServiceHotlineInput, ServiceHotlineView } from './types.js';
 
 export interface CustomerList {
   readonly items: readonly CustomerView[];
@@ -57,5 +57,20 @@ export async function deactivateCustomer(
     `/admin/customers/${encodeURIComponent(customerId)}/deactivate`,
     { method: 'POST', ifMatch: version, body: { reason } },
   );
+  return response.data;
+}
+
+export async function getServiceHotline(api: ApiClient, customerId: string | null): Promise<ServiceHotlineView> {
+  const query = customerId === null ? '' : '?customerId=' + encodeURIComponent(customerId);
+  const response = await api.request<{ data: ServiceHotlineView }>('/admin/service-hotline' + query);
+  if (response.data.customerId !== customerId) throw new Error('Hotline scope mismatch');
+  return response.data;
+}
+
+export async function updateServiceHotline(api: ApiClient, input: ServiceHotlineInput): Promise<ServiceHotlineView> {
+  const response = await api.request<{ data: ServiceHotlineView }>('/admin/service-hotline', {
+    method: 'PUT',
+    body: input,
+  });
   return response.data;
 }

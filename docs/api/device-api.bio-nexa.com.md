@@ -134,6 +134,18 @@ curl --cert device-cert.pem --key device-private-key.pem \
 
 首次同步也可使用 `{ "lastSyncTime": null }`。受控配置交付的候选客户端可按 Schema 提供 `configurationProtocol` 和 `configurationReceipt`，详见 [D/T11 配置交付](../dev/CMP-T11-上位机配置交付.md)。设备身份、客户和站点均由服务器确认。
 
+**CP-10 服务热线（本地契约 0.21.0，目标环境与实机待验）**
+
+待目标环境支持该版本后，需要在“关于”页展示热线的上位机应在每次 Sync 请求体中增加 `"serviceHotlineVersion": 1`，首次可发送 `{ "serviceHotlineVersion": 1 }`。该字段可与 `lastSyncTime` 同时使用，独立于配置交付协议。传入其他版本或字符串 `"1"` 会返回 400。不要在请求中传客户 ID 或电话号码。
+
+| 成功快照的顶层字段 | 上位机处理 |
+| --- | --- |
+| `"serviceHotline": "+12025550123"`（示例） | 用返回的 E.164 号码替换缓存并在“关于”页展示。云端已按当前客户覆盖优先、全局默认兜底计算。 |
+| `"serviceHotline": null` | 删除持久化号码并隐藏热线。重启时也不能恢复旧号。 |
+| 未包含 `serviceHotline` | 本次未交付热线，不能据此判断号码已清空。未声明能力的旧版请求继续使用原响应结构和 ETag 计算规则。 |
+
+接到 `CONFIG_CHANGED` 或 `ASSIGNMENT_CHANGED` 的 `SYNC` 通知以及离线重连后，重新拉取完整快照。通知不含号码。仅声明热线能力的请求把实际生效号码计入 ETag。上位机无需拼接站点联系人号码。
+
 2026-11-11 按已确认的 DEC-027@1.0.0 简化激活流程。管理员在现有流程中激活有效 License 时，云端在同一事务中将满足当前客户/站点分配条件的 Assigned/Licensed 设备激活为 Active，记录运行状态和云端来源审计。App 使用普通 Sync 获取最新状态和 License，继续执行本地 License 检查。
 
 历史设备已有生效的 Active/ExpiringSoon/Renewed License 时，下一次普通 Sync 会幂等补齐设备激活。云端会重新检查授权有效期、签名存在性、证书和当前归属，保留 Suspended/Retired 状态。

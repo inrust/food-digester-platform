@@ -137,12 +137,39 @@ test('cloud activation patch preserves the existing wire contract', async () => 
     [],
   );
 });
-test('CP-02 adds only device consumable intake to the device wire contract', async () => {
+test('CP-10 changes only the opt-in hotline on Sync, keeping legacy responses closed', async () => {
   const receipt = await checkBaselines();
-  assert.equal(receipt.currentContractVersion, '0.20.0');
-  assert.equal(receipt.status, 'COMPATIBLE');
+  assert.equal(receipt.currentContractVersion, '0.21.0');
+  assert.equal(receipt.status, 'APPROVED_BREAKING_UPGRADE');
+  const before = json('contracts/testing/baselines/0.20.0.json');
+  const after = json('contracts/testing/baselines/0.21.0.json');
+  const sync = after.rest.syncDevice;
+  const response = sync.responses['200'].content['application/json'].schema;
+  assert.deepEqual(compareBaselines(before, after), [
+    {
+      path: '/rest/syncDevice/responses/200/content/application/json/schema/properties/serviceHotline',
+      kind: 'closed-response-field-added',
+    },
+  ]);
+  assert.ok(!response.required.includes('serviceHotline'));
+  delete response.properties.serviceHotline;
+  const request = sync.request.body.content['application/json'].schema;
+  assert.equal(request.properties.serviceHotlineVersion.const, 1);
+  delete request.properties.serviceHotlineVersion;
+  assert.deepEqual(
+    { ...after, contractVersion: before.contractVersion, decisionRegisterVersion: before.decisionRegisterVersion },
+    before,
+  );
+});
+
+test('CP-02 adds only device consumable intake to the device wire contract', () => {
   const before = json('contracts/testing/baselines/0.19.0.json');
   const after = json('contracts/testing/baselines/0.20.0.json');
+  const approvals = json('contracts/testing/baselines/compatibility-approvals-0.20.0.json');
+  assert.equal(wireHash(before), approvals.fromWireSha256);
+  assert.equal(wireHash(after), approvals.toWireSha256);
+  assert.deepEqual(compareBaselines(before, after), []);
+  assert.deepEqual(approvals.changes, []);
   assert.ok(after.rest.submitDeviceConsumableRequest);
   delete after.rest.submitDeviceConsumableRequest;
   assert.deepEqual({ ...after, contractVersion: before.contractVersion }, before);
@@ -153,7 +180,7 @@ test('CP-08 registers only the three fixed-account Sync response changes', () =>
   const after = json('contracts/testing/baselines/0.19.0.json');
   const approvals = json('contracts/testing/baselines/compatibility-approvals-0.19.0.json');
   const changes = compareBaselines(before, after);
-  enforceGovernance(changes, approvals, after, json('contracts/decisions/decision-register.json'));
+  enforceGovernance(changes, approvals, after, json('contracts/testing/baselines/decision-register-1.43.0.json'));
   const schema = '/rest/syncDevice/responses/200/content/application/json/schema';
   assert.deepEqual(changes, [
     { path: schema + '/allOf', kind: 'constraint-added' },
