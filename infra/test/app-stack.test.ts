@@ -36,7 +36,7 @@ function resourcesOfType(template: Template, type: string): Record<string, any> 
 describe('资源命名（环境前缀）', () => {
   const template = synthTemplate();
 
-  test('Stack 物理名带环境前缀', () => {
+  test('staging Stack 使用独立环境前缀，不包含测试环境的 APP 解密授权', () => {
     const app = new App();
     const stack = new AppDependenciesStack(app, 'Named', {
       config: {
@@ -49,6 +49,8 @@ describe('资源命名（环境前缀）', () => {
       },
     });
     assert.equal(stack.stackName, 'fdp-staging-app');
+    const keys = resourcesOfType(Template.fromStack(stack), 'AWS::KMS::Key');
+    assert.notInclude(JSON.stringify(keys), 'AllowTestAppVerifierDecryptUploadedApkViaS3');
     // Stack construction bundles all 20 Lambda assets. Hosted CI exceeded 15s
     // (15.647–22.424s); allow build time without changing the naming assertion.
   }, 60_000);
@@ -269,6 +271,42 @@ describe('验收：IAM 最小权限', () => {
       assert.include(principals, `fdp-test-${suffix}`);
     }
     assert.notInclude(principals, '*');
+    assert.notInclude(principals, 'app-verifier-role');
+  });
+
+  test('测试环境 APP 校验角色只能通过 S3 解密 OTA 上传目录下的对象', () => {
+    const ota = Object.values(resourcesOfType(template, 'AWS::S3::Bucket')).find((bucket) =>
+      JSON.stringify(bucket.Properties.BucketName).includes('fdp-test-ota-'),
+    );
+    assert.isDefined(ota);
+    const encryption = ota.Properties.BucketEncryption.ServerSideEncryptionConfiguration[0];
+    // The policy matches object ARNs. S3 Bucket Keys would change the encryption context to the bucket ARN.
+    assert.notEqual(encryption.BucketKeyEnabled, true);
+    const [keyId] = encryption.ServerSideEncryptionByDefault.KMSMasterKeyID['Fn::GetAtt'];
+    const dataKey = resourcesOfType(template, 'AWS::KMS::Key')[keyId];
+    const grants = dataKey.Properties.KeyPolicy.Statement.filter(
+      (s: { Sid?: string }) => s.Sid === 'AllowTestAppVerifierDecryptUploadedApkViaS3',
+    );
+    const account = { Ref: 'AWS::AccountId' };
+    const arn = (service: string, resource: string) => ({
+      'Fn::Join': ['', ['arn:', { Ref: 'AWS::Partition' }, service, account, resource]],
+    });
+    assert.deepEqual(grants, [
+      {
+        Sid: 'AllowTestAppVerifierDecryptUploadedApkViaS3',
+        Effect: 'Allow',
+        Principal: { AWS: arn(':iam::', ':root') },
+        Action: 'kms:Decrypt',
+        Resource: '*',
+        Condition: {
+          ArnEquals: { 'aws:PrincipalArn': arn(':iam::', ':role/fdp-test-app-verifier-role') },
+          StringEquals: { 'kms:ViaService': { 'Fn::Join': ['', ['s3.', { Ref: 'AWS::Region' }, '.amazonaws.com']] } },
+          StringLike: {
+            'kms:EncryptionContext:aws:s3:arn': arn(':s3:::fdp-test-ota-', '/firmware-packages/*/APP/uploads/*'),
+          },
+        },
+      },
+    ]);
   });
 
   test('Command/OTA/Notification 三个独立 Publisher 各自收敛到单一 Topic 模式', () => {

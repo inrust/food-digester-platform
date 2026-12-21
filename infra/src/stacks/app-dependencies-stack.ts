@@ -63,6 +63,7 @@ const DEVICE_API_ROLE_SUFFIX = 'device-api-role' as const;
 const ONBOARDING_API_ROLE_SUFFIX = 'onboarding-api-role' as const;
 const ONBOARDING_PROVISIONING_ROLE_SUFFIX = 'onboarding-provisioning-role' as const;
 const CERT_SWEEPER_ROLE_SUFFIX = 'cert-package-sweeper-role' as const;
+const APP_VERIFIER_SUFFIX = 'app-verifier' as const;
 const WORKSPACE_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const API_ENTRY = resolve(WORKSPACE_ROOT, 'apps/cloud-api/src/runtime/lambda-entry.ts');
 const DEVICE_API_ENTRY = resolve(WORKSPACE_ROOT, 'apps/cloud-api/src/runtime/device-entry.ts');
@@ -591,10 +592,41 @@ export class AppDependenciesStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
     });
 
+    // KeyPolicy 使用确定性名称，避免反向引用由该密钥加密的 Bucket 或校验角色。
+    const bucketName = (suffix: string) => `${this.naming.name(suffix)}-${Aws.ACCOUNT_ID}`;
+    if (this.config.envName === 'test') {
+      dataKey.addToResourcePolicy(
+        new iam.PolicyStatement({
+          sid: 'AllowTestAppVerifierDecryptUploadedApkViaS3',
+          principals: [new iam.AccountRootPrincipal()],
+          actions: ['kms:Decrypt'],
+          resources: ['*'],
+          conditions: {
+            ArnEquals: {
+              'aws:PrincipalArn': this.formatArn({
+                service: 'iam',
+                region: '',
+                resource: 'role',
+                resourceName: this.naming.name(`${APP_VERIFIER_SUFFIX}-role`),
+              }),
+            },
+            StringEquals: { 'kms:ViaService': `s3.${this.region}.amazonaws.com` },
+            StringLike: {
+              'kms:EncryptionContext:aws:s3:arn': this.formatArn({
+                service: 's3',
+                region: '',
+                account: '',
+                resource: `${bucketName('ota')}/firmware-packages/*/APP/uploads/*`,
+              }),
+            },
+          },
+        }),
+      );
+    }
+
     const bucket = (id: string, suffix: string): s3.Bucket =>
       new s3.Bucket(this, id, {
-        // S3 Bucket 名全局唯一：环境前缀 + 账号 ID 后缀
-        bucketName: `${this.naming.name(suffix)}-${Aws.ACCOUNT_ID}`,
+        bucketName: bucketName(suffix),
         blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
         encryption: s3.BucketEncryption.KMS,
         encryptionKey: dataKey,
@@ -1413,7 +1445,7 @@ export class AppDependenciesStack extends Stack {
       events.RuleTargetInput.fromObject({ task: 'license-expiry' }),
     );
 
-    const verifier = mkFunction('AppVerifierFn', 'app-verifier', {
+    const verifier = mkFunction('AppVerifierFn', APP_VERIFIER_SUFFIX, {
       ephemeralStorageSize: Size.mebibytes(1024),
       timeout: Duration.seconds(300),
       memorySize: 512,
@@ -1422,7 +1454,7 @@ export class AppDependenciesStack extends Stack {
     });
     dbSecretGrant(verifier);
     storage.ota.grantRead(verifier, 'firmware-packages/*');
-    scheduleWithDlq('AppVerifier', 'app-verifier', verifier);
+    scheduleWithDlq('AppVerifier', APP_VERIFIER_SUFFIX, verifier);
 
     const otaDispatcher = mkFunction('OtaDispatcherFn', 'ota-dispatcher', {
       timeout: Duration.seconds(300),

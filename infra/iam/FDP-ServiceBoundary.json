@@ -40,6 +40,17 @@
       "Resource": "*"
     },
     {
+      "Sid": "AllowTestAppVerifierReadUploadedApkVersion",
+      "Effect": "Allow",
+      "Action": ["s3:GetObjectVersion"],
+      "Resource": ["arn:aws:s3:::fdp-test-ota-065986019555/firmware-packages/*/APP/uploads/*"],
+      "Condition": {
+        "ArnEquals": {
+          "aws:PrincipalArn": "arn:aws:iam::065986019555:role/fdp-test-app-verifier-role"
+        }
+      }
+    },
+    {
       "Sid": "AllowLiveImageItemAccess",
       "Effect": "Allow",
       "Action": ["dynamodb:GetItem", "dynamodb:PutItem"],

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { matchesGlob, resolve } from 'node:path';
 import { assert, test } from 'vitest';
 import {
   FDP_BOOTSTRAP_QUALIFIER,
@@ -9,6 +9,24 @@ import {
 } from '../src/deployment.js';
 
 const root = resolve(import.meta.dirname, '..');
+
+test('only the test APP verifier can read pinned versions under the OTA upload prefix', () => {
+  const policy = JSON.parse(readFileSync(resolve(root, 'iam/FDP-ServiceBoundary.json'), 'utf8'));
+  const grants = policy.Statement.filter(
+    (s: { Effect: string; Action: string | string[] }) =>
+      s.Effect === 'Allow' &&
+      [s.Action].flat().some((action) => matchesGlob('s3:getobjectversion', action.toLowerCase())),
+  );
+  assert.deepEqual(grants, [
+    {
+      Sid: 'AllowTestAppVerifierReadUploadedApkVersion',
+      Effect: 'Allow',
+      Action: ['s3:GetObjectVersion'],
+      Resource: ['arn:aws:s3:::fdp-test-ota-065986019555/firmware-packages/*/APP/uploads/*'],
+      Condition: { ArnEquals: { 'aws:PrincipalArn': 'arn:aws:iam::065986019555:role/fdp-test-app-verifier-role' } },
+    },
+  ]);
+});
 
 test('live-image deployment grants and boundaries permit only the two test tables', () => {
   const tables = [
