@@ -17,7 +17,7 @@ function isTransactionClient(client: DbClient): client is Prisma.TransactionClie
 export async function withTransaction<T>(
   client: DbClient,
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
-  options?: { timeout?: number; maxWait?: number },
+  options?: { timeout?: number; maxWait?: number; isolationLevel?: Prisma.TransactionIsolationLevel },
   observe = false,
 ): Promise<T> {
   if (isTransactionClient(client)) return fn(client);

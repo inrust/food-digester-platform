@@ -42,7 +42,7 @@
       },
       {
         "file": "admin-consumable-request-api.json",
-        "sha256": "b58f6b5ecd557361fd34e7f20aa4c6e2b2df55e3a40174a521cd7c291b3cd66a",
+        "sha256": "0d8a28dbc867a704e8564ec22b6d6be07142e0f9abccbc85d3ff2f77ef28cb8e",
         "status": "implemented"
       },
       {
@@ -62,7 +62,7 @@
       },
       {
         "file": "admin-dashboard-api.json",
-        "sha256": "905a9ff1d44f556ac331a60a7e7b7e29d3469002ba15baea957299b6ca8bd7e9",
+        "sha256": "dfe7af4aab26f12f7f4ae74c95b6dadc4a792148587d898e425cf68ee853241d",
         "status": "implemented"
       },
       {
@@ -77,7 +77,7 @@
       },
       {
         "file": "admin-device-console-api.json",
-        "sha256": "a704769dded1e36abfdabbe73e511a6eca1dd931ad8b999f69670cb0b66dacc9",
+        "sha256": "9598e945d2f5529f1a512282b35e8e0484ae3126bfe8a7d67d2f2d27e8dbdf4e",
         "status": "implemented"
       },
       {
@@ -132,7 +132,7 @@
       },
       {
         "file": "admin-settings-api.json",
-        "sha256": "4e2f46ae4d4fc7ab6596c8233a80709cf0fcb49b31776f0b25fca7f6d2f615af",
+        "sha256": "7e203b111f3d7a167417cf041ea0370a90ce9939ed7b034be87155093954129a",
         "status": "implemented"
       },
       {
@@ -2235,8 +2235,8 @@
           "admin"
         ],
         "operationId": "listConsumableRequests",
-        "summary": "更换申请列表（customerId/deviceId/status/consumableType 筛选）",
-        "description": "包括平台和设备来源。切换后 meta.legacyCreationOffered 为 false，管理后台收起旧创建入口。",
+        "summary": "按建单归属、设备硬件 ID、状态及类型分页查询耗材申请",
+        "description": "OPEN 仅含待处理和处理中，未指定状态时含历史。按申请时间和 ID 降序排列。数量按完整筛选结果中的未结工单统计，不受游标影响。包括平台和设备来源。切换后 meta.legacyCreationOffered 为 false，管理后台收起旧创建入口。",
         "security": [
           {
             "CognitoJwt": []
@@ -2279,7 +2279,8 @@
                 "PENDING",
                 "PROCESSING",
                 "COMPLETED",
-                "CANCELLED"
+                "CANCELLED",
+                "OPEN"
               ]
             }
           },
@@ -2293,6 +2294,49 @@
                 "CARBON_FILTER",
                 "BIO_ADDITIVE"
               ]
+            }
+          },
+          {
+            "name": "region",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "subregion",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "siteId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
             }
           }
         ],
@@ -15160,6 +15204,10 @@
             "type": "string",
             "minLength": 1
           },
+          "serialNumber": {
+            "type": "string",
+            "description": "列表附带申请设备的硬件 ID。"
+          },
           "siteId": {
             "type": [
               "string",
@@ -15312,7 +15360,9 @@
         "type": "object",
         "required": [
           "requestId",
-          "timestamp"
+          "timestamp",
+          "nextCursor",
+          "openCounts"
         ],
         "additionalProperties": false,
         "properties": {
@@ -15321,6 +15371,30 @@
           },
           "timestamp": {
             "$ref": "#/components/schemas/UtcTimestamp"
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "openCounts": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "CARBON_FILTER",
+              "BIO_ADDITIVE"
+            ],
+            "properties": {
+              "CARBON_FILTER": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "BIO_ADDITIVE": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
           },
           "legacyCreationOffered": {
             "type": "boolean",
@@ -16814,6 +16888,35 @@
             ],
             "description": "连接质量：网络类型（设备最近上报）"
           },
+          "consumableDemand": {
+            "type": "array",
+            "description": "当前客户在此设备上的未结工单。空数组表示无需求，省略表示不可用。",
+            "maxItems": 2,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "consumableType",
+                "status"
+              ],
+              "properties": {
+                "consumableType": {
+                  "type": "string",
+                  "enum": [
+                    "CARBON_FILTER",
+                    "BIO_ADDITIVE"
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "PENDING",
+                    "PROCESSING"
+                  ]
+                }
+              }
+            }
+          },
           "consumables": {
             "type": "array",
             "items": {
@@ -18149,6 +18252,35 @@
                   "string",
                   "null"
                 ]
+              }
+            }
+          },
+          "consumableDemand": {
+            "type": "array",
+            "description": "当前客户在此设备上的未结工单。空数组表示无需求，省略表示不可用。",
+            "maxItems": 2,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "consumableType",
+                "status"
+              ],
+              "properties": {
+                "consumableType": {
+                  "type": "string",
+                  "enum": [
+                    "CARBON_FILTER",
+                    "BIO_ADDITIVE"
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "PENDING",
+                    "PROCESSING"
+                  ]
+                }
               }
             }
           },

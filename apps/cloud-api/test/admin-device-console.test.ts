@@ -166,6 +166,36 @@ beforeAll(async () => {
   });
 
   // 耗材投影
+  await prisma.device.update({ where: { id: DEV_A2 }, data: { customerId: customerBId } });
+  await prisma.consumableRequest.create({
+    data: {
+      deviceId: DEV_A2,
+      customerId: customerBId,
+      consumableType: 'CARBON_FILTER',
+      requestedBy: 'fixture',
+      status: 'PENDING',
+    },
+  });
+  await prisma.device.update({ where: { id: DEV_A2 }, data: { customerId: customerAId } });
+  // The old tenant's open ticket and this tenant's closed one must not be in the summary.
+  await prisma.consumableRequest.createMany({
+    data: [
+      {
+        deviceId: DEV_A1,
+        customerId: customerAId,
+        consumableType: 'BIO_ADDITIVE',
+        requestedBy: 'fixture',
+        status: 'PROCESSING',
+      },
+      {
+        deviceId: DEV_A1,
+        customerId: customerAId,
+        consumableType: 'CARBON_FILTER',
+        requestedBy: 'fixture',
+        status: 'COMPLETED',
+      },
+    ],
+  });
   await prisma.consumableProjection.create({
     data: {
       deviceId: DEV_A1,
@@ -409,6 +439,7 @@ describe('BE-DEV-05 控制台组合查询', () => {
     assert.equal(view.network.stale, false);
 
     // 耗材投影
+    assert.deepEqual(view.consumableDemand, [{ consumableType: 'BIO_ADDITIVE', status: 'PROCESSING' }]);
     assert.deepEqual(view.consumables, [
       {
         consumableType: 'CARBON_FILTER',
@@ -474,6 +505,7 @@ describe('BE-DEV-05 控制台组合查询', () => {
       networkStatus: null,
     });
     assert.deepEqual(v2.consumables, []);
+    assert.deepEqual(v2.consumableDemand, []);
     assert.deepEqual(v2.recentAlarms, []);
     assert.equal(v2.contract, null);
     assert.ok(v2.esgLast7Days.every((d: Record<string, any>) => d.carbonReductionKg === null));

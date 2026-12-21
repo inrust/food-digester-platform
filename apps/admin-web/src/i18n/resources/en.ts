@@ -324,11 +324,6 @@ export const EN: Readonly<Record<string, string>> = {
   'contract.currentEndDate': 'The current end date is {date}.',
   'contract.draftSaved':
     'Contract {number} has been saved as a draft. Associate devices now or continue later from the contract details.',
-  'ui.consumableThresholdLoading': 'Loading the consumable display threshold source…',
-  'ui.consumableThresholdSetting':
-    'Consumable display thresholds come from alarm.thresholds setting version v{version}.',
-  'ui.consumableThresholdFallback':
-    'Consumable display thresholds use the explicit 10%/30% fallback (reason: {reason}).',
   // ---------- Common ----------
   'configuration.publish.effectiveAt': 'Effective time (optional)',
   'configuration.publish.timeZone': 'Enter the time in {timeZone}. Leave blank to take effect on publication.',
@@ -421,6 +416,16 @@ export const EN: Readonly<Record<string, string>> = {
   'deviceOperate.quick.category.DEVICE': 'Device maintenance',
   'deviceOperate.quick.configuration': 'Configuration',
   'deviceOperate.quick.unavailable': 'Why actions are unavailable',
+  'consumables.demand': 'Consumable demand',
+  'consumables.none': 'No open requests',
+  'consumables.unavailable': 'Demand unavailable',
+  'consumables.current': 'Current demand',
+  'consumables.open': 'Open requests',
+  'consumables.allHistory': 'All requests (including history)',
+  'consumables.contacts': 'Device contacts',
+  'consumables.unknown': 'Unknown',
+  'consumables.directoryHint':
+    'Look up contacts at each device’s current site. This directory is separate from demand.',
   'consumables.searchDevices': 'Search by device hardware ID',
   'consumables.stageNotes': 'Notes by stage',
   'consumables.requestSource': 'Request source',

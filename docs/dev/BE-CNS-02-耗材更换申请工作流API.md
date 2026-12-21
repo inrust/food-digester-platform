@@ -22,11 +22,19 @@
 | 端点 | 权限 | 说明 |
 |---|---|---|
 | `POST /api/v1/admin/consumable-requests` | `device:write` | 兼容窗口内创建（201；开放申请重复 → 200 replayed）；设备须存在、已分配 Customer、非 Retired |
-| `GET /api/v1/admin/consumable-requests` | `device:read` | 列表（customerId/deviceId/status/consumableType 筛选；Customer 强制本 Customer） |
+| `GET /api/v1/admin/consumable-requests` | `device:read` | 按建单归属、硬件 ID、状态和类型筛选，返回分页列表和分类未结数。Customer 角色强制本客户 |
 | `GET .../{requestId}` | `device:read` | 详情（跨 Customer → 404） |
 | `POST .../{requestId}/process` | `device:write` | PENDING→PROCESSING（If-Match；记录 processedBy） |
 | `POST .../{requestId}/complete` | `device:write` | PROCESSING→COMPLETED（If-Match + 完成备注必填；记录 completedAt） |
 | `POST .../{requestId}/cancel` | `device:write` | PENDING/PROCESSING→CANCELLED（If-Match + 强制原因） |
+
+### CP-03 按实际申请展示需求（2026-12-21）
+
+- `status=OPEN` 包含 `PENDING` 和 `PROCESSING`。可指定单一状态，省略状态时包含历史。保留 `customerId`、`deviceId`、`consumableType` 和硬件 ID `serialNumber` 筛选，新增 `region`、`subregion`、`siteId`。位置精确匹配工单快照，硬件 ID 按入网序列号做忽略大小写的字面包含匹配。
+- 按 `requestedAt` 和 `id` 降序。每页默认 50 条，`limit` 范围 1～100。使用 `meta.nextCursor` 请求下一页，末页为 null。格式错误、越权或无效游标返回 400。上一页末单结单后仍可定位，翻页不会因此跳过下一单。
+- `meta.openCounts` 按当前筛选与租户范围分别返回 `CARBON_FILTER`、`BIO_ADDITIVE` 的未结工单数，独立于页码。一次列表查询在同一数据库快照中读取明细和汇总。按工单计数，多次上报关联同一张工单只算一次。仅查终态时两项均为 0。
+- 硬件 ID 随列表返回。转客或迁站不改写工单归属，历史位置缺失保持 null。总览和控制台的 `consumableDemand` 只返回当前设备和客户匹配的未结类型、状态。兼容字段 `consumables` 仍保留。
+- 发布前在 CP-02 迁移之后执行[分页索引迁移](../../packages/database/prisma/migrations/20261221232000_consumable_request_paging/migration.sql)。该迁移只增加两个索引，已有设备外键无需重建。先升级服务，再发布管理页。
 
 ## 3. 验收基准与证据（vitest + PGlite）
 
@@ -38,6 +46,7 @@
 | If-Match | 缺失 400；漂移 409 VERSION_CONFLICT；写被拒无审计污染 | ✅ |
 | 跨 Customer / 未授权角色失败 | CustomerAdmin 创建/处理 403（无 device:write）；跨 Customer 详情 404、列表隔离；Auditor 只读；未认证 401 | ✅ |
 | 完成后保留完整历史 | 终态行含全部历史字段；审计 create/process/complete/cancel 各恰好一次 | ✅ |
+| CP-03 分页与归属 | 两区域、多设备、两类耗材、同时间翻页、前页末单结单、203 条取消历史、跨客户与缺失位置 | ✅ |
 | 附加 | 非法类型 400；设备不存在 404；未分配 Customer/Retired 409；DTO 与契约一致；无 AWS 依赖 | ✅ |
 
 领域单测：`packages/domain/test/consumable.test.ts`（状态机回归）。契约测试：`node --import tsx --test contracts/rest/admin-consumable-request-api.test.ts`。

@@ -928,7 +928,7 @@ test('A/T03 草稿可离开并从详情重试关联，按上海业务日期显�
   await admin.close();
 });
 
-test('FE-18 Chromium 覆盖 unknown/stale、联系人按需零预载与申请状态机', async ({ page }) => {
+test('FE-18 Chromium 覆盖未结需求、联系人按需零预载与申请状态机', async ({ page }) => {
   await seedSession(page, 'PlatformSuperAdmin');
   const pii = '13800000000';
   let contactRequests = 0;
@@ -976,6 +976,7 @@ test('FE-18 Chromium 覆盖 unknown/stale、联系人按需零预载与申请状
   });
   const request = () => ({
     requestId: 'request-fe18',
+    serialNumber: statusRow.serialNumber,
     customerId: 'cust-a',
     deviceId: 'dev-fe18',
     consumableType: 'CARBON_FILTER',
@@ -1028,20 +1029,25 @@ test('FE-18 Chromium 覆盖 unknown/stale、联系人按需零预载与申请状
       requestStatus = 'COMPLETED';
       return json(route, { data: request() });
     }
-    return json(route, { data: [request()] });
+    const open = requestStatus !== 'COMPLETED';
+    const current = new URL(httpRequest.url()).searchParams.get('status') === 'OPEN';
+    return json(route, {
+      data: current && !open ? [] : [request()],
+      meta: { openCounts: { CARBON_FILTER: open ? 1 : 0, BIO_ADDITIVE: 0 }, nextCursor: null },
+    });
   });
 
   await page.goto('/consumables');
   await expect(page.getByTestId('consumables-page')).toBeVisible();
-  await expect(page.getByTestId('consumable-bio-dev-fe18')).toContainText('unknown');
-  await expect(page.getByTestId('consumable-bio-dev-fe18').locator('.consumable-bar')).toHaveCount(0);
-  await expect(page.getByTestId('consumable-bio-dev-fe18')).toContainText('数据过期');
+  await page.getByTestId('consumable-directory-toggle').click();
+  await expect(page.getByTestId('consumable-contact-dev-fe18')).toBeVisible();
+  await expect(page.getByTestId('consumable-table')).not.toContainText('%');
   expect(contactRequests).toBe(0);
   await expect(page.locator('body')).not.toContainText(pii);
   await page.getByTestId('consumable-table').getByRole('button', { name: '下一页' }).click();
-  await expect(page.getByTestId('consumable-carbon-dev-fe18-page-2')).toBeVisible();
+  await expect(page.getByTestId('consumable-contact-dev-fe18-page-2')).toBeVisible();
   await page.getByTestId('consumable-table').getByRole('button', { name: '上一页' }).click();
-  await expect(page.getByTestId('consumable-carbon-dev-fe18')).toBeVisible();
+  await expect(page.getByTestId('consumable-contact-dev-fe18')).toBeVisible();
   await page.getByTestId('consumable-contact-dev-fe18').click();
   await expect(page.getByTestId('consumable-contact-info-dev-fe18')).toContainText(pii);
   expect(contactRequests).toBe(1);
@@ -1070,6 +1076,10 @@ test('FE-18 Chromium 覆盖 unknown/stale、联系人按需零预载与申请状
   expect((box?.x ?? 0) + (box?.width ?? 375)).toBeLessThanOrEqual(375);
   await noteField.fill('更换结果完成');
   await dialog.getByTestId('consumable-action-submit').click();
+  await expect(page.getByText('无待处理需求', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('consumable-demand-CARBON_FILTER').locator('strong')).toHaveText('0');
+  await page.getByTestId('request-filter-status').selectOption('');
+  await page.getByTestId('request-filter-search').click();
   await expect(page.getByTestId('consumable-request-status-request-fe18')).toContainText('已完成');
   await expect(page.getByTestId('action-notice')).toContainText('已完成并关闭');
   const notes = page.getByTestId('consumable-request-notes-request-fe18');

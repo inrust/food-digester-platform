@@ -1,3 +1,4 @@
+import { openDemandByDevice, type OpenDemand } from '../../consumable/demand.js';
 import { esgSummaryDate } from '@fdp/contracts/domain/esg-policy.js';
 import { observeDataPathPhase, setDataPathMessage } from '@fdp/observability';
 /**
@@ -12,7 +13,8 @@ import { observeDataPathPhase, setDataPathMessage } from '@fdp/observability';
  * - metrics：telemetry_hourly 最新整点桶 metrics（avg/min/max/count；乱序遥测不倒退
  *   最新值——桶聚合为增量合并，见 BE-IOT-05）；单位固定映射（kg/%/°C/kW/ppm/A）；
  * - network：device_latest_state 信号强度/网络类型/网络状态；
- * - consumables：consumable_projections（remainingPercent null=未知，DEC-008）；
+ * - consumableDemand：当前客户在该设备的未结申请。
+ * - consumables：兼容保留 consumable_projections（remainingPercent null=未知，DEC-008）；
  * - recentAlarms：alarms 按 detectedTime 倒序 + id 决胜固定 5 条；
  * - contract：contract_devices ACTIVE 关联 → contracts 摘要（无关联为 null）；
  * - esgLast7Days：esg_daily_summary 按 generatedAt 的 上海自然日向前 7 个固定日槽
@@ -169,6 +171,7 @@ export interface DeviceConsoleView {
     readonly networkType: string | null;
     readonly networkStatus: string | null;
   };
+  readonly consumableDemand?: readonly OpenDemand[];
   readonly consumables: readonly {
     readonly consumableType: string;
     readonly remainingPercent: number | null;
@@ -304,11 +307,12 @@ export async function getDeviceConsole(
   const todayEsg = esgSummaryDate(now);
   const firstEsgDate = new Date(todayEsg.getTime() - 6 * 24 * 60 * 60 * 1000);
 
-  const [state, telemetry, consumableRows, alarmRows, contractAssoc, esgRows, mediaRow] = await Promise.all([
+  const [state, telemetry, demand, consumableRows, alarmRows, contractAssoc, esgRows, mediaRow] = await Promise.all([
     observeDataPathPhase('console-latest-state', () =>
       table(client, 'deviceLatestState').findFirst({ where: { deviceId } }),
     ) as unknown as Promise<LatestStateRow | null>,
     latestDeviceTelemetry(client, device),
+    openDemandByDevice(client, [device]),
     observeDataPathPhase('console-consumables', () =>
       table(client, 'consumableProjection').findMany({ where: { deviceId } }),
     ) as unknown as Promise<ConsumableRow[]>,
@@ -409,6 +413,7 @@ export async function getDeviceConsole(
       networkType: state?.networkType ?? null,
       networkStatus: state?.networkStatus ?? null,
     },
+    consumableDemand: demand.get(deviceId) ?? [],
     consumables: consumableRows.map((row) => ({
       consumableType: row.consumableType,
       remainingPercent: row.remainingPercent,

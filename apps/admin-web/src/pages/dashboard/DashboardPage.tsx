@@ -13,7 +13,7 @@ import { translate } from '../../i18n/i18n.js';
  * OTA“升级”入口跳转 /ota/campaigns（FE-13），不直接推送单设备。
  */
 import { AxisBadge } from '../../components/FourAxisBadge.js';
-import { ConsumableGauge } from '../../components/ConsumableGauge.js';
+import { ConsumableDemand } from '../consumables/ConsumableDemand.js';
 import { DeviceCommandActions } from '../../components/DeviceCommandActions.js';
 import type { CommandSubmitResult } from '../../components/DeviceCommandActions.js';
 import { ErrorNotice } from '../../components/ErrorNotice.js';
@@ -22,7 +22,7 @@ import { TimeText } from '../../components/TimeText.js';
 import { formatLocaleNumber, formatLocalePercent, formatLocaleUnit } from '../../components/LocaleValue.js';
 import { useI18n } from '../../i18n/i18n.js';
 import type { ReactNode } from 'react';
-import { ALARM_SEVERITY_LABELS, consumablesOf, licenseDistributionText, signalText } from './dashboard-state.js';
+import { ALARM_SEVERITY_LABELS, licenseDistributionText, signalText } from './dashboard-state.js';
 import type { DashboardOverviewView, DeviceCardView } from './types.js';
 
 const OTA_DENY_LABELS = {
@@ -145,9 +145,7 @@ function DeviceCard({
         </span>
       </div>
       <div className="device-card-consumables">
-        {consumablesOf(card.consumables).map((model) => (
-          <ConsumableGauge key={model.consumableType} model={model} compact />
-        ))}
+        <ConsumableDemand items={card.consumableDemand} />
       </div>
       <DeviceCommandActions
         deviceId={card.deviceId}

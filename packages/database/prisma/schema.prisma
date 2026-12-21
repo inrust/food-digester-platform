@@ -158,6 +158,7 @@ model Device {
   retirement       DeviceRetirement?
   publicKeys       DevicePublicKey[]
   configurationDeliveries ConfigurationDelivery[]
+  consumableRequests ConsumableRequest[]
 
   onboardingRequests OnboardingRequest[]
   boardReuseRelease BoardReuseRelease?
@@ -753,8 +754,12 @@ model ConsumableRequest {
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz
   // CHECK (status IN ('PENDING','PROCESSING','COMPLETED','CANCELLED')) 见 migration.sql
 
+  // Existing FK from 20260905093000. Only the hardware ID is read through this relation.
+  device            Device @relation(fields: [deviceId], references: [id], onDelete: Restrict)
   deviceSubmissions ConsumableDeviceSubmission[]
 
+  @@index([customerId, requestedAt, id])
+  @@index([requestedAt, id])
   @@map("consumable_requests")
 }
 

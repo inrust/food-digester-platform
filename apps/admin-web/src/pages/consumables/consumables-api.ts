@@ -9,6 +9,7 @@
 import type { ApiClient } from '../../api/http-client.js';
 import type {
   ConsumableContactView,
+  OpenCounts,
   ConsumableRequestCreateResult,
   ConsumableRequestStatus,
   ConsumableRequestView,
@@ -22,9 +23,6 @@ export interface ConsumableStatusFilter {
   readonly siteId?: string | null;
   readonly connectivity?: 'ONLINE' | 'OFFLINE' | null;
   readonly serialNumber?: string | null;
-  /** 阈值筛选（配合 consumableType；缺省任一已上报耗材）。 */
-  readonly maxRemainingPercent?: number | null;
-  readonly consumableType?: ConsumableType | null;
   /** 仅平台角色可传；Customer 角色强制本 Customer。 */
   readonly customerId?: string | null;
 }
@@ -32,7 +30,10 @@ export interface ConsumableStatusFilter {
 export interface ConsumableRequestFilter {
   readonly customerId?: string | null;
   readonly serialNumber?: string | null;
-  readonly status?: ConsumableRequestStatus | null;
+  readonly status?: ConsumableRequestStatus | 'OPEN' | null;
+  readonly region?: string | null;
+  readonly subregion?: string | null;
+  readonly siteId?: string | null;
   readonly consumableType?: ConsumableType | null;
 }
 
@@ -72,12 +73,18 @@ export async function getConsumableContact(api: ApiClient, deviceId: string): Pr
 export async function listConsumableRequests(
   api: ApiClient,
   filter: ConsumableRequestFilter,
-): Promise<{ readonly items: readonly ConsumableRequestView[]; readonly legacyCreationOffered: boolean }> {
+  options: { cursor?: string | null; limit?: number } = {},
+) {
   const response = await api.request<{
     data: ConsumableRequestView[];
-    meta?: { legacyCreationOffered?: boolean };
-  }>(`/admin/consumable-requests${buildQuery({ ...filter })}`);
-  return { items: response.data, legacyCreationOffered: response.meta?.legacyCreationOffered !== false };
+    meta?: { legacyCreationOffered?: boolean; nextCursor?: string | null; openCounts?: OpenCounts };
+  }>(`/admin/consumable-requests${buildQuery({ ...filter, ...options })}`);
+  return {
+    items: response.data,
+    nextCursor: response.meta?.nextCursor ?? null,
+    openCounts: response.meta?.openCounts,
+    legacyCreationOffered: response.meta?.legacyCreationOffered !== false,
+  };
 }
 
 export async function createConsumableRequest(

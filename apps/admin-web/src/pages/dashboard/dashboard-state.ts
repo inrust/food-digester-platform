@@ -2,7 +2,7 @@ import { translate } from '../../i18n/i18n.js';
 import type { Language } from '../../i18n/i18n.js';
 import { formatLocaleNumber } from '../../components/LocaleValue.js';
 /**
- * FE-03 总览页纯逻辑：快捷命令模型、耗材展示模型、授权分布与告警文案。
+ * FE-03 总览页纯逻辑：快捷命令模型、授权分布与告警文案。
  *
  * 事实源：
  * - 命令白名单/高风险：contracts/mqtt/command-catalog.json（CT-04，卡片快捷动作 START/STOP/REBOOT）；
@@ -71,7 +71,7 @@ export function quickActionsOf(actions: readonly CommandActionView[]): QuickActi
     return { command, label, allowed: found.allowed, denyReason: found.denyReason };
   });
 }
-// ---------- 耗材（DEC-008：仅设备上报值；unknown 不伪造百分比；阈值冻结） ----------
+// ---------- DEC-008 旧投影契约常量，仅供兼容性校验。CP-03 需求来自未结工单 ----------
 export const CONSUMABLE_NAMES: Readonly<Record<ConsumableSummaryView['consumableType'], string>> = {
   get CARBON_FILTER() {
     return translate('ui.caaa5d48413a');
@@ -85,27 +85,6 @@ export const CONSUMABLE_THRESHOLDS: Readonly<Record<ConsumableSummaryView['consu
   CARBON_FILTER: 20,
   BIO_ADDITIVE: 15,
 };
-export interface ConsumableDisplayModel {
-  readonly consumableType: ConsumableSummaryView['consumableType'];
-  readonly name: string;
-  readonly percent: number | null;
-  readonly stale: boolean;
-  readonly low: boolean;
-}
-/** 固定顺序输出两类耗材；缺失类型按 unknown（percent null）处理。 */
-export function consumablesOf(list: readonly ConsumableSummaryView[]): ConsumableDisplayModel[] {
-  return (['CARBON_FILTER', 'BIO_ADDITIVE'] as const).map((type) => {
-    const found = list.find((c) => c.consumableType === type);
-    const percent = found?.remainingPercent ?? null;
-    return {
-      consumableType: type,
-      name: CONSUMABLE_NAMES[type],
-      percent,
-      stale: found?.stale ?? false,
-      low: percent !== null && percent < CONSUMABLE_THRESHOLDS[type],
-    };
-  });
-}
 // ---------- 指标文案 ----------
 export const ALARM_SEVERITY_LABELS: Readonly<Record<AlarmSeverity, string>> = {
   get INFO() {

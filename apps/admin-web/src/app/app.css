@@ -510,7 +510,6 @@ td {
   flex-wrap: wrap;
   gap: 8px;
 }
-.consumable,
 .status-item,
 .sensor-item,
 .version-card,
@@ -851,23 +850,42 @@ button[aria-pressed='true'],
   background: #fff4df;
   color: #9c5909;
 }
-.consumable {
+.consumable-demand,
+.demand-item,
+.demand-summary {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
-  font-size: 12px;
-  margin-block: 6px;
-  background: #f8fafb;
 }
-.consumable .bar {
-  flex: 1;
-  min-width: 64px;
+.consumable-demand {
+  font-size: 13px;
+  color: var(--color-muted);
 }
-.consumable .ant-progress {
-  display: block;
-  line-height: 1;
+.demand-state {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #fff4df;
+  color: #874800;
 }
+.demand-state[data-status='PROCESSING'] {
+  background: #e9f3ff;
+  color: #174e99;
+}
+.demand-summary {
+  margin-block: 12px;
+  gap: 8px 24px;
+  font-variant-numeric: tabular-nums;
+}
+.demand-summary strong {
+  margin-inline-start: 6px;
+  font-size: 18px;
+}
+.demand-directory summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
 .consumable-request-notes {
   display: grid;
   gap: 0.5rem;
@@ -885,9 +903,6 @@ button[aria-pressed='true'],
   overflow-wrap: anywhere;
 }
 
-.consumable-value {
-  font-variant-numeric: tabular-nums;
-}
 .stale-tag {
   color: #9c5909;
 }
@@ -1176,35 +1191,6 @@ button[aria-pressed='true'],
 }
 .device-card .info small {
   font-size: 11px;
-}
-.device-card-consumables {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) max-content;
-  row-gap: 6px;
-}
-.device-card .consumable {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  column-gap: 8px;
-  row-gap: 2px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font-size: 13px;
-}
-.device-card .consumable .bar {
-  min-width: 0;
-}
-.device-card .consumable-value {
-  grid-column: 3;
-  min-width: 4ch;
-  text-align: end;
-  font-weight: 600;
-}
-.device-card .consumable[data-low='true'] .consumable-value {
-  color: #9c5909;
 }
 .device-card .stale-tag {
   grid-column: 2 / -1;
@@ -1787,12 +1773,6 @@ button[aria-pressed='true'],
 .device-panel-readouts .observed-at {
   display: block;
 }
-.device-panel-readouts .consumable {
-  margin-bottom: 0;
-  padding: 4px 0;
-  border: 0;
-  background: none;
-}
 .device-static-information {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
@@ -1946,40 +1926,6 @@ button[aria-pressed='true'],
   color: var(--color-primary);
 }
 
-.consumable-readout {
-  display: grid;
-  gap: 3px;
-}
-.consumable-readout-meter {
-  display: grid;
-  grid-template-columns: minmax(4rem, 1fr) max-content;
-  gap: 8px;
-  align-items: center;
-  font-variant-numeric: tabular-nums;
-}
-.consumable-readout-track {
-  height: 6px;
-  border-radius: 999px;
-  background: #e3e4e8;
-}
-.consumable-bar {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: #278753;
-}
-.consumable-bar[data-level='mid'] {
-  background: #b76b08;
-}
-.consumable-bar[data-level='low'] {
-  background: var(--color-danger);
-}
-.consumable-readout .field-hint {
-  margin: 0;
-}
-.consumable-readout .stale-badge {
-  color: #9c5909;
-}
 @media (max-width: 560px) {
   .device-panel,
   .live-image-preview {

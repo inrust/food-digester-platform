@@ -1,14 +1,9 @@
-import { useDeviceIdentities } from '../devices/device-identity.js';
 import { Icon } from '../../components/Icon.js';
 import { FilterBar } from '../../components/FilterBar.js';
 import { Button, Input, TextArea } from '../../components/ui.js';
 import { translate } from '../../i18n/i18n.js';
 /**
- * FE-18 耗材状态与更换申请页（/consumables）：耗材列表 + 更换申请两区域。
- *
- * - 耗材列表：Region/Subregion/Site、连接状态、设备硬件 ID、阈值筛选；
- *   显示标准耗材名称、百分比（unknown 仅文本不画进度条）、observedAt/stale 徽标；
- *   阈值颜色（<10%/10~30%/>30%）为暂定展示阈值，由 prop（字典/配置）驱动；
+ * FE-18 按申请展示未结需求。工单使用建单时的归属，联系人目录使用当前设备归属。
  * - 联系方式：列表不含 PII，点击后调用独立授权端点按需加载；
  * - 更换申请：PENDING→PROCESSING→COMPLETED/CANCELLED，操作携带 version + 备注
  *   （complete/cancel 强制）；重复创建幂等（replayed 提示）；跳级由矩阵禁用 + 服务端 409；
@@ -19,7 +14,6 @@ import type { Role } from '@fdp/auth/browser';
 import { ApiClientError } from '../../api/errors.js';
 import { CursorTable } from '../../components/CursorTable.js';
 import { ErrorNotice } from '../../components/ErrorNotice.js';
-import { PercentText } from '../../components/LocaleValue.js';
 import { Modal } from '../../components/Modal.js';
 import type { FilterOption } from '../../components/ScopeFilter.js';
 import { TimeText } from '../../components/TimeText.js';
@@ -32,10 +26,9 @@ import {
   REQUEST_STATUS_OPTIONS,
   canWriteDevices,
   gateRequestAction,
-  thresholdLevel,
   validateRequestNote,
 } from './consumable-state.js';
-import type { ConsumableThresholdSource, ConsumableThresholds, RequestAction } from './consumable-state.js';
+import type { RequestAction } from './consumable-state.js';
 import type {
   ConsumableContactView,
   ConsumableRequestCreateResult,
@@ -44,7 +37,7 @@ import type {
   ConsumableRequestView,
   ConsumableStatusView,
   ConsumableType,
-  ConsumableValueView,
+  OpenCounts,
 } from './types.js';
 type RequestDeviceOption = FilterOption & { readonly serialNumber: string };
 
@@ -63,7 +56,13 @@ export interface ConsumablesPageProps {
   readonly onPrevStatusPage: () => void;
   readonly canReadContact: boolean;
   readonly onLoadContact: (deviceId: string) => Promise<ConsumableContactView>;
+  readonly onDirectoryToggle: (open: boolean) => void;
+  readonly requestPage: number;
+  readonly onNextRequestPage: (cursor: string) => void;
+  readonly onPrevRequestPage: () => void;
   readonly requests: {
+    readonly openCounts?: OpenCounts | undefined;
+    readonly nextCursor?: string | null;
     readonly rows: readonly ConsumableRequestView[] | null;
     readonly error?: unknown;
   };
@@ -80,8 +79,6 @@ export interface ConsumablesPageProps {
   readonly onComplete: (requestId: string, note: string, version: number) => Promise<ConsumableRequestView>;
   readonly onCancel: (requestId: string, note: string, version: number) => Promise<ConsumableRequestView>;
   readonly onRefresh: () => void;
-  readonly thresholds: ConsumableThresholds;
-  readonly thresholdSource: ConsumableThresholdSource;
 }
 type ActionTarget = {
   readonly action: RequestAction;
@@ -160,8 +157,6 @@ const EMPTY_STATUS_DRAFT: StatusDraft = {
   siteId: '',
   connectivity: '',
   serialNumber: '',
-  maxRemainingPercent: '',
-  consumableType: '',
   customerId: '',
 };
 interface StatusDraft {
@@ -170,46 +165,7 @@ interface StatusDraft {
   readonly siteId: string;
   readonly connectivity: 'ONLINE' | 'OFFLINE' | '';
   readonly serialNumber: string;
-  readonly maxRemainingPercent: string;
-  readonly consumableType: ConsumableType | '';
   readonly customerId: string;
-}
-function ConsumableCell({
-  value,
-  testid,
-  thresholds,
-}: {
-  readonly value: ConsumableValueView | null;
-  readonly testid: string;
-  readonly thresholds: ConsumableThresholds;
-}) {
-  if (value === null || value.remainingPercent === null || value.remainingDisplay === 'unknown') {
-    return (
-      <span className="consumable-readout" data-testid={testid}>
-        {translate('page.6f3e8d799474')}
-        {value?.stale === true ? <span className="stale-badge">{translate('page.e7ebfebaaa0f')}</span> : null}
-      </span>
-    );
-  }
-  const level = thresholdLevel(value.remainingPercent, thresholds);
-  return (
-    <span className="consumable-readout" data-testid={testid}>
-      <span className="consumable-readout-meter">
-        <span className="consumable-readout-track" aria-hidden="true">
-          <span className="consumable-bar" data-level={level ?? 'ok'} style={{ width: `${value.remainingPercent}%` }} />
-        </span>
-        <strong>
-          <PercentText value={value.remainingPercent} />
-        </strong>
-      </span>
-      {value.stale ? <span className="stale-badge">{translate('page.e7ebfebaaa0f')}</span> : null}
-      {value.observedAt !== null ? (
-        <span className="field-hint">
-          （<TimeText iso={value.observedAt} />）
-        </span>
-      ) : null}
-    </span>
-  );
 }
 export function ConsumablesPage({
   role,
@@ -230,8 +186,10 @@ export function ConsumablesPage({
   onComplete,
   onCancel,
   onRefresh,
-  thresholds,
-  thresholdSource,
+  onDirectoryToggle,
+  requestPage,
+  onNextRequestPage,
+  onPrevRequestPage,
 }: ConsumablesPageProps) {
   const [statusDraft, setStatusDraft] = useState<StatusDraft>({
     ...EMPTY_STATUS_DRAFT,
@@ -243,15 +201,19 @@ export function ConsumablesPage({
     customerId: statusFilter.customerId ?? '',
   });
   const [requestDraft, setRequestDraft] = useState<{
-    status: ConsumableRequestStatus | '';
+    status: ConsumableRequestStatus | 'OPEN' | '';
     consumableType: ConsumableType | '';
     serialNumber: string;
-    customerId: string;
+    region: string;
+    subregion: string;
+    siteId: string;
   }>({
     status: requestFilter.status ?? '',
     consumableType: requestFilter.consumableType ?? '',
     serialNumber: requestFilter.serialNumber ?? '',
-    customerId: requestFilter.customerId ?? '',
+    region: requestFilter.region ?? '',
+    subregion: requestFilter.subregion ?? '',
+    siteId: requestFilter.siteId ?? '',
   });
   const [contacts, setContacts] = useState<
     Readonly<
@@ -263,12 +225,8 @@ export function ConsumablesPage({
       >
     >
   >({});
-  const statusHardwareIds = new Map(status.rows?.map((row) => [row.deviceId, row.serialNumber]));
-  const devices = useDeviceIdentities(
-    requests.rows?.map((row) => (statusHardwareIds.has(row.deviceId) ? null : row.deviceId)) ?? [],
-  );
-  const requestHardwareId = (deviceId: string) =>
-    statusHardwareIds.get(deviceId) ?? devices.get(deviceId)?.serialNumber ?? '—';
+  const unknown = translate('consumables.unknown');
+  const requestHardwareId = (request: ConsumableRequestView) => request.serialNumber?.trim() || unknown;
   const [action, setAction] = useState<ActionTarget | null>(null);
   const [actionNote, setActionNote] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
@@ -404,21 +362,282 @@ export function ConsumablesPage({
 
       <section
         className="device-panel device-list-panel"
-        data-testid="consumable-status-section"
-        aria-labelledby="consumable-status-heading"
+        data-testid="consumable-requests-section"
+        aria-labelledby="consumable-requests-heading"
       >
-        <h2 id="consumable-status-heading">
-          <Icon name="box" />
-          {translate('page.93b5ce3195e0')}
-        </h2>
-        <p className="field-hint">{translate('page.a381c267e0da')}</p>
-        <p className="field-hint" data-testid="consumable-threshold-source">
-          {thresholdSource.kind === 'loading'
-            ? translate('ui.consumableThresholdLoading')
-            : thresholdSource.kind === 'setting'
-              ? translate('ui.consumableThresholdSetting', { version: thresholdSource.version })
-              : translate('ui.consumableThresholdFallback', { reason: thresholdSource.reason })}
-        </p>
+        <div className="device-panel-heading">
+          <h2 id="consumable-requests-heading">
+            <Icon name="refresh" />
+            {translate('consumables.demand')}
+          </h2>
+          {legacyCreationOffered ? (
+            <Button
+              type="button"
+              className="primary-button"
+              data-testid="consumable-request-create-open"
+              disabled={!canWrite || busy}
+              {...(!canWrite ? { title: translate('page.250fd887db71') } : {})}
+              onClick={() => {
+                setCreateDraft(EMPTY_CREATE_DRAFT);
+                setDeviceSearch('');
+                setCreateError(null);
+                setCreateOpen(true);
+                void loadRequestDevices();
+              }}
+            >
+              {translate('page.d772b092f68b')}
+            </Button>
+          ) : null}
+        </div>
+        {requests.openCounts && requestFilter.status !== 'CANCELLED' && requestFilter.status !== 'COMPLETED' ? (
+          <div className="demand-summary" data-testid="consumable-demand-summary" aria-live="polite">
+            <span>
+              {translate('consumables.current')}{' '}
+              <strong>{requests.openCounts.CARBON_FILTER + requests.openCounts.BIO_ADDITIVE}</strong>
+            </span>
+            {CONSUMABLE_TYPES.map((type) => (
+              <span key={type} data-testid={`consumable-demand-${type}`}>
+                {CONSUMABLE_TYPE_LABELS[type]} <strong>{requests.openCounts?.[type]}</strong>
+              </span>
+            ))}
+          </div>
+        ) : null}
+        <FilterBar
+          inlineActions
+          testId="consumable-request-filter"
+          actions={
+            <>
+              <Button
+                type="button"
+                className="primary-button"
+                data-testid="request-filter-search"
+                onClick={() =>
+                  onApplyRequestFilter({
+                    region: requestDraft.region.trim() || null,
+                    subregion: requestDraft.subregion.trim() || null,
+                    siteId: requestDraft.siteId.trim() || null,
+                    status: requestDraft.status === '' ? null : requestDraft.status,
+                    consumableType: requestDraft.consumableType === '' ? null : requestDraft.consumableType,
+                    serialNumber: requestDraft.serialNumber.trim() === '' ? null : requestDraft.serialNumber.trim(),
+                  })
+                }
+              >
+                <Icon name="search" />
+                {translate('page.dcce9a144a40')}
+              </Button>
+              <Button
+                type="button"
+                data-testid="request-filter-reset"
+                onClick={() => {
+                  setRequestDraft({
+                    status: 'OPEN',
+                    serialNumber: '',
+                    region: '',
+                    subregion: '',
+                    siteId: '',
+                    consumableType: '',
+                  });
+                  onApplyRequestFilter({ status: 'OPEN' });
+                }}
+              >
+                {translate('page.3d81345303ab')}
+              </Button>
+            </>
+          }
+        >
+          <div className="filter-field">
+            <label htmlFor="request-filter-status">{translate('page.8542beb99054')}</label>
+            <select
+              id="request-filter-status"
+              data-testid="request-filter-status"
+              value={requestDraft.status}
+              onChange={(event) =>
+                setRequestDraft({
+                  ...requestDraft,
+                  status: event.target.value as typeof requestDraft.status,
+                })
+              }
+            >
+              <option value="OPEN">{translate('consumables.open')}</option>
+              <option value="">{translate('consumables.allHistory')}</option>
+              {REQUEST_STATUS_OPTIONS.map((statusOption) => (
+                <option key={statusOption} value={statusOption}>
+                  {REQUEST_STATUS_LABELS[statusOption]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="filter-field">
+            <label htmlFor="request-filter-type">{translate('page.6c9da0502120')}</label>
+            <select
+              id="request-filter-type"
+              data-testid="request-filter-type"
+              value={requestDraft.consumableType}
+              onChange={(event) =>
+                setRequestDraft({
+                  ...requestDraft,
+                  consumableType: event.target.value === '' ? '' : (event.target.value as ConsumableType),
+                })
+              }
+            >
+              <option value="">{translate('page.778fc8f99453')}</option>
+              {CONSUMABLE_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {CONSUMABLE_TYPE_LABELS[type]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="filter-field">
+            <label htmlFor="request-filter-region">{translate('page.17fc93c9cdbb')}</label>
+            <Input
+              id="request-filter-region"
+              data-testid="request-filter-region"
+              value={requestDraft.region}
+              onChange={(event) => setRequestDraft({ ...requestDraft, region: event.target.value })}
+            />
+          </div>
+          <div className="filter-field">
+            <label htmlFor="request-filter-subregion">{translate('page.e1973949d60a')}</label>
+            <Input
+              id="request-filter-subregion"
+              data-testid="request-filter-subregion"
+              value={requestDraft.subregion}
+              onChange={(event) => setRequestDraft({ ...requestDraft, subregion: event.target.value })}
+            />
+          </div>
+          <div className="filter-field">
+            <label htmlFor="request-filter-site">{translate('page.09232c5f3b50')}</label>
+            <Input
+              id="request-filter-site"
+              data-testid="request-filter-site"
+              value={requestDraft.siteId}
+              onChange={(event) => setRequestDraft({ ...requestDraft, siteId: event.target.value })}
+            />
+          </div>
+          <div className="filter-field">
+            <label htmlFor="request-filter-device">{translate('device.hardwareId')}</label>
+            <Input
+              id="request-filter-device"
+              data-testid="request-filter-device"
+              value={requestDraft.serialNumber}
+              onChange={(event) => setRequestDraft({ ...requestDraft, serialNumber: event.target.value })}
+            />
+          </div>
+        </FilterBar>
+
+        <section data-testid="consumable-requests-table" aria-label={translate('page.ea93d111282f')}>
+          <CursorTable
+            ariaLabel={translate('page.ea93d111282f')}
+            columns={[
+              {
+                key: 'region',
+                header: translate('page.406e0f8c6852'),
+                render: (req: ConsumableRequestView) => req.region?.trim() || unknown,
+              },
+              {
+                key: 'subregion',
+                header: translate('page.ff0beacd69e2'),
+                render: (req) => req.subregion?.trim() || unknown,
+              },
+              { key: 'site', header: translate('page.619bc67325a4'), render: (req) => req.siteName?.trim() || unknown },
+              {
+                key: 'requestedAt',
+                header: translate('page.7ec0fb7045d8'),
+                render: (req: ConsumableRequestView) => <TimeText iso={req.requestedAt} />,
+              },
+              {
+                key: 'deviceId',
+                header: translate('device.hardwareId'),
+                render: (req) => requestHardwareId(req),
+              },
+              {
+                key: 'consumableType',
+                header: translate('page.6c9da0502120'),
+                render: (req) => CONSUMABLE_TYPE_LABELS[req.consumableType],
+              },
+              {
+                key: 'status',
+                header: translate('page.8542beb99054'),
+                render: (req) => (
+                  <span data-testid={`consumable-request-status-${req.requestId}`}>
+                    {REQUEST_STATUS_LABELS[req.status]}
+                  </span>
+                ),
+              },
+              {
+                key: 'source',
+                header: translate('consumables.requestSource'),
+                render: (req) =>
+                  translate(req.source === 'DEVICE' ? 'consumables.sourceDevice' : 'consumables.sourceAdmin'),
+              },
+              {
+                key: 'requestedBy',
+                header: translate('page.880ab989a872'),
+                render: (req) => (req.source === 'DEVICE' ? requestHardwareId(req) : req.requestedBy),
+              },
+              { key: 'processedBy', header: translate('page.3e132a2a8e75'), render: (req) => req.processedBy ?? '—' },
+              {
+                key: 'stageNotes',
+                header: translate('consumables.stageNotes'),
+                render: (req) => <RequestNotes request={req} />,
+              },
+              {
+                key: 'completedAt',
+                header: translate('page.754a8a2e2dba'),
+                render: (req) => (req.completedAt !== null ? <TimeText iso={req.completedAt} /> : '—'),
+              },
+              {
+                key: 'actions',
+                header: translate('page.f3ea6d345e2a'),
+                render: (req) => (
+                  <span className="action-row">
+                    {(['process', 'complete', 'cancel'] as const).map((requestAction) => {
+                      const denied = gateRequestAction(requestAction, req.status, role);
+                      // 仅渲染矩阵内动作（跳级动作不渲染按钮）
+                      if (denied !== null && denied.includes(translate('page.41cd13289ce7'))) return null;
+                      return (
+                        <Button
+                          key={requestAction}
+                          type="button"
+                          data-testid={`consumable-${requestAction}-${req.requestId}`}
+                          disabled={busy || denied !== null}
+                          {...(denied !== null ? { title: denied } : {})}
+                          onClick={() => {
+                            setAction({ action: requestAction, request: req });
+                            setActionError(null);
+                            setActionNote('');
+                          }}
+                        >
+                          {REQUEST_ACTION_LABELS[requestAction]}
+                        </Button>
+                      );
+                    })}
+                  </span>
+                ),
+              },
+            ]}
+            rows={requests.rows === null ? null : [...requests.rows]}
+            rowKey={(req) => req.requestId}
+            nextCursor={requests.nextCursor ?? null}
+            pageNumber={requestPage}
+            hasPrevPage={requestPage > 1}
+            onNextPage={onNextRequestPage}
+            onPrevPage={onPrevRequestPage}
+            {...(requests.error !== undefined ? { error: requests.error } : {})}
+            onRefresh={onRefresh}
+            emptyText={translate(requestFilter.status === 'OPEN' ? 'consumables.none' : 'page.24e8533ea7aa')}
+          />
+        </section>
+      </section>
+
+      <details
+        className="device-panel device-list-panel demand-directory"
+        data-testid="consumable-status-section"
+        onToggle={(event) => onDirectoryToggle(event.currentTarget.open)}
+      >
+        <summary data-testid="consumable-directory-toggle">{translate('consumables.contacts')}</summary>
+        <p className="field-hint">{translate('consumables.directoryHint')}</p>
         <FilterBar
           inlineActions
           testId="consumable-status-filter"
@@ -435,9 +654,6 @@ export function ConsumablesPage({
                     siteId: statusDraft.siteId.trim() === '' ? null : statusDraft.siteId.trim(),
                     connectivity: statusDraft.connectivity === '' ? null : statusDraft.connectivity,
                     serialNumber: statusDraft.serialNumber.trim() === '' ? null : statusDraft.serialNumber.trim(),
-                    maxRemainingPercent:
-                      statusDraft.maxRemainingPercent === '' ? null : Number(statusDraft.maxRemainingPercent),
-                    consumableType: statusDraft.consumableType === '' ? null : statusDraft.consumableType,
                     customerId:
                       isPlatformRole && statusDraft.customerId.trim() !== '' ? statusDraft.customerId.trim() : null,
                   })
@@ -513,39 +729,6 @@ export function ConsumablesPage({
               onChange={(event) => setStatusDraft({ ...statusDraft, serialNumber: event.target.value })}
             />
           </div>
-          <div className="filter-field">
-            <label htmlFor="consumable-filter-max">{translate('page.c3d2894c6fdb')}</label>
-            <Input
-              id="consumable-filter-max"
-              data-testid="consumable-filter-max"
-              type="number"
-              min={0}
-              max={100}
-              value={statusDraft.maxRemainingPercent}
-              onChange={(event) => setStatusDraft({ ...statusDraft, maxRemainingPercent: event.target.value })}
-            />
-          </div>
-          <div className="filter-field">
-            <label htmlFor="consumable-filter-type">{translate('page.6c9da0502120')}</label>
-            <select
-              id="consumable-filter-type"
-              data-testid="consumable-filter-type"
-              value={statusDraft.consumableType}
-              onChange={(event) =>
-                setStatusDraft({
-                  ...statusDraft,
-                  consumableType: event.target.value === '' ? '' : (event.target.value as ConsumableType),
-                })
-              }
-            >
-              <option value="">{translate('page.31af9a60c654')}</option>
-              {CONSUMABLE_TYPES.map((type) => (
-                <option key={type} value={type}>
-                  {CONSUMABLE_TYPE_LABELS[type]}
-                </option>
-              ))}
-            </select>
-          </div>
           {isPlatformRole ? (
             <div className="filter-field">
               <label htmlFor="consumable-filter-customer">{translate('page.a20148b7e39a')}</label>
@@ -559,9 +742,9 @@ export function ConsumablesPage({
           ) : null}
         </FilterBar>
 
-        <section data-testid="consumable-table" aria-label={translate('page.079ec3477314')}>
+        <section data-testid="consumable-table" aria-label={translate('consumables.contacts')}>
           <CursorTable
-            ariaLabel={translate('page.079ec3477314')}
+            ariaLabel={translate('consumables.contacts')}
             columns={[
               {
                 key: 'region',
@@ -581,28 +764,6 @@ export function ConsumablesPage({
                 header: translate('page.7328deebb5bc'),
                 render: (row) =>
                   row.connectivity === 'ONLINE' ? translate('page.0373ff923114') : translate('page.211357d22f4d'),
-              },
-              {
-                key: 'carbon',
-                header: translate('page.ad9ca1dcb7cf'),
-                render: (row) => (
-                  <ConsumableCell
-                    value={row.consumables.CARBON_FILTER}
-                    testid={`consumable-carbon-${row.deviceId}`}
-                    thresholds={thresholds}
-                  />
-                ),
-              },
-              {
-                key: 'bio',
-                header: translate('page.413b42e8c04e'),
-                render: (row) => (
-                  <ConsumableCell
-                    value={row.consumables.BIO_ADDITIVE}
-                    testid={`consumable-bio-${row.deviceId}`}
-                    thresholds={thresholds}
-                  />
-                ),
               },
               {
                 key: 'contact',
@@ -644,198 +805,7 @@ export function ConsumablesPage({
             emptyText={translate('page.1f98c9d3bc65')}
           />
         </section>
-      </section>
-
-      <section
-        className="device-panel device-list-panel"
-        data-testid="consumable-requests-section"
-        aria-labelledby="consumable-requests-heading"
-      >
-        <div className="device-panel-heading">
-          <h2 id="consumable-requests-heading">
-            <Icon name="refresh" />
-            {translate('page.07c43eb2dde1')}
-          </h2>
-          {legacyCreationOffered ? (
-            <Button
-              type="button"
-              className="primary-button"
-              data-testid="consumable-request-create-open"
-              disabled={!canWrite || busy}
-              {...(!canWrite ? { title: translate('page.250fd887db71') } : {})}
-              onClick={() => {
-                setCreateDraft(EMPTY_CREATE_DRAFT);
-                setDeviceSearch('');
-                setCreateError(null);
-                setCreateOpen(true);
-                void loadRequestDevices();
-              }}
-            >
-              {translate('page.d772b092f68b')}
-            </Button>
-          ) : null}
-        </div>
-        <FilterBar
-          inlineActions
-          testId="consumable-request-filter"
-          actions={
-            <Button
-              type="button"
-              className="primary-button"
-              data-testid="request-filter-search"
-              onClick={() =>
-                onApplyRequestFilter({
-                  status: requestDraft.status === '' ? null : requestDraft.status,
-                  consumableType: requestDraft.consumableType === '' ? null : requestDraft.consumableType,
-                  serialNumber: requestDraft.serialNumber.trim() === '' ? null : requestDraft.serialNumber.trim(),
-                })
-              }
-            >
-              {translate('page.dcce9a144a40')}
-            </Button>
-          }
-        >
-          <div className="filter-field">
-            <label htmlFor="request-filter-status">{translate('page.8542beb99054')}</label>
-            <select
-              id="request-filter-status"
-              data-testid="request-filter-status"
-              value={requestDraft.status}
-              onChange={(event) =>
-                setRequestDraft({
-                  ...requestDraft,
-                  status: event.target.value === '' ? '' : (event.target.value as ConsumableRequestStatus),
-                })
-              }
-            >
-              <option value="">{translate('page.778fc8f99453')}</option>
-              {REQUEST_STATUS_OPTIONS.map((statusOption) => (
-                <option key={statusOption} value={statusOption}>
-                  {REQUEST_STATUS_LABELS[statusOption]}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="filter-field">
-            <label htmlFor="request-filter-type">{translate('page.6c9da0502120')}</label>
-            <select
-              id="request-filter-type"
-              data-testid="request-filter-type"
-              value={requestDraft.consumableType}
-              onChange={(event) =>
-                setRequestDraft({
-                  ...requestDraft,
-                  consumableType: event.target.value === '' ? '' : (event.target.value as ConsumableType),
-                })
-              }
-            >
-              <option value="">{translate('page.778fc8f99453')}</option>
-              {CONSUMABLE_TYPES.map((type) => (
-                <option key={type} value={type}>
-                  {CONSUMABLE_TYPE_LABELS[type]}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="filter-field">
-            <label htmlFor="request-filter-device">{translate('device.hardwareId')}</label>
-            <Input
-              id="request-filter-device"
-              data-testid="request-filter-device"
-              value={requestDraft.serialNumber}
-              onChange={(event) => setRequestDraft({ ...requestDraft, serialNumber: event.target.value })}
-            />
-          </div>
-        </FilterBar>
-
-        <section data-testid="consumable-requests-table" aria-label={translate('page.ea93d111282f')}>
-          <CursorTable
-            ariaLabel={translate('page.ea93d111282f')}
-            columns={[
-              {
-                key: 'requestedAt',
-                header: translate('page.7ec0fb7045d8'),
-                render: (req: ConsumableRequestView) => <TimeText iso={req.requestedAt} />,
-              },
-              {
-                key: 'deviceId',
-                header: translate('device.hardwareId'),
-                render: (req) => requestHardwareId(req.deviceId),
-              },
-              {
-                key: 'consumableType',
-                header: translate('page.6c9da0502120'),
-                render: (req) => CONSUMABLE_TYPE_LABELS[req.consumableType],
-              },
-              {
-                key: 'status',
-                header: translate('page.8542beb99054'),
-                render: (req) => (
-                  <span data-testid={`consumable-request-status-${req.requestId}`}>
-                    {REQUEST_STATUS_LABELS[req.status]}
-                  </span>
-                ),
-              },
-              {
-                key: 'source',
-                header: translate('consumables.requestSource'),
-                render: (req) =>
-                  translate(req.source === 'DEVICE' ? 'consumables.sourceDevice' : 'consumables.sourceAdmin'),
-              },
-              {
-                key: 'requestedBy',
-                header: translate('page.880ab989a872'),
-                render: (req) => (req.source === 'DEVICE' ? requestHardwareId(req.deviceId) : req.requestedBy),
-              },
-              { key: 'processedBy', header: translate('page.3e132a2a8e75'), render: (req) => req.processedBy ?? '—' },
-              {
-                key: 'stageNotes',
-                header: translate('consumables.stageNotes'),
-                render: (req) => <RequestNotes request={req} />,
-              },
-              {
-                key: 'completedAt',
-                header: translate('page.754a8a2e2dba'),
-                render: (req) => (req.completedAt !== null ? <TimeText iso={req.completedAt} /> : '—'),
-              },
-              {
-                key: 'actions',
-                header: translate('page.f3ea6d345e2a'),
-                render: (req) => (
-                  <span className="action-row">
-                    {(['process', 'complete', 'cancel'] as const).map((requestAction) => {
-                      const denied = gateRequestAction(requestAction, req.status, role);
-                      // 仅渲染矩阵内动作（跳级动作不渲染按钮）
-                      if (denied !== null && denied.includes(translate('page.41cd13289ce7'))) return null;
-                      return (
-                        <Button
-                          key={requestAction}
-                          type="button"
-                          data-testid={`consumable-${requestAction}-${req.requestId}`}
-                          disabled={busy || denied !== null}
-                          {...(denied !== null ? { title: denied } : {})}
-                          onClick={() => {
-                            setAction({ action: requestAction, request: req });
-                            setActionError(null);
-                            setActionNote('');
-                          }}
-                        >
-                          {REQUEST_ACTION_LABELS[requestAction]}
-                        </Button>
-                      );
-                    })}
-                  </span>
-                ),
-              },
-            ]}
-            rows={requests.rows === null ? null : [...requests.rows]}
-            rowKey={(req) => req.requestId}
-            {...(requests.error !== undefined ? { error: requests.error } : {})}
-            onRefresh={onRefresh}
-            emptyText={translate('page.24e8533ea7aa')}
-          />
-        </section>
-      </section>
+      </details>
 
       <Modal
         open={action !== null}

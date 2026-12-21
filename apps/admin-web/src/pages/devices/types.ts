@@ -1,3 +1,4 @@
+import type { OpenConsumableRequest } from '../consumables/types.js';
 /**
  * FE-06 设备台账/控制台数据类型：镜像 admin-device-api.json（BE-DEV-01）
  * 与 admin-device-console-api.json（BE-DEV-05）。
@@ -168,6 +169,7 @@ export interface DeviceConsoleView {
   readonly components: ComponentsView;
   readonly metrics: MetricsView;
   readonly network: NetworkView;
+  readonly consumableDemand?: readonly OpenConsumableRequest[];
   readonly consumables: readonly ConsoleConsumableView[];
   readonly recentAlarms: readonly ConsoleAlarmView[];
   readonly contract: DeviceContractSummaryView | null;

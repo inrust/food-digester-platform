@@ -358,7 +358,12 @@ describe('契约一致性', () => {
     const { deviceId } = await plantDevice();
     const created = await createReq(handlers(), deviceId);
     const data = (created.body as DataBody).data;
-    assert.deepEqual(Object.keys(data).sort(), Object.keys(api.components.schemas.ConsumableRequest.properties).sort());
+    assert.deepEqual(
+      Object.keys(data).sort(),
+      Object.keys(api.components.schemas.ConsumableRequest.properties)
+        .filter((key) => key !== 'serialNumber')
+        .sort(),
+    );
     assert.include(data, { siteId: null, siteName: null, region: null, subregion: null });
   });
 
@@ -866,4 +871,124 @@ test('CP-02 rejects inactive and mismatched owners; rejected or malformed receip
   assert.deepEqual(client.pending(), [key]);
   assert.equal(await prisma.consumableRequest.count({ where: { deviceId: a.deviceId } }), 0);
   assert.equal(await prisma.consumableDeviceSubmission.count({ where: { deviceId: a.deviceId } }), 0);
+});
+
+test('CP-03 open counts span pages, scoped filters use the original location and terminal requests remain in history', async () => {
+  const a = await plantReportingDevice();
+  const b = await plantReportingDevice();
+  const c = await plantReportingDevice();
+  const h = handlers();
+  const owner: ActorContext = {
+    ...superAdmin,
+    actorType: 'customer',
+    roles: ['CustomerViewer'],
+    customerId: a.customerId,
+  };
+  const read = async (query: Record<string, string> = {}, actor = owner) => {
+    const response = await h.list(req(actor, { query: { status: 'OPEN', limit: '1', ...query } }));
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+    assertOpenApiResponse('listConsumableRequests', 200, response.body);
+    return response.body as ListBody;
+  };
+  const serial = (await prisma.device.findUniqueOrThrow({ where: { id: a.deviceId } })).serialNumber;
+  const same = { customerId: a.customerId, requestedBy: 'platform', requestedAt: NOW };
+  const east = {
+    ...same,
+    deviceId: a.deviceId,
+    region: 'East',
+    subregion: 'Shanghai',
+    siteId: a.siteId,
+    siteName: 'Original',
+  };
+  const oldSite = await prisma.site.create({ data: { customerId: a.customerId, name: 'West site' } });
+  await prisma.device.update({ where: { id: b.deviceId }, data: { customerId: a.customerId, siteId: oldSite.id } });
+  const west = {
+    ...same,
+    deviceId: b.deviceId,
+    region: 'West',
+    subregion: 'Chengdu',
+    siteId: oldSite.id,
+    siteName: 'West site',
+  };
+  // Simulate a transfer with open tickets: B is now a different customer's device.
+  await prisma.consumableRequest.createMany({
+    data: [
+      { ...east, consumableType: 'CARBON_FILTER', id: 'cp03-3', status: 'PENDING' },
+      { ...east, consumableType: 'BIO_ADDITIVE', id: 'cp03-2', status: 'PROCESSING' },
+      { ...west, consumableType: 'BIO_ADDITIVE', id: 'cp03-1', status: 'PENDING' },
+      {
+        ...west,
+        customerId: c.customerId,
+        deviceId: c.deviceId,
+        consumableType: 'CARBON_FILTER',
+        id: 'cp03-hidden',
+        status: 'PENDING',
+      },
+      ...Array.from({ length: 202 }, (_, i) => ({
+        ...same,
+        deviceId: a.deviceId,
+        consumableType: 'CARBON_FILTER',
+        status: 'CANCELLED',
+        id: 'history-' + i,
+      })),
+    ],
+  });
+  await prisma.device.update({ where: { id: b.deviceId }, data: { customerId: b.customerId, siteId: b.siteId } });
+  const first = await read({ customerId: c.customerId });
+  const second = await read({ cursor: String(first.meta.nextCursor) });
+  const third = await read({ cursor: String(second.meta.nextCursor) });
+  for (const page of [first, second, third])
+    assert.deepEqual(page.meta.openCounts, { CARBON_FILTER: 1, BIO_ADDITIVE: 2 });
+  assert.deepEqual(
+    [first, second, third].flatMap((p) => p.data.map((row) => row.requestId)),
+    ['cp03-3', 'cp03-2', 'cp03-1'],
+  );
+  assert.isNull(third.meta.nextCursor);
+  assert.include(first.data[0], { serialNumber: serial, siteName: 'Original', region: 'East', subregion: 'Shanghai' });
+  const filtered = await read({
+    serialNumber: serial.toLowerCase(),
+    region: 'East',
+    subregion: 'Shanghai',
+    siteId: a.siteId,
+    consumableType: 'BIO_ADDITIVE',
+  });
+  assert.deepEqual(
+    filtered.data.map((row) => row.requestId),
+    ['cp03-2'],
+  );
+  assert.deepEqual(filtered.meta.openCounts, { CARBON_FILTER: 0, BIO_ADDITIVE: 1 });
+  assert.isEmpty((await read({ serialNumber: serial, region: 'West' })).data);
+  assert.isEmpty((await read({ deviceId: b.deviceId }, { ...owner, customerId: b.customerId })).data);
+  for (const query of [{ cursor: 'bad' }, { limit: '101' }, { limit: '0' }]) {
+    assert.equal((await h.list(req(owner, { query }))).status, 400);
+  }
+  assert.equal(
+    (await h.list(req({ ...owner, customerId: c.customerId }, { query: { cursor: String(first.meta.nextCursor) } })))
+      .status,
+    400,
+  );
+  assert.equal(
+    (await h.complete(writeReq(operator, 1, { params: { requestId: 'cp03-2' }, body: { note: 'done' } }))).status,
+    200,
+  );
+  assert.equal(
+    (await h.cancel(writeReq(operator, 1, { params: { requestId: 'cp03-3' }, body: { note: 'cancel' } }))).status,
+    200,
+  );
+  const remaining = await read({ cursor: String(first.meta.nextCursor) });
+  assert.deepEqual(
+    remaining.data.map((row) => row.requestId),
+    ['cp03-1'],
+  );
+  assert.deepEqual(remaining.meta.openCounts, { CARBON_FILTER: 0, BIO_ADDITIVE: 1 });
+  assert.isEmpty((await read({ region: 'East' })).data);
+  assert.equal((await read({ status: 'COMPLETED' })).data[0].processNote, 'done');
+  const history1 = await read({ status: 'CANCELLED', limit: '100' });
+  const history2 = await read({ status: 'CANCELLED', limit: '100', cursor: String(history1.meta.nextCursor) });
+  const history3 = await read({ status: 'CANCELLED', limit: '100', cursor: String(history2.meta.nextCursor) });
+  const history = [...history1.data, ...history2.data, ...history3.data];
+  assert.equal(history.length, 203);
+  assert.equal(new Set(history.map((row) => row.requestId)).size, 203);
+  assert.equal(history.find((row) => row.requestId === 'cp03-3')?.processNote, 'cancel');
+  assert.deepEqual(history3.meta.openCounts, { CARBON_FILTER: 0, BIO_ADDITIVE: 0 });
 });

@@ -526,6 +526,8 @@ export async function runNonActiveBrowser(ctx, output) {
             start = r.traffic.length;
           try {
             await go();
+            if (['device-consumable.filters', 'device-consumable.columns', 'device-consumable.contact'].includes(group))
+              await page.getByTestId('consumable-directory-toggle').click();
             if (group.startsWith('absence:')) {
               const id = group.slice(8);
               if (id === 'settings.modal.passwordInput') {
@@ -603,7 +605,8 @@ export async function runNonActiveBrowser(ctx, output) {
                   )
                     throw Error('CONSOLE_SYNTHETIC_VALUES_MISMATCH');
                   await expect(page.getByTestId('sensor-heatTemperatureC')).toContainText('42');
-                  await expect(page.getByTestId('consumable-value-CARBON_FILTER')).toContainText('37');
+                  await expect(page.getByTestId('console-consumables')).toContainText('待处理');
+                  await expect(page.getByTestId('console-consumables')).not.toContainText('%');
                   await expect(page.getByTestId('console-alarms')).toContainText('QA09_TEST');
                   await expect(page.getByTestId('console-esg7d')).toContainText('12');
                   row.proof = 'SYNTHETIC_RDS_VALUES_REAL_API_AND_DOM_NOT_DEVICE_INGESTION';
@@ -737,25 +740,19 @@ export async function runNonActiveBrowser(ctx, output) {
                   await navigate('manage-back', '/devices/groups$');
                   break;
                 case 'device-consumable.filters':
-                  await page.getByTestId('consumable-filter-keyword').fill(ctx.prefix);
+                  await page.getByTestId('consumable-filter-keyword').fill(dev.serialNumber);
                   await page.getByTestId('consumable-search').click();
-                  await expect(page.getByTestId('consumable-table')).toContainText(own);
+                  await expect(page.getByTestId('consumable-table')).toContainText(dev.serialNumber);
                   await page.getByTestId('consumable-reset').click();
                   await expect(page.getByTestId('consumable-filter-keyword')).toHaveValue('');
                   break;
                 case 'device-consumable.columns':
-                  await columns('consumable-table', [
-                    '设备区域',
-                    '设备子区域',
-                    '设备唯一ID',
-                    '设备别名',
-                    '碳包预估剩余百分比',
-                    '活性菌预估剩余百分比',
-                  ]);
-                  await expect(page.getByTestId('consumable-carbon-' + own)).toContainText('37%');
-                  await expect(page.getByTestId('consumable-carbon-' + own).locator('.consumable-bar')).toHaveCount(1);
-                  await expect(page.getByTestId('consumable-bio-' + own)).toContainText('unknown');
-                  await expect(page.getByTestId('consumable-bio-' + own).locator('.consumable-bar')).toHaveCount(0);
+                  await columns('consumable-table', ['设备区域', '设备子区域', '设备硬件 ID', '设备别名']);
+                  await expect(page.getByTestId('consumable-demand-CARBON_FILTER')).toBeVisible();
+                  await expect(page.getByTestId('consumable-demand-BIO_ADDITIVE')).toBeVisible();
+                  await expect(
+                    page.getByTestId('consumables-page').locator('.consumable-bar, [role=progressbar]'),
+                  ).toHaveCount(0);
                   break;
                 case 'device-consumable.contact':
                   await page.getByTestId('consumable-contact-' + own).click();

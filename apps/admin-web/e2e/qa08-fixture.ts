@@ -100,6 +100,7 @@ export const test = base.extend<{ qa08: Qa08 }>({
           stale: false,
           metrics: { currentAmp: { avg: n, min: n - 1, max: n + 1, unit: 'A' } },
         },
+        consumableDemand: [{ consumableType: 'CARBON_FILTER', status: 'PENDING' }],
         consumables: [
           {
             consumableType: 'CARBON_FILTER',
@@ -527,6 +528,9 @@ export const test = base.extend<{ qa08: Qa08 }>({
               : 'PENDING';
           const item = {
             requestId: f.requestId,
+            region: f.region,
+            subregion: f.subregion,
+            serialNumber: f.serial,
             deviceId: f.deviceId,
             customerId: f.customerId,
             consumableType: 'CARBON_FILTER',
@@ -541,7 +545,16 @@ export const test = base.extend<{ qa08: Qa08 }>({
             createdAt: at,
             updatedAt: at,
           };
-          return send(method === 'GET' ? [item] : item);
+          return method === 'GET'
+            ? json(route, {
+                data: [item],
+                meta: {
+                  nextCursor: null,
+                  legacyCreationOffered: true,
+                  openCounts: { CARBON_FILTER: 1, BIO_ADDITIVE: 0 },
+                },
+              })
+            : send(item);
         }
         if (path.includes('/contracts')) {
           if (path.endsWith('/associations')) return send([]);

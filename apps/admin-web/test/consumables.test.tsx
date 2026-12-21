@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 /**
  * FE-18 耗材状态与更换申请页测试：
- * - 列表：Region/Subregion/Site/连接/关键字/阈值筛选；标准耗材名称；unknown 仅文本不画进度条；
- *   stale 徽标；阈值颜色（暂定阈值 prop 驱动）；
+ * - 按申请时归属筛选和汇总耗材需求，联系人按设备独立查询。
  * - 联系方式：有权时按需请求；无权时展示静态说明；
  * - 申请：三段状态流程（PENDING→PROCESSING→COMPLETED/CANCELLED）；操作携带 version + 备注
  *   （complete/cancel 强制）；跳级不渲染按钮；重复创建幂等（replayed 提示）。
@@ -19,9 +18,10 @@ import {
   createConsumableRequest,
   getConsumableContact,
   listConsumableStatus,
+  listConsumableRequests,
   processConsumableRequest,
 } from '../src/pages/consumables/consumables-api.js';
-import { gateRequestAction, thresholdLevel, validateRequestNote } from '../src/pages/consumables/consumable-state.js';
+import { gateRequestAction, validateRequestNote } from '../src/pages/consumables/consumable-state.js';
 import type {
   ConsumableRequestCreateResult,
   ConsumableRequestView,
@@ -62,6 +62,7 @@ function makeStatus(overrides: Partial<ConsumableStatusView> = {}): ConsumableSt
 function makeRequest(overrides: Partial<ConsumableRequestView> = {}): ConsumableRequestView {
   return {
     requestId: 'req-001',
+    serialNumber: 'SN-001',
     customerId: 'cust-1',
     deviceId: 'dev-001',
     consumableType: 'CARBON_FILTER',
@@ -136,8 +137,10 @@ function renderPage(overrides: Partial<ConsumablesPageProps> = {}) {
     onRefresh: () => {
       calls.refreshed += 1;
     },
-    thresholds: { low: 10, mid: 30 },
-    thresholdSource: { kind: 'setting', version: 4 },
+    requestPage: 1,
+    onNextRequestPage: () => undefined,
+    onPrevRequestPage: () => undefined,
+    onDirectoryToggle: () => undefined,
     ...overrides,
   };
   const utils = render(<ConsumablesPage {...props} />);
@@ -146,9 +149,10 @@ function renderPage(overrides: Partial<ConsumablesPageProps> = {}) {
 
 // ---------- 耗材列表 ----------
 
-test('列表：列与筛选覆盖（Region/Subregion/Site/连接/关键字/阈值/类型）', async () => {
+test('设备联系人目录保留位置、连接和硬件 ID 筛选', async () => {
   const user = userEvent.setup();
   const { calls } = renderPage();
+  await user.click(screen.getByTestId('consumable-directory-toggle'));
   assert.ok(screen.getByText('华东'));
   assert.ok(screen.getByText('上海'));
   assert.ok(screen.getByText('总店'));
@@ -163,8 +167,9 @@ test('列表：列与筛选覆盖（Region/Subregion/Site/连接/关键字/阈�
   await user.type(screen.getByTestId('consumable-filter-site'), 'site-1');
   await user.selectOptions(screen.getByTestId('consumable-filter-connectivity'), 'OFFLINE');
   await user.type(screen.getByTestId('consumable-filter-keyword'), 'SN-001');
-  await user.type(screen.getByTestId('consumable-filter-max'), '30');
-  await user.selectOptions(screen.getByTestId('consumable-filter-type'), 'CARBON_FILTER');
+  assert.equal(screen.queryByTestId('consumable-filter-max'), null);
+  assert.equal(document.querySelector('.consumable-bar'), null);
+  assert.notMatch(screen.getByTestId('consumables-page').textContent ?? '', /%|阈值/);
   await user.type(screen.getByTestId('consumable-filter-customer'), 'cust-1');
   await user.click(screen.getByTestId('consumable-search'));
   assert.deepEqual(calls.statusFilters[0], {
@@ -173,8 +178,6 @@ test('列表：列与筛选覆盖（Region/Subregion/Site/连接/关键字/阈�
     siteId: 'site-1',
     connectivity: 'OFFLINE',
     serialNumber: 'SN-001',
-    maxRemainingPercent: 30,
-    consumableType: 'CARBON_FILTER',
     customerId: 'cust-1',
   });
 
@@ -183,22 +186,41 @@ test('列表：列与筛选覆盖（Region/Subregion/Site/连接/关键字/阈�
   assert.deepEqual(calls.statusFilters[1], {});
 });
 
-test('unknown 不画正常进度条；stale 徽标清晰；阈值分级（暂定阈值 prop 驱动）', () => {
-  renderPage();
-  const carbon = screen.getByTestId('consumable-carbon-dev-001');
-  // 8% < 10 → low
-  assert.equal(carbon.querySelector('.consumable-bar')?.getAttribute('data-level'), 'low');
-  const bio = screen.getByTestId('consumable-bio-dev-001');
-  assert.ok(bio.textContent?.includes('unknown'));
-  assert.equal(bio.querySelector('.consumable-bar'), null);
-  assert.ok(bio.textContent?.includes('数据过期'));
-  // 纯逻辑：分级边界 + prop 覆盖
-  assert.equal(thresholdLevel(9), 'low');
-  assert.equal(thresholdLevel(10), 'mid');
-  assert.equal(thresholdLevel(30), 'mid');
-  assert.equal(thresholdLevel(31), 'ok');
-  assert.equal(thresholdLevel(null), null);
-  assert.equal(thresholdLevel(5, { low: 3, mid: 50 }), 'mid');
+test('CP-03 汇总采用全部匹配工单，按建单位置展示，历史缺失不取当前设备站点', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderPage({
+    requestFilter: { status: 'OPEN' },
+    requests: {
+      rows: [
+        makeRequest({ region: '华南', subregion: '深圳', siteName: '旧店' }),
+        makeRequest({ requestId: 'req-unknown', consumableType: 'BIO_ADDITIVE' }),
+      ],
+      nextCursor: 'next',
+      openCounts: { CARBON_FILTER: 37, BIO_ADDITIVE: 15 },
+    },
+  });
+  assert.match(
+    screen.getByTestId('consumable-demand-summary').textContent ?? '',
+    /当前需求\s*52.*碳包\s*37.*活性菌\s*15/,
+  );
+  const list = within(screen.getByTestId('consumable-requests-table'));
+  assert.ok(list.getByRole('row', { name: /华南.*深圳.*旧店.*SN-001/ }));
+  assert.equal(list.getAllByText('未知').length, 3);
+  assert.equal(list.queryByText('总店'), null);
+  await user.type(screen.getByTestId('request-filter-region'), ' 华南 ');
+  await user.type(screen.getByTestId('request-filter-device'), 'SN');
+  await user.selectOptions(screen.getByTestId('request-filter-type'), 'CARBON_FILTER');
+  await user.click(screen.getByTestId('request-filter-search'));
+  assert.deepEqual(calls.requestFilters[0], {
+    region: '华南',
+    subregion: null,
+    siteId: null,
+    serialNumber: 'SN',
+    consumableType: 'CARBON_FILTER',
+    status: 'OPEN',
+  });
+  await user.click(screen.getByTestId('request-filter-reset'));
+  assert.deepEqual(calls.requestFilters[1], { status: 'OPEN' });
 });
 
 test('联系方式：列表零 PII，点击后才请求独立端点；403 不显示号码', async () => {
@@ -213,6 +235,7 @@ test('联系方式：列表零 PII，点击后才请求独立端点；403 不显
   // 初始不显示号码
   assert.ok(!(document.body.textContent ?? '').includes('138****0000'));
   assert.deepEqual(requested, []);
+  await user.click(screen.getByTestId('consumable-directory-toggle'));
   await user.click(screen.getByTestId('consumable-contact-dev-001'));
   assert.ok((await screen.findByTestId('consumable-contact-info-dev-001')).textContent?.includes('138****0000'));
   assert.deepEqual(requested, ['dev-001']);
@@ -224,12 +247,13 @@ test('联系方式：列表零 PII，点击后才请求独立端点；403 不显
       throw new ApiClientError(403, 'FORBIDDEN', 'forbidden', 'req-contact');
     },
   });
+  await user.click(screen.getByTestId('consumable-directory-toggle'));
   await user.click(screen.getByTestId('consumable-contact-dev-001'));
   assert.ok(await screen.findByTestId('error-forbidden'));
   assert.ok(!(document.body.textContent ?? '').includes('138****0000'));
 });
 
-test('无联系方式读取权限时显示静态说明且不请求', () => {
+test('无联系方式读取权限时显示静态说明且不请求', async () => {
   const requested: string[] = [];
   renderPage({
     role: 'CustomerViewer',
@@ -239,6 +263,7 @@ test('无联系方式读取权限时显示静态说明且不请求', () => {
       return { name: 'Fixture contact', phone: null, email: null };
     },
   });
+  await userEvent.setup().click(screen.getByTestId('consumable-directory-toggle'));
   const row = within(screen.getByTestId('consumable-table')).getByRole('row', { name: /SN-001/ });
   assert.ok(within(row).getByText('无权限查看联系方式'));
   assert.equal(within(row).queryByRole('button', { name: '联系方式' }), null);
@@ -246,13 +271,16 @@ test('无联系方式读取权限时显示静态说明且不请求', () => {
   assert.deepEqual(requested, []);
 });
 
-test('阈值来源显示设置版本或明确回退原因', () => {
-  const { unmount } = renderPage();
-  assert.ok(screen.getByTestId('consumable-threshold-source').textContent?.includes('v4'));
-  unmount();
-  renderPage({ thresholdSource: { kind: 'fallback', reason: 'LOAD_FAILED' } });
-  assert.ok(screen.getByTestId('consumable-threshold-source').textContent?.includes('10%/30%'));
-  assert.ok(screen.getByTestId('consumable-threshold-source').textContent?.includes('LOAD_FAILED'));
+test('CP-03 无待处理需求时不从低余量生成工单，历史查询独立', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderPage({
+    requestFilter: { status: 'OPEN' },
+    requests: { rows: [], openCounts: { CARBON_FILTER: 0, BIO_ADDITIVE: 0 } },
+  });
+  assert.ok(screen.getByText('无待处理需求'));
+  await user.selectOptions(screen.getByTestId('request-filter-status'), '');
+  await user.click(screen.getByTestId('request-filter-search'));
+  assert.equal((calls.requestFilters[0] as { status: null }).status, null);
 });
 
 test('联系人 API 仅在显式调用时访问单设备端点', async () => {
@@ -470,14 +498,12 @@ test('API 装配：查询串；状态迁移 If-Match 与请求体', async () => 
     {
       region: '华东',
       connectivity: 'ONLINE',
-      maxRemainingPercent: 30,
-      consumableType: 'CARBON_FILTER',
     },
     { cursor: 'cursor-1', limit: 25 },
   );
   assert.equal(
     calls[0]?.path,
-    '/admin/consumables?region=%E5%8D%8E%E4%B8%9C&connectivity=ONLINE&maxRemainingPercent=30&consumableType=CARBON_FILTER&cursor=cursor-1&limit=25',
+    '/admin/consumables?region=%E5%8D%8E%E4%B8%9C&connectivity=ONLINE&cursor=cursor-1&limit=25',
   );
   assert.equal(page.nextCursor, 'cursor-2');
 
@@ -491,6 +517,16 @@ test('API 装配：查询串；状态迁移 If-Match 与请求体', async () => 
   assert.deepEqual(calls[2]?.options.body, {});
 
   await completeConsumableRequest(api, 'req-1', '已更换', 3);
+  const result = await listConsumableRequests(
+    api,
+    { status: 'OPEN', region: 'Z', consumableType: 'BIO_ADDITIVE' },
+    { cursor: 'after', limit: 50 },
+  );
+  assert.equal(
+    calls[4]?.path,
+    '/admin/consumable-requests?status=OPEN&region=Z&consumableType=BIO_ADDITIVE&cursor=after&limit=50',
+  );
+  assert.equal(result.nextCursor, 'cursor-2');
   assert.equal(calls[3]?.options.ifMatch, 3);
   assert.deepEqual(calls[3]?.options.body, { note: '已更换' });
 });

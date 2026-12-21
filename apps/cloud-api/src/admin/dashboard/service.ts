@@ -1,3 +1,4 @@
+import { openDemandByDevice, type OpenDemand } from '../../consumable/demand.js';
 import { esgSummaryDate } from '@fdp/contracts/domain/esg-policy.js';
 /**
  * BE-DASH-01 管理后台总览聚合领域服务（框架无关，只读）。
@@ -16,6 +17,7 @@ import { esgSummaryDate } from '@fdp/contracts/domain/esg-policy.js';
  *   operational / connectivity / license 不合并不派生单字段）；Command/OTA 共用
  *   schemaVersion=1.0 capability，离线、权限、Entitlement 与设备状态均失败关闭，
  *   不在查询中执行命令或发起升级；
+ * - 卡片按设备和当前客户批量查询未结申请，读取失败时省略 consumableDemand。
  * - 聚合分为 summary/latestAlarms/deviceCards 三个独立状态区块，单一数据源失败不遮蔽
  *   其他区块，并携 errorCode/requestId/dataUpdatedAt；
  * - Customer scope：Customer actor 强制 actor.customerId（汇总不串线）；平台角色全平台口径；
@@ -164,6 +166,7 @@ export interface DeviceCardView {
   readonly cloudLicenseStatus?: string | null;
   readonly signalStrength: number | null;
   readonly networkType: string | null;
+  readonly consumableDemand?: readonly OpenDemand[];
   readonly consumables: readonly {
     readonly consumableType: string;
     readonly remainingPercent: number | null;
@@ -258,36 +261,42 @@ export async function getDashboardOverview(
   const cardDevices = devices.slice(firstCardIndex, firstCardIndex + DASHBOARD_DEVICE_CARD_LIMIT);
   const cardDeviceIds = cardDevices.map((d) => d.id);
   const mayReadDeviceSummary = actor.roles.some((role) => hasPermission(role, 'device:read'));
-  const [consumablesResult, effectiveRemoteControlLicensesResult, effectiveOtaLicensesResult, cloudLicensesResult] =
-    await Promise.allSettled([
-      table(client, 'consumableProjection').findMany({
-        where: { deviceId: { in: cardDeviceIds } },
-      }) as unknown as Promise<ConsumableRow[]>,
-      table(client, 'license').findMany({
-        where: {
-          deviceId: { in: cardDeviceIds },
-          ...remoteControlLicenseFilter(now),
-        },
-        select: { deviceId: true, customerId: true },
-      }) as unknown as Promise<Pick<CloudLicenseRow, 'deviceId' | 'customerId'>[]>,
-      table(client, 'license').findMany({
-        where: {
-          deviceId: { in: cardDeviceIds },
-          status: { in: ['Active', 'ExpiringSoon'] },
-          validFrom: { lte: now },
-          validTo: { gt: now },
-          entitlements: { some: { code: 'OTA_UPDATE', enabled: true } },
-        },
-        select: { deviceId: true },
-      }) as unknown as Promise<LicenseRow[]>,
-      mayReadDeviceSummary && cardDeviceIds.length > 0
-        ? (table(client, 'license').findMany({
-            where: { deviceId: { in: cardDeviceIds }, ...(scopedCustomerId ? { customerId: scopedCustomerId } : {}) },
-            select: { deviceId: true, customerId: true, status: true },
-            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          }) as unknown as Promise<CloudLicenseRow[]>)
-        : Promise.resolve([]),
-    ]);
+  const [
+    demandResult,
+    consumablesResult,
+    effectiveRemoteControlLicensesResult,
+    effectiveOtaLicensesResult,
+    cloudLicensesResult,
+  ] = await Promise.allSettled([
+    openDemandByDevice(client, cardDevices),
+    table(client, 'consumableProjection').findMany({
+      where: { deviceId: { in: cardDeviceIds } },
+    }) as unknown as Promise<ConsumableRow[]>,
+    table(client, 'license').findMany({
+      where: {
+        deviceId: { in: cardDeviceIds },
+        ...remoteControlLicenseFilter(now),
+      },
+      select: { deviceId: true, customerId: true },
+    }) as unknown as Promise<Pick<CloudLicenseRow, 'deviceId' | 'customerId'>[]>,
+    table(client, 'license').findMany({
+      where: {
+        deviceId: { in: cardDeviceIds },
+        status: { in: ['Active', 'ExpiringSoon'] },
+        validFrom: { lte: now },
+        validTo: { gt: now },
+        entitlements: { some: { code: 'OTA_UPDATE', enabled: true } },
+      },
+      select: { deviceId: true },
+    }) as unknown as Promise<LicenseRow[]>,
+    mayReadDeviceSummary && cardDeviceIds.length > 0
+      ? (table(client, 'license').findMany({
+          where: { deviceId: { in: cardDeviceIds }, ...(scopedCustomerId ? { customerId: scopedCustomerId } : {}) },
+          select: { deviceId: true, customerId: true, status: true },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        }) as unknown as Promise<CloudLicenseRow[]>)
+      : Promise.resolve([]),
+  ]);
   const cloudLicensesByDevice = new Map<string, CloudLicenseRow[]>();
   if (cloudLicensesResult.status === 'fulfilled') {
     for (const license of cloudLicensesResult.value) {
@@ -356,6 +365,7 @@ export async function getDashboardOverview(
         : {}),
       signalStrength: state?.signalStrength ?? null,
       networkType: state?.networkType ?? null,
+      ...(demandResult.status === 'fulfilled' ? { consumableDemand: demandResult.value.get(device.id) ?? [] } : {}),
       consumables: (consumablesByDevice.get(device.id) ?? []).map((c) => ({
         consumableType: c.consumableType,
         remainingPercent: c.remainingPercent,
@@ -385,6 +395,7 @@ export async function getDashboardOverview(
       deviceCards: sectionStatus(
         devicesResult.status === 'fulfilled' &&
           latestStatesResult.status === 'fulfilled' &&
+          demandResult.status === 'fulfilled' &&
           consumablesResult.status === 'fulfilled' &&
           effectiveRemoteControlLicensesResult.status === 'fulfilled' &&
           effectiveOtaLicensesResult.status === 'fulfilled',

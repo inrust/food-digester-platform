@@ -16,7 +16,7 @@ import { translate } from '../../i18n/i18n.js';
 import { useEffect, useState } from 'react';
 import { ApiClientError } from '../../api/errors.js';
 import type { ReactNode } from 'react';
-import { ConsumableGauge } from '../../components/ConsumableGauge.js';
+import { ConsumableDemand } from '../consumables/ConsumableDemand.js';
 import { ErrorNotice } from '../../components/ErrorNotice.js';
 import { FourAxisBadges } from '../../components/FourAxisBadge.js';
 import { Icon } from '../../components/Icon.js';
@@ -26,7 +26,7 @@ import { EMPTY_SCOPE_FILTER } from '../../components/filter-state.js';
 import type { ScopeFilterValue } from '../../components/filter-state.js';
 import { TimeText } from '../../components/TimeText.js';
 import { UnitValueText } from '../../components/LocaleValue.js';
-import { ALARM_SEVERITY_LABELS, consumablesOf } from '../dashboard/dashboard-state.js';
+import { ALARM_SEVERITY_LABELS } from '../dashboard/dashboard-state.js';
 import { EsgTrendChart } from '../esg/EsgTrendChart.js';
 import { COMPONENT_HEALTH_LABELS, COMPONENT_LABELS, SENSOR_METRICS } from './device-state.js';
 import type {
@@ -232,11 +232,9 @@ function ConsoleTelemetry({ console: view, device }: { console: DeviceConsoleVie
         <section data-testid="console-consumables">
           <h4>
             <Icon name="box" />
-            {translate('page.6c9da0502120')}
+            {translate('consumables.demand')}
           </h4>
-          {consumablesOf(view.consumables).map((model) => (
-            <ConsumableGauge key={model.consumableType} model={model} />
-          ))}
+          <ConsumableDemand items={view.consumableDemand} />
         </section>
       </div>
     </>

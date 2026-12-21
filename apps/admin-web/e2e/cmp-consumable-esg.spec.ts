@@ -48,6 +48,7 @@ for (const role of ['PlatformSuperAdmin', 'PlatformOperator', 'CustomerAdmin', '
     });
 
     await page.goto('/consumables');
+    await page.getByTestId('consumable-directory-toggle').click();
     const row = page.getByTestId('consumable-table').getByRole('row', { name: /SN-P0/ });
     await expect(row).toBeVisible();
     expect(requests).toEqual([]);
@@ -519,6 +520,7 @@ test('E/T12 R20 device and legacy requests remain actionable across admin intake
       ...base,
       requestId: 't12-device',
       deviceId: 'fixture-device-t12',
+      serialNumber: 'SN-DEVICE-T12',
       requestedBy: 'fixture-device-t12',
       source: 'DEVICE',
     },
@@ -526,20 +528,12 @@ test('E/T12 R20 device and legacy requests remain actionable across admin intake
       ...base,
       requestId: 't12-admin',
       deviceId: 'fixture-legacy-t12',
+      serialNumber: 'SN-LEGACY-T12',
       requestedBy: 'fixture-admin',
       source: 'ADMIN',
       stageNotes: { request: { note: '存量平台申请', source: 'RECORDED' } },
     },
   ];
-  const devices = [
-    { ...p0Device, id: rows[0]!.deviceId, serialNumber: 'SN-DEVICE-T12' },
-    { ...p0Device, id: rows[1]!.deviceId, serialNumber: 'SN-LEGACY-T12' },
-  ];
-  await page.route('**/api/v1/admin/devices?*', (route) => {
-    const ids = JSON.parse(new URL(route.request().url()).searchParams.get('deviceIds') ?? '[]');
-    expect(ids).toEqual(devices.map(({ id }) => id));
-    return json(route, { data: devices, meta: { nextCursor: null } });
-  });
   let switched = false;
   let releaseCutoverList!: () => void;
   const cutoverList = new Promise<void>((resolve) => {
@@ -551,7 +545,16 @@ test('E/T12 R20 device and legacy requests remain actionable across admin intake
     const request = route.request();
     if (request.method() === 'GET') {
       if (switched) await cutoverList;
-      return json(route, { data: rows, ...(switched ? { meta: { legacyCreationOffered: false } } : {}) });
+      const current = new URL(request.url()).searchParams.get('status') === 'OPEN';
+      const open = rows.filter((row) => row.status === 'PENDING' || row.status === 'PROCESSING');
+      return json(route, {
+        data: current ? open : rows,
+        meta: {
+          legacyCreationOffered: !switched,
+          nextCursor: null,
+          openCounts: { CARBON_FILTER: open.length, BIO_ADDITIVE: 0 },
+        },
+      });
     }
     const [requestId, action] = new URL(request.url()).pathname.split('/').slice(-2) as [string, string];
     const index = rows.findIndex((row) => row.requestId === requestId);
@@ -581,7 +584,7 @@ test('E/T12 R20 device and legacy requests remain actionable across admin intake
   const adminRow = list.getByRole('row').filter({ hasText: 'SN-LEGACY-T12' });
   await expect(deviceRow.getByRole('cell', { name: '设备', exact: true })).toBeVisible();
   await expect(adminRow.getByRole('cell', { name: '平台', exact: true })).toBeVisible();
-  await expect(deviceRow).not.toContainText(devices[0]!.id);
+  await expect(deviceRow).not.toContainText('fixture-device-t12');
   await expect(trigger).toHaveCount(0);
 
   for (const [action, requestId, note] of [
@@ -593,8 +596,17 @@ test('E/T12 R20 device and legacy requests remain actionable across admin intake
     const dialog = page.getByTestId('consumable-action-form');
     await dialog.getByTestId('consumable-action-note').fill(note);
     await dialog.getByTestId('consumable-action-submit').click();
-    await expect(page.getByTestId(`consumable-request-notes-${requestId}`)).toContainText(note);
+    if (action === 'process')
+      await expect(page.getByTestId(`consumable-request-notes-${requestId}`)).toContainText(note);
+    else await expect(list.getByTestId(`consumable-request-status-${requestId}`)).toHaveCount(0);
   }
+  const showHistory = async () => {
+    await expect(list).toContainText('无待处理需求');
+    await page.getByTestId('request-filter-status').selectOption('');
+    await page.getByTestId('request-filter-search').click();
+  };
+  await showHistory();
+  await expect(page.getByTestId('consumable-request-notes-t12-admin')).toContainText('存量申请确认取消');
   for (const note of ['设备上报需要更换', '运维已接单', '已完成更换']) {
     await expect(page.getByTestId('consumable-request-notes-t12-device')).toContainText(note);
   }
@@ -606,6 +618,7 @@ test('E/T12 R20 device and legacy requests remain actionable across admin intake
   switched = false;
   await page.reload();
   await expect(trigger).toBeEnabled();
+  await showHistory();
   await expect(deviceRow.getByRole('cell', { name: '设备', exact: true })).toBeVisible();
   await expect(adminRow.getByRole('cell', { name: '平台', exact: true })).toBeVisible();
 });

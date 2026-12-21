@@ -5,7 +5,7 @@
  * 查询 device:read + Customer 租户隔离）→ Service。
  * 路由：
  * - POST /api/v1/admin/consumable-requests                  创建（幂等：开放申请重复 → replayed）
- * - GET  /api/v1/admin/consumable-requests                  列表（customerId/deviceId/status/consumableType）
+ * - GET  /api/v1/admin/consumable-requests                  按工单归属、硬件 ID、状态和类型分页，附未结数量
  * - GET  /api/v1/admin/consumable-requests/{requestId}      详情（跨 Customer → 404）
  * - POST /api/v1/admin/consumable-requests/{requestId}/process   PENDING→PROCESSING（If-Match）
  * - POST /api/v1/admin/consumable-requests/{requestId}/complete  PROCESSING→COMPLETED（If-Match + 完成备注必填）
@@ -139,9 +139,14 @@ export function createAdminConsumableRequestHandlers(
 
   const list = withAuthorization<AdminHttpRequest, AdminHttpResponse>({ permission: 'device:read' }, async (req) => {
     const q = req.query ?? {};
-    const items = await listConsumableRequests(deps, actorOf(req), {
+    const { items, nextCursor, openCounts } = await listConsumableRequests(deps, actorOf(req), {
       ...(q.customerId !== undefined ? { customerId: q.customerId } : {}),
       ...(q.deviceId !== undefined ? { deviceId: q.deviceId } : {}),
+      ...(q.region?.trim() ? { region: q.region.trim() } : {}),
+      ...(q.subregion?.trim() ? { subregion: q.subregion.trim() } : {}),
+      ...(q.siteId?.trim() ? { siteId: q.siteId.trim() } : {}),
+      ...(q.limit !== undefined ? { limit: q.limit } : {}),
+      ...(q.cursor !== undefined ? { cursor: q.cursor } : {}),
       ...(q.serialNumber?.trim() ? { serialNumber: q.serialNumber.trim() } : {}),
       ...(q.status !== undefined ? { status: q.status } : {}),
       ...(q.consumableType !== undefined ? { consumableType: q.consumableType } : {}),
@@ -150,7 +155,12 @@ export function createAdminConsumableRequestHandlers(
       status: 200,
       body: {
         data: items,
-        meta: { ...meta(req), ...(deps.legacyCreateUntil ? { legacyCreationOffered: false } : {}) },
+        meta: {
+          ...meta(req),
+          nextCursor,
+          openCounts,
+          ...(deps.legacyCreateUntil ? { legacyCreationOffered: false } : {}),
+        },
       },
     };
   });

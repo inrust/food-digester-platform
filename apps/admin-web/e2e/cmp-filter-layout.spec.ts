@@ -70,15 +70,20 @@ for (const language of ['zh-CN', 'en']) {
     );
 
     await page.goto('/consumables');
+    await page.getByTestId('consumable-directory-toggle').click();
     await page.getByTestId('consumable-filter-site').fill(longId);
-    await page.getByTestId('consumable-filter-max').fill('30');
+    await page.getByTestId('request-filter-region').fill('Region A');
     await verifyControls(page, page.getByTestId('consumable-status-filter'));
-    const consumables = filteredRequest(page, 'consumables', { siteId: longId, maxRemainingPercent: '30' });
+    const consumables = filteredRequest(page, 'consumables', { siteId: longId });
     await page.getByTestId('consumable-search').click();
     await consumables;
     await page.getByTestId('request-filter-device').fill(longId);
     await verifyControls(page, page.getByTestId('consumable-request-filter'));
-    const requests = filteredRequest(page, 'consumable-requests', { serialNumber: longId });
+    const requests = filteredRequest(page, 'consumable-requests', {
+      serialNumber: longId,
+      region: 'Region A',
+      status: 'OPEN',
+    });
     await page.getByTestId('request-filter-search').click();
     await requests;
 

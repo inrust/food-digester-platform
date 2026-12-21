@@ -134,7 +134,7 @@ for (const language of ['zh-CN', 'en']) {
           data: {
             ...dashboard,
             deviceCards: [
-              card,
+              { ...card, consumableDemand: [] },
               {
                 ...card,
                 deviceId: 'dev-p0',
@@ -144,6 +144,7 @@ for (const language of ['zh-CN', 'en']) {
                 firmware: { version: '2.3.1', source: 'HEARTBEAT' },
                 networkType: '4G',
                 signalStrength: -65,
+                consumableDemand: [{ consumableType: 'CARBON_FILTER', status: 'PENDING' }],
                 consumables: [
                   { consumableType: 'CARBON_FILTER', remainingPercent: 78, stale: false },
                   { consumableType: 'BIO_ADDITIVE', remainingPercent: 34, stale: false },
@@ -199,14 +200,16 @@ for (const language of ['zh-CN', 'en']) {
       const offlineCard = page.getByTestId('device-card-dev-offline');
       await expect(offlineCard.locator('[data-axis="connectivity"]')).toHaveText(localized('离线', 'Offline'));
       await expect(offlineCard.getByRole('progressbar')).toHaveCount(0);
-      await expect(offlineCard.getByTestId('consumable-value-CARBON_FILTER')).toHaveText('—');
+      await expect(offlineCard.getByTestId('consumable-demand')).toHaveText(
+        localized('无待处理需求', 'No open requests'),
+      );
       const denied = page.getByTestId('action-upgrade-dev-offline');
       await expect(denied).toBeDisabled();
       await expect(denied).toHaveAccessibleDescription(/\S/);
       const activeCard = page.getByTestId('device-card-dev-p0');
       await expect(activeCard.locator('[data-axis="connectivity"]')).toHaveText(localized('在线', 'Online'));
-      await expect(activeCard.getByTestId('consumable-value-CARBON_FILTER')).toHaveText('78%');
-      await expect(activeCard.getByTestId('consumable-value-BIO_ADDITIVE')).toHaveText('34%');
+      await expect(activeCard.getByTestId('consumable-demand')).toContainText(localized('待处理', 'Pending'));
+      await expect(activeCard.getByTestId('consumable-demand')).not.toContainText('%');
       const buttonRows = await activeCard
         .getByRole('button')
         .evaluateAll((buttons) => [...new Set(buttons.map((button) => button.getBoundingClientRect().top))].length);

@@ -295,6 +295,36 @@ beforeAll(async () => {
   await plantAlarm(customerAId, deviceIdsA[0]!, 'ALM-ACK', NOW, 'ACKNOWLEDGED');
 
   // 耗材：A1 两种投影（一种未知 + stale）
+  await prisma.device.update({ where: { id: deviceIdsA[1]! }, data: { customerId: customerBId } });
+  await prisma.consumableRequest.create({
+    data: {
+      deviceId: deviceIdsA[1]!,
+      customerId: customerBId,
+      consumableType: 'CARBON_FILTER',
+      requestedBy: 'fixture',
+      status: 'PENDING',
+    },
+  });
+  await prisma.device.update({ where: { id: deviceIdsA[1]! }, data: { customerId: customerAId } });
+  // The old tenant's open ticket and this tenant's closed one must not be in the summary.
+  await prisma.consumableRequest.createMany({
+    data: [
+      {
+        deviceId: deviceIdsA[0]!,
+        customerId: customerAId,
+        consumableType: 'BIO_ADDITIVE',
+        requestedBy: 'fixture',
+        status: 'PROCESSING',
+      },
+      {
+        deviceId: deviceIdsA[0]!,
+        customerId: customerAId,
+        consumableType: 'CARBON_FILTER',
+        requestedBy: 'fixture',
+        status: 'COMPLETED',
+      },
+    ],
+  });
   await prisma.consumableProjection.create({
     data: { deviceId: deviceIdsA[0]!, customerId: customerAId, consumableType: 'CARBON_FILTER', remainingPercent: 80 },
   });
@@ -460,6 +490,8 @@ describe('BE-DASH-01 总览聚合（固定 10 设备 Fixture）', () => {
     );
 
     const a1 = cards[0];
+    assert.deepEqual(a1.consumableDemand, [{ consumableType: 'BIO_ADDITIVE', status: 'PROCESSING' }]);
+    assert.deepEqual(cards[1].consumableDemand, []);
     // 四轴独立字段（DEC-010 不合并）
     assert.equal(a1.lifecycleStatus, 'Active');
     assert.equal(a1.operationalStatus, 'Active');

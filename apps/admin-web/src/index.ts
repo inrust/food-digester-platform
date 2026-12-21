@@ -100,7 +100,6 @@ export { DEFAULT_TIME_ZONE, formatInTimeZone, TimeText } from './components/Time
 export type { TimeTextProps } from './components/TimeText.js';
 export { AxisBadge, AXIS_LABELS, FourAxisBadges } from './components/FourAxisBadge.js';
 export type { FourAxisStatusValue, StatusAxis } from './components/FourAxisBadge.js';
-export { ConsumableGauge } from './components/ConsumableGauge.js';
 export { DeviceCommandActions } from './components/DeviceCommandActions.js';
 export type { CommandSubmitResult, DeviceCommandActionsProps } from './components/DeviceCommandActions.js';
 
@@ -116,14 +115,13 @@ export {
   ALARM_SEVERITY_LABELS,
   CONSUMABLE_NAMES,
   CONSUMABLE_THRESHOLDS,
-  consumablesOf,
   DENY_REASON_LABELS,
   licenseDistributionText,
   QUICK_COMMANDS,
   quickActionsOf,
   signalText,
 } from './pages/dashboard/dashboard-state.js';
-export type { ConsumableDisplayModel, QuickActionModel } from './pages/dashboard/dashboard-state.js';
+export type { QuickActionModel } from './pages/dashboard/dashboard-state.js';
 export type {
   AlarmSummaryView,
   AlarmSeverity,

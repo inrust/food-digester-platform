@@ -137,7 +137,7 @@ export const REQUIRED_TITLES = [
   'FE-11 至 FE-15 七个生产路由由真实控制器驱动，并覆盖媒体签发与审计详情',
   'FE-11 至 FE-15 API 403 与路由角色边界在真实浏览器失败关闭',
   'A/T03 草稿可离开并从详情重试关联，按上海业务日期显示服务期限',
-  'FE-18 Chromium 覆盖 unknown/stale、联系人按需零预载与申请状态机',
+  'FE-18 Chromium 覆盖未结需求、联系人按需零预载与申请状态机',
   'FE-16 Chromium 覆盖邀请、角色、Scope 与密码重置',
   'FE-17 Chromium 覆盖绑定、解绑、续约与终止并保留 License 边界',
   ...['zh-CN', 'en'].flatMap((language) =>
@@ -188,7 +188,7 @@ export const REQUIRED_TITLES = [
   'B/T06 R05–R06 旧直达链接校验设备后才读取数据，跨租户和冲突范围失败关闭',
   'B/T07 R10 R17 CP-08 同客户双设备固定账户互不混用',
   'B/T07 R15 旧授权直达定位合约或存量设备，并拒绝迟到详情覆盖',
-  'CMP-34 consumables still read thresholds after business settings page removal',
+  'CP-03 filters and pages real demand independently of legacy CMP-34 thresholds',
   'B/T08 R18 old settings links follow destination permissions and keep device context',
   'C/T09 R12 same-name customers remain distinct and existing and new inputs are explicit',
   'C/T09 R12 R16 duplicate recovery opens the saved draft and makes the customer available for onboarding',

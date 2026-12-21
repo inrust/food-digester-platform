@@ -2,34 +2,16 @@ import { expect } from '@playwright/test';
 import { test } from './qa05-fixture.js';
 import { json, p0Device, routeP0Apis, seedSession } from './qa05-api-fixtures.js';
 
-test('CMP-34 consumables still read thresholds after business settings page removal', async ({ page }) => {
+test('CP-03 filters and pages real demand independently of legacy CMP-34 thresholds', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await seedSession(page, 'PlatformSuperAdmin');
-  const base = { version: 7, updatedBy: 'fixture-user', updatedAt: '2026-09-10T00:00:00Z' };
-  const threshold = {
-    ...base,
-    key: 'alarm.thresholds',
-    value: {
-      CONSUMABLE_REMAINING_PERCENT: { warning: 40, major: 60, critical: 90 },
-      TEMPERATURE_HIGH: { warning: 72, major: 82 },
-    },
-    runtimeStatus: 'ACTIVE',
-    runtimeConsumer: 'FE-18',
-  };
+  const requests: string[] = [];
+  page.on('request', (req) => requests.push(new URL(req.url()).pathname));
   const reading = (remainingPercent: number) => ({
     remainingPercent,
     remainingDisplay: remainingPercent + '%',
     stale: false,
-    observedAt: base.updatedAt,
-  });
-  const settingRequests: string[] = [];
-  await page.route('**/api/v1/admin/settings**', (route) => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname;
-    settingRequests.push(request.method() + ':' + path);
-    expect(request.method()).toBe('GET');
-    expect(path).toBe('/api/v1/admin/settings/alarm.thresholds');
-    return json(route, { data: threshold });
+    observedAt: '2026-09-10T00:00:00Z',
   });
   await page.route('**/api/v1/admin/consumables**', (route) =>
     json(route, {
@@ -42,37 +24,94 @@ test('CMP-34 consumables still read thresholds after business settings page remo
           lifecycleStatus: 'Active',
           site: null,
           connectivity: 'ONLINE',
-          consumables: { CARBON_FILTER: reading(50), BIO_ADDITIVE: reading(85) },
+          consumables: { CARBON_FILTER: reading(1), BIO_ADDITIVE: reading(85) },
         },
       ],
       meta: { nextCursor: null },
     }),
   );
-  await page.route('**/api/v1/admin/consumable-requests**', (route) => json(route, { data: [] }));
-
+  const base = {
+    source: 'DEVICE',
+    requestedAt: '2026-09-10T00:00:00Z',
+    version: 1,
+    stageNotes: {},
+    processNote: null,
+    processedBy: null,
+  };
+  const first = {
+    ...base,
+    requestId: 'east',
+    deviceId: 'a',
+    serialNumber: 'HW-A',
+    region: '华东',
+    subregion: '上海',
+    siteName: '一店',
+    status: 'PENDING',
+    consumableType: 'CARBON_FILTER',
+  };
+  const second = {
+    ...base,
+    requestId: 'south',
+    deviceId: 'b',
+    serialNumber: 'HW-B',
+    region: '华南',
+    subregion: '深圳',
+    siteName: '二店',
+    status: 'PROCESSING',
+    consumableType: 'BIO_ADDITIVE',
+  };
+  await page.route('**/api/v1/admin/consumable-requests**', (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get('status')).toBe('OPEN');
+    expect(query.get('limit')).toBe('50');
+    const cursor = query.get('cursor');
+    const region = query.get('region');
+    if (region) {
+      expect(cursor).toBeNull();
+      expect(query.get('serialNumber')).toBe('HW-B');
+      expect(query.get('consumableType')).toBe('BIO_ADDITIVE');
+    }
+    if (cursor) expect(cursor).toBe('page-2');
+    const empty = region === '华北';
+    const openCounts = { CARBON_FILTER: region ? 0 : 1, BIO_ADDITIVE: empty ? 0 : 1 };
+    return json(route, {
+      data: empty ? [] : [cursor || region ? second : first],
+      meta: { nextCursor: cursor || region ? null : 'page-2', openCounts, legacyCreationOffered: false },
+    });
+  });
   await page.goto('/consumables');
-  await expect(page.getByTestId('consumable-carbon-cmp-t09-device').locator('.consumable-bar')).toHaveAttribute(
-    'data-level',
-    'mid',
-  );
-  await expect(page.getByTestId('consumable-bio-cmp-t09-device').locator('.consumable-bar')).toHaveAttribute(
-    'data-level',
-    'ok',
-  );
-  await expect(page.getByTestId('consumable-threshold-source')).toContainText('v7');
-
-  threshold.value.CONSUMABLE_REMAINING_PERCENT.warning = 55;
-  threshold.version++;
-  await page.reload();
-  await expect(page.getByTestId('consumable-carbon-cmp-t09-device').locator('.consumable-bar')).toHaveAttribute(
-    'data-level',
-    'low',
-  );
-  await expect(page.getByTestId('consumable-threshold-source')).toContainText('v8');
-  expect(settingRequests).toEqual([
-    'GET:/api/v1/admin/settings/alarm.thresholds',
-    'GET:/api/v1/admin/settings/alarm.thresholds',
-  ]);
+  const list = page.getByTestId('consumable-requests-table');
+  const total = page.getByTestId('consumable-demand-summary').locator('strong').first();
+  await expect(list).toContainText('HW-A');
+  await expect(total).toHaveText('2');
+  await expect(page.getByTestId('consumable-request-create-open')).toHaveCount(0);
+  expect(requests).not.toContain('/api/v1/admin/consumables');
+  await list.getByRole('button', { name: '下一页' }).click();
+  await expect(list).toContainText('HW-B');
+  await expect(list).not.toContainText('HW-A');
+  await expect(total).toHaveText('2');
+  await list.getByRole('button', { name: '上一页' }).click();
+  await expect(list).toContainText('一店');
+  await list.getByRole('button', { name: '下一页' }).click();
+  await expect(list).toContainText('二店');
+  await page.getByTestId('request-filter-type').selectOption('BIO_ADDITIVE');
+  await page.getByTestId('request-filter-region').fill('华南');
+  await page.getByTestId('request-filter-device').fill('HW-B');
+  await page.getByTestId('request-filter-search').click();
+  await expect(total).toHaveText('1');
+  await expect(list).toContainText('深圳');
+  await expect(list.getByRole('button', { name: '上一页' })).toBeDisabled();
+  await page.getByTestId('request-filter-region').fill('华北');
+  await page.getByTestId('request-filter-search').click();
+  await expect(list).toContainText('无待处理需求');
+  await expect(total).toHaveText('0');
+  await page.getByTestId('consumable-directory-toggle').click();
+  await expect(page.getByTestId('consumable-table')).toContainText('CMP-T09');
+  await expect(page.getByTestId('consumables-page')).not.toContainText(/%|阈值/);
+  await expect(page.locator('.consumable-bar,[role=progressbar]')).toHaveCount(0);
+  await page.getByTestId('request-filter-reset').click();
+  await expect(list).toContainText('华东');
+  expect(requests.filter((path) => path.includes('/admin/settings'))).toEqual([]);
 });
 
 test('B/T08 R18 old settings links follow destination permissions and keep device context', async ({ qa05 }) => {

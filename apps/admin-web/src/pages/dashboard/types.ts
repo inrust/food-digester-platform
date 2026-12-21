@@ -1,3 +1,4 @@
+import type { OpenConsumableRequest } from '../consumables/types.js';
 import type { FirmwareReadout } from '../devices/types.js';
 
 /**
@@ -52,6 +53,7 @@ export interface DeviceCardView {
   readonly firmware?: FirmwareReadout | null;
   readonly signalStrength: number | null;
   readonly networkType: string | null;
+  readonly consumableDemand?: readonly OpenConsumableRequest[];
   readonly consumables: readonly ConsumableSummaryView[];
   readonly capabilities: {
     readonly schemaVersion: '1.0';

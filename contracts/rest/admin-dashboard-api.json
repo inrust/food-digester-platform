@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Bio-Nexa CMP Admin Dashboard API",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "description": "BE-DASH-01 管理后台总览聚合 API（Cognito 认证，dashboard:read——全角色持有）。GET /api/v1/admin/dashboard/overview 返回：有效 Contract 总数、设备总数及授权状态分布、在线数/在线率、今日（上海时间）估算碳减排/能耗/处理量、最新业务告警（固定 5 条）与按设备硬件 ID 升序、每页 10 台的设备卡片摘要（固件、连接质量、耗材、允许动作）。Customer 角色强制 actor.customerId scope（汇总不串线）；平台角色返回全平台口径。连接状态、生命周期、运行状态和 License 四轴分离（DEC-010，不合并不派生单字段）；卡片动作只返回 command/allowed/denyReason，不在查询中执行命令。功能边界：不返回 AWS CPU、队列深度等运维指标。错误响应继承 openapi-base.json（CT-05）。",
     "x-decision-versions": ["DEC-010@1.0.0", "DEC-024@1.0.0"],
     "x-decision-register-version": "1.43.0"
@@ -261,6 +261,20 @@
           "firmware": { "$ref": "openapi-base.json#/components/schemas/FirmwareReadout" },
           "signalStrength": { "type": ["integer", "null"], "description": "连接质量：信号强度（设备最近上报）" },
           "networkType": { "type": ["string", "null"], "description": "连接质量：网络类型（设备最近上报）" },
+          "consumableDemand": {
+            "type": "array",
+            "description": "当前客户在此设备上的未结工单。空数组表示无需求，省略表示不可用。",
+            "maxItems": 2,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["consumableType", "status"],
+              "properties": {
+                "consumableType": { "type": "string", "enum": ["CARBON_FILTER", "BIO_ADDITIVE"] },
+                "status": { "type": "string", "enum": ["PENDING", "PROCESSING"] }
+              }
+            }
+          },
           "consumables": { "type": "array", "items": { "$ref": "#/components/schemas/ConsumableSummary" } },
           "capabilities": { "$ref": "#/components/schemas/DeviceCapabilities" }
         }

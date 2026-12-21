@@ -43,11 +43,10 @@ import {
 } from '../pages/consumables/consumables-api.js';
 import type { ConsumableRequestFilter, ConsumableStatusFilter } from '../pages/consumables/consumables-api.js';
 import { ConsumablesPage } from '../pages/consumables/ConsumablesPage.js';
-import type { ConsumableRequestView, ConsumableStatusView } from '../pages/consumables/types.js';
+import type { ConsumableRequestView, ConsumableStatusView, OpenCounts } from '../pages/consumables/types.js';
 import { createSite, fetchSites } from '../pages/sites/sites-api.js';
 import { fetchCustomers } from '../pages/customers/customers-api.js';
-import { getSetting } from '../pages/settings/settings-api.js';
-import { canReadSettings, canReadUsers } from '../pages/settings/settings-state.js';
+import { canReadUsers } from '../pages/settings/settings-state.js';
 import { SettingsPage } from '../pages/settings/SettingsPage.js';
 import {
   assignUserRoles,
@@ -60,8 +59,6 @@ import {
 } from '../pages/settings/users-api.js';
 import type { UserListFilter } from '../pages/settings/users-api.js';
 import type { SessionSnapshot } from '../session/session-manager.js';
-import { DEFAULT_THRESHOLDS, thresholdsFromBusinessSetting } from '../pages/consumables/consumable-state.js';
-import type { ConsumableThresholdSource, ConsumableThresholds } from '../pages/consumables/consumable-state.js';
 type Navigate = (
   path: string,
   options?: {
@@ -427,37 +424,26 @@ export function ConsumablesController({
 }) {
   const role = roleOf(session);
   const fixedCustomerId = session.customerId;
-  const [thresholdConfig, setThresholdConfig] = useState<{
-    readonly thresholds: ConsumableThresholds;
-    readonly source: ConsumableThresholdSource;
-  }>(() => ({
-    thresholds: DEFAULT_THRESHOLDS,
-    source: canReadSettings(role) ? { kind: 'loading' } : { kind: 'fallback', reason: 'NOT_AUTHORIZED' },
-  }));
-  const [statusFilter, setStatusFilter] = useState<ConsumableStatusFilter>(
-    fixedCustomerId === null ? {} : { customerId: fixedCustomerId },
-  );
-  const [statusCursor, setStatusCursor] = useState<string | null>(null);
-  const [statusPrevious, setStatusPrevious] = useState<readonly (string | null)[]>([]);
-  const [requestFilter, setRequestFilter] = useState<ConsumableRequestFilter>(
-    fixedCustomerId === null ? {} : { customerId: fixedCustomerId },
-  );
+  const [directoryOpen, setDirectoryOpen] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<ConsumableStatusFilter>({});
+  const [statusCursors, setStatusCursors] = useState<string[]>([]);
+  const statusCursor = statusCursors.at(-1) ?? null;
+  const [requestFilter, setRequestFilter] = useState<ConsumableRequestFilter>({ status: 'OPEN' });
+  const [requestCursors, setRequestCursors] = useState<string[]>([]);
+  const requestCursor = requestCursors.at(-1) ?? null;
+  const [revision, setRevision] = useState(0);
   const [status, setStatus] = useState<{
     rows: readonly ConsumableStatusView[] | null;
-    loading?: boolean;
     error?: unknown;
     nextCursor?: string | null;
-  }>({
-    rows: null,
-  });
+  }>({ rows: null });
   const [requests, setRequests] = useState<{
     rows: readonly ConsumableRequestView[] | null;
     error?: unknown;
+    nextCursor?: string | null;
+    openCounts?: OpenCounts | undefined;
     legacyCreationOffered: boolean;
-  }>({
-    rows: null,
-    legacyCreationOffered: false,
-  });
+  }>({ rows: null, legacyCreationOffered: false });
   const statusQuery = useMemo<ConsumableStatusFilter>(
     () => (fixedCustomerId === null ? statusFilter : { ...statusFilter, customerId: fixedCustomerId }),
     [fixedCustomerId, statusFilter],
@@ -466,69 +452,49 @@ export function ConsumablesController({
     () => (fixedCustomerId === null ? requestFilter : { ...requestFilter, customerId: fixedCustomerId }),
     [fixedCustomerId, requestFilter],
   );
-  const latestLoad = useRef(0);
-  const load = useCallback(async () => {
-    const generation = ++latestLoad.current;
-    setStatus((old) => ({ ...old, loading: true, error: undefined }));
-    const [statusResult, requestResult] = await Promise.allSettled([
-      listConsumableStatus(api, statusQuery, { cursor: statusCursor, limit: 50 }),
-      listConsumableRequests(api, requestQuery),
-    ]);
-    if (generation !== latestLoad.current) return;
-    setStatus(
-      statusResult.status === 'fulfilled'
-        ? { rows: statusResult.value.items, loading: false, nextCursor: statusResult.value.nextCursor }
-        : { rows: [], loading: false, error: statusResult.reason },
-    );
-    setRequests((previous) =>
-      requestResult.status === 'fulfilled'
-        ? { rows: requestResult.value.items, legacyCreationOffered: requestResult.value.legacyCreationOffered }
-        : { ...previous, rows: [], error: requestResult.reason },
-    );
-  }, [api, requestQuery, statusCursor, statusQuery]);
   useEffect(() => {
-    void load();
-    return () => {
-      latestLoad.current += 1;
-    };
-  }, [load]);
-  useEffect(() => {
-    if (!canReadSettings(role)) return;
     let active = true;
-    void getSetting(api, 'alarm.thresholds').then(
-      (setting) => {
-        if (active) setThresholdConfig(thresholdsFromBusinessSetting(setting));
+    setRequests((previous) => ({ rows: null, legacyCreationOffered: previous.legacyCreationOffered }));
+    void listConsumableRequests(api, requestQuery, { cursor: requestCursor, limit: 50 }).then(
+      ({ items, openCounts, nextCursor, legacyCreationOffered }) => {
+        if (active) setRequests({ rows: items, openCounts, nextCursor, legacyCreationOffered });
       },
-      () => {
-        if (active)
-          setThresholdConfig({ thresholds: DEFAULT_THRESHOLDS, source: { kind: 'fallback', reason: 'LOAD_FAILED' } });
+      (error) => {
+        if (active) setRequests({ rows: [], error, legacyCreationOffered: false });
       },
     );
     return () => {
       active = false;
     };
-  }, [api, role]);
+  }, [api, requestQuery, requestCursor, revision]);
+  useEffect(() => {
+    if (!directoryOpen) return;
+    let active = true;
+    setStatus({ rows: null });
+    void listConsumableStatus(api, statusQuery, { cursor: statusCursor, limit: 50 }).then(
+      ({ items, nextCursor }) => {
+        if (active) setStatus({ rows: items, nextCursor });
+      },
+      (error) => {
+        if (active) setStatus({ rows: [], error });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [api, directoryOpen, statusQuery, statusCursor, revision]);
   return (
     <ConsumablesPage
       role={role}
+      onDirectoryToggle={setDirectoryOpen}
       statusFilter={statusQuery}
       onApplyStatusFilter={(filter) => {
-        setStatusPrevious([]);
-        setStatusCursor(null);
+        setStatusCursors([]);
         setStatusFilter(filter);
       }}
-      onNextStatusPage={(cursor) => {
-        setStatusPrevious((values) => [...values, statusCursor]);
-        setStatusCursor(cursor);
-      }}
-      onPrevStatusPage={() => {
-        setStatusPrevious((values) => {
-          if (values.length === 0) return values;
-          setStatusCursor(values.at(-1) ?? null);
-          return values.slice(0, -1);
-        });
-      }}
-      status={{ ...status, hasPrevPage: statusPrevious.length > 0 }}
+      onNextStatusPage={(cursor) => setStatusCursors((values) => [...values, cursor])}
+      onPrevStatusPage={() => setStatusCursors((values) => values.slice(0, -1))}
+      status={{ ...status, hasPrevPage: statusCursors.length > 0 }}
       canReadContact={session.roles.some(
         (entry) => entry === 'PlatformSuperAdmin' || entry === 'PlatformOperator' || entry === 'CustomerAdmin',
       )}
@@ -536,7 +502,13 @@ export function ConsumablesController({
       requests={requests}
       legacyCreationOffered={requests.legacyCreationOffered}
       requestFilter={requestQuery}
-      onApplyRequestFilter={setRequestFilter}
+      onApplyRequestFilter={(filter) => {
+        setRequestCursors([]);
+        setRequestFilter(filter);
+      }}
+      requestPage={requestCursors.length + 1}
+      onNextRequestPage={(cursor) => setRequestCursors((values) => [...values, cursor])}
+      onPrevRequestPage={() => setRequestCursors((values) => values.slice(0, -1))}
       onLoadRequestDevices={async () => {
         const filter = fixedCustomerId === null ? undefined : { customerId: fixedCustomerId };
         const devices = await collectAll((cursor) => fetchDevices(api, filter, { cursor, limit: 100 }));
@@ -557,9 +529,10 @@ export function ConsumablesController({
       onProcess={(requestId, note, version) => processConsumableRequest(api, requestId, note, version)}
       onComplete={(requestId, note, version) => completeConsumableRequest(api, requestId, note, version)}
       onCancel={(requestId, note, version) => cancelConsumableRequest(api, requestId, note, version)}
-      onRefresh={() => void load()}
-      thresholds={thresholdConfig.thresholds}
-      thresholdSource={thresholdConfig.source}
+      onRefresh={() => {
+        setRequestCursors([]);
+        setRevision((v) => v + 1);
+      }}
     />
   );
 }

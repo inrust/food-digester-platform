@@ -58,7 +58,15 @@ export type ConsumableRequestStageNotes = Readonly<
   Partial<Record<ConsumableRequestNoteStage, ConsumableRequestStageNote>> & { legacy?: readonly string[] }
 >;
 
+export interface OpenConsumableRequest {
+  readonly consumableType: ConsumableType;
+  readonly status: 'PENDING' | 'PROCESSING';
+}
+
+export type OpenCounts = Readonly<Record<ConsumableType, number>>;
 export interface ConsumableRequestView {
+  readonly serialNumber?: string;
+
   readonly requestId: string;
   readonly customerId: string;
   readonly deviceId: string;

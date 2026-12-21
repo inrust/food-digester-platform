@@ -15,8 +15,16 @@
  */
 import { hardwareIdContains } from '../admin/device/repository.js';
 import { createHash } from 'node:crypto';
-import type { DbClient } from '@fdp/database';
-import { audited, recordAudit } from '@fdp/database';
+import type { DbClient, Prisma } from '@fdp/database';
+import {
+  audited,
+  recordAudit,
+  decodeKeysetCursor,
+  encodeKeysetCursor,
+  normalizeLimit,
+  withTransaction,
+  CursorInvalidError,
+} from '@fdp/database';
 import {
   CONSUMABLE_REQUEST_STATUSES,
   OPEN_REQUEST_STATUSES,
@@ -504,46 +512,82 @@ export interface ListConsumableRequestsFilter {
   readonly customerId?: string | undefined;
   readonly deviceId?: string | undefined;
   readonly serialNumber?: string;
+  readonly region?: string;
+  readonly subregion?: string;
+  readonly siteId?: string;
+  readonly limit?: string;
+  readonly cursor?: string;
   readonly status?: string | undefined;
   readonly consumableType?: string | undefined;
 }
 
-/** 列表（device:read）：Customer 角色租户隔离；状态/类型筛选走封闭集合校验。 */
+/** Summaries count matching open tickets across all pages, never submission receipts or projections. */
 export async function listConsumableRequests(
   deps: ConsumableRequestDeps,
   actor: ActorContext,
   filter: ListConsumableRequestsFilter = {},
-): Promise<ConsumableRequestView[]> {
-  if (filter.status !== undefined && !(CONSUMABLE_REQUEST_STATUSES as readonly string[]).includes(filter.status)) {
-    throw consumableValidationFailed('status must be one of PENDING, PROCESSING, COMPLETED, CANCELLED');
+) {
+  const { status, consumableType } = filter;
+  if (
+    status !== undefined &&
+    status !== 'OPEN' &&
+    !(CONSUMABLE_REQUEST_STATUSES as readonly string[]).includes(status)
+  ) {
+    throw consumableValidationFailed('status must be one of OPEN, PENDING, PROCESSING, COMPLETED, CANCELLED');
   }
-  if (filter.consumableType !== undefined) assertKnownConsumableType(filter.consumableType);
+  if (consumableType !== undefined) assertKnownConsumableType(consumableType);
   const customerId = scopedCustomerId(actor, filter.customerId);
-  const matchingDevices = filter.serialNumber
-    ? await deps.client.device.findMany({
-        where: {
-          serialNumber: hardwareIdContains(filter.serialNumber),
-          ...(customerId !== undefined ? { customerId } : {}),
-          ...(filter.deviceId !== undefined ? { id: filter.deviceId } : {}),
-        },
-        select: { id: true },
-      })
-    : null;
-  const rows = await requests(deps.client).findMany({
-    where: {
-      ...(customerId !== undefined ? { customerId } : {}),
-      ...(matchingDevices !== null
-        ? { deviceId: { in: matchingDevices.map(({ id }) => id) } }
-        : filter.deviceId !== undefined
-          ? { deviceId: filter.deviceId }
-          : {}),
-      ...(filter.status !== undefined ? { status: filter.status } : {}),
-      ...(filter.consumableType !== undefined ? { consumableType: filter.consumableType } : {}),
+  const limit = normalizeLimit(filter.limit);
+  const after = decodeKeysetCursor(filter.cursor);
+  const open = { in: [...OPEN_REQUEST_STATUSES] };
+  // Only the serial number comes from the device. Customer and site belong to the ticket.
+  const where: Prisma.ConsumableRequestWhereInput = {
+    ...(customerId !== undefined ? { customerId } : {}),
+    ...(filter.deviceId !== undefined ? { deviceId: filter.deviceId } : {}),
+    ...(filter.serialNumber ? { device: { serialNumber: hardwareIdContains(filter.serialNumber) } } : {}),
+    ...(filter.region ? { region: filter.region } : {}),
+    ...(filter.subregion ? { subregion: filter.subregion } : {}),
+    ...(filter.siteId ? { siteId: filter.siteId } : {}),
+    ...(status ? { status: status === 'OPEN' ? open : status } : {}),
+    ...(consumableType ? { consumableType } : {}),
+  };
+  return withTransaction(
+    deps.client,
+    async (tx) => {
+      // Validate ownership independently of mutable status; a cursor ticket may have just closed.
+      if (
+        after &&
+        !(await tx.consumableRequest.findFirst({
+          where: { id: after, ...(customerId !== undefined ? { customerId } : {}) },
+          select: { id: true },
+        }))
+      )
+        throw new CursorInvalidError();
+      const rows = await tx.consumableRequest.findMany({
+        // Exclude the anchor by ID. OFFSET 1 would skip a live ticket once the anchor closes.
+        where: after ? { ...where, id: { not: after } } : where,
+        orderBy: [{ requestedAt: 'desc' }, { id: 'desc' }],
+        ...(after ? { cursor: { id: after } } : {}),
+        include: { device: { select: { serialNumber: true } } },
+        take: limit + 1,
+      });
+      const counts = await tx.consumableRequest.groupBy({
+        by: ['consumableType'],
+        where: { AND: [where, { status: open }] },
+        _count: { _all: true },
+      });
+      const openCounts = { CARBON_FILTER: 0, BIO_ADDITIVE: 0 };
+      for (const row of counts) openCounts[assertKnownConsumableType(row.consumableType)] = row._count._all;
+      return {
+        items: rows
+          .slice(0, limit)
+          .map((row) => ({ ...toView(row as RequestRow), serialNumber: row.device.serialNumber })),
+        nextCursor: rows.length > limit ? encodeKeysetCursor(rows[limit - 1].id) : null,
+        openCounts,
+      };
     },
-    orderBy: [{ requestedAt: 'desc' }, { id: 'desc' }],
-    take: 200,
-  });
-  return rows.map(toView);
+    { isolationLevel: 'RepeatableRead' },
+  );
 }
 
 /** 详情（device:read）：跨 Customer → 404（不泄露存在性）。 */

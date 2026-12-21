@@ -105,7 +105,8 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
         await expect(page.getByTestId(`component-${component}`)).toContainText('正常');
       await expect(page.getByTestId('sensor-currentAmp')).toContainText(String(f.n));
       await expect(page.getByTestId('sensor-currentAmp')).toContainText('A');
-      await expect(page.getByTestId('console-consumables')).toContainText('31%');
+      await expect(page.getByTestId('console-consumables')).toContainText('待处理');
+      await expect(page.getByTestId('console-consumables')).not.toContainText('%');
       await expect(page.getByTestId('console-alarms')).toContainText(f.activity);
       await expect(page.getByTestId('console-events')).toContainText('暂无事件');
       await expect(page.getByTestId('console-esg7d')).toContainText(String(f.n));
@@ -297,19 +298,12 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
       await expect(page.getByTestId('consumable-filter-keyword')).toHaveValue('');
       break;
     case 'device-consumable.columns':
-      await columns(page.getByTestId('consumable-table'), [
-        '设备区域',
-        '设备子区域',
-        '设备硬件 ID',
-        '设备别名',
-        '碳包预估剩余百分比',
-        '活性菌预估剩余百分比',
-      ]);
+      await columns(page.getByTestId('consumable-table'), ['设备区域', '设备子区域', '设备硬件 ID', '设备别名']);
       for (const value of [f.region, f.subregion, f.serial, f.alias])
         await expect(page.getByTestId('consumable-table')).toContainText(value);
-      await expect(page.getByTestId(`consumable-carbon-${f.deviceId}`)).toContainText('31%');
-      await expect(page.getByTestId(`consumable-bio-${f.deviceId}`)).toContainText('unknown');
-      await expect(page.getByTestId(`consumable-bio-${f.deviceId}`).locator('.consumable-bar')).toHaveCount(0);
+      await expect(page.getByTestId('consumable-demand-CARBON_FILTER').locator('strong')).toHaveText('1');
+      await expect(page.getByTestId('consumable-demand-BIO_ADDITIVE').locator('strong')).toHaveText('0');
+      await expect(page.getByTestId('consumables-page')).not.toContainText('%');
       q.guards.unknownNotInvented = true;
       break;
     case 'device-consumable.contact':
@@ -510,6 +504,7 @@ for (const width of VIEWPORTS)
               ? `?contractId=${q.f.contractId}`
               : '';
         await page.goto(p.routeId + query);
+        if (p.pageState === 'device-consumable') await page.getByTestId('consumable-directory-toggle').click();
         await expect(page.getByTestId(roots[p.pageState]!)).toBeVisible();
         await page.waitForLoadState('networkidle');
         if (['device-view', 'device-operate', 'esg-device'].includes(p.pageState))
@@ -565,11 +560,11 @@ for (const width of VIEWPORTS)
         }
       }
       if (p.pageState === 'device-group' || p.pageState === 'device-consumable') {
-        const panels = page.getByTestId(roots[p.pageState]!).locator('section.device-list-panel');
+        const panels = page.getByTestId(roots[p.pageState]!).locator('.device-list-panel');
         await expect(panels).toHaveCount(2);
         const filter = panels
           .first()
-          .getByTestId(p.pageState === 'device-group' ? 'device-filter-bar' : 'consumable-status-filter');
+          .getByTestId(p.pageState === 'device-group' ? 'device-filter-bar' : 'consumable-request-filter');
         const table = panels.first().getByRole('table');
         await expect(filter).toBeVisible();
         await expect(table).toBeVisible();

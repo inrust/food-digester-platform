@@ -40,7 +40,7 @@ export type SettingKey = (typeof SETTING_KEYS)[number];
 export const SETTING_RUNTIME_EFFECTS: Readonly<
   Record<SettingKey, { readonly status: 'ACTIVE' | 'STORED_ONLY'; readonly consumer: string | null }>
 > = {
-  'alarm.thresholds': { status: 'ACTIVE', consumer: 'FE-18' },
+  'alarm.thresholds': { status: 'STORED_ONLY', consumer: null },
   'command.confirmation': { status: 'ACTIVE', consumer: 'BE-CMD-01' },
   'dictionary.displayNames': { status: 'STORED_ONLY', consumer: null },
   'notification.business': { status: 'STORED_ONLY', consumer: null },

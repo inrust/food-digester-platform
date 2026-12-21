@@ -7,12 +7,7 @@ import { DeviceCommandActions } from '../src/components/DeviceCommandActions.js'
 import { createDashboardCommandSubmitter } from '../src/pages/dashboard/dashboard-api.js';
 import { DashboardPage } from '../src/pages/dashboard/DashboardPage.js';
 import type { DashboardPageState } from '../src/pages/dashboard/DashboardPage.js';
-import {
-  consumablesOf,
-  licenseDistributionText,
-  quickActionsOf,
-  signalText,
-} from '../src/pages/dashboard/dashboard-state.js';
+import { licenseDistributionText, quickActionsOf, signalText } from '../src/pages/dashboard/dashboard-state.js';
 import type { CommandActionView, DashboardOverviewView, DeviceCardView } from '../src/pages/dashboard/types.js';
 
 afterEach(cleanup);
@@ -37,6 +32,13 @@ function makeCard(index: number, overrides: Partial<DeviceCardView> = {}): Devic
     firmwareVersion: `v2.3.${index}`,
     signalStrength: -60 - index,
     networkType: '4G',
+    consumableDemand:
+      index === 1
+        ? [
+            { consumableType: 'CARBON_FILTER', status: 'PENDING' },
+            { consumableType: 'BIO_ADDITIVE', status: 'PROCESSING' },
+          ]
+        : [],
     consumables: [
       { consumableType: 'CARBON_FILTER', remainingPercent: 90 - index, stale: false },
       { consumableType: 'BIO_ADDITIVE', remainingPercent: index === 2 ? null : 50 + index, stale: index === 2 },
@@ -137,22 +139,29 @@ test('10 设备 Fixture：全部指标与卡片值一致', () => {
   assert.ok(card1.textContent?.includes('v2.3.1'));
   assert.equal(card1.querySelector('[data-axis="license"]')?.getAttribute('data-value'), 'unknown');
   assert.ok(card1.textContent?.includes('4G · 信号 -61'));
-  assert.equal(within(card1).getByTestId('consumable-value-CARBON_FILTER').textContent, '89%');
+  const demand = within(card1).getByTestId('consumable-demand');
+  assert.match(demand.textContent ?? '', /碳包待处理.*活性菌处理中/);
+  assert.notMatch(demand.textContent ?? '', /%/);
+  assert.equal(card1.querySelector('[role="progressbar"]'), null);
 
   // 无别名卡片回退 SN 显示
   const card4 = screen.getByTestId('device-card-dev-004');
   assert.ok(card4.querySelector('.name')?.textContent?.includes('SN-2026-004'));
 });
 
-test('耗材：unknown 显示“—”不画进度条；stale 标记数据过期', () => {
+test('CP-03 空申请与取数失败分别提示，不按历史余量推算', () => {
   const overview = makeOverview();
-  renderPage({ status: 'ready', overview });
-  const card2 = screen.getByTestId('device-card-dev-002');
-  // dev-002 的 BIO_ADDITIVE percent=null 且 stale
-  const bio = card2.querySelector('[data-testid="consumable-BIO_ADDITIVE"]');
-  assert.ok(bio?.textContent?.includes('—'));
-  assert.equal(bio?.querySelector('[role="progressbar"]'), null);
-  assert.ok(bio?.textContent?.includes('数据过期'));
+  const { consumableDemand: ignored, ...missing } = makeCard(3);
+  assert.deepEqual(ignored, []);
+  renderPage({ status: 'ready', overview: { ...overview, deviceCards: [makeCard(2), missing] } });
+  assert.equal(
+    within(screen.getByTestId('device-card-dev-002')).getByTestId('consumable-demand').textContent,
+    '无待处理需求',
+  );
+  assert.equal(
+    within(screen.getByTestId('device-card-dev-003')).getByTestId('consumable-demand').textContent,
+    '需求暂不可用',
+  );
 });
 
 test('denyReason 展示：状态门拒绝的动作禁用且原因可见', () => {
@@ -283,17 +292,6 @@ test('quickActionsOf：服务端目录缺失按 UNKNOWN_COMMAND 失败关闭', (
       ['START', true, null],
       ['STOP', false, 'UNKNOWN_COMMAND'],
       ['REBOOT', false, 'UNKNOWN_COMMAND'],
-    ],
-  );
-});
-
-test('consumablesOf：固定两类顺序；缺失类型按 unknown；低于阈值 low', () => {
-  const models = consumablesOf([{ consumableType: 'BIO_ADDITIVE', remainingPercent: 10, stale: false }]);
-  assert.deepEqual(
-    models.map((m) => [m.name, m.percent, m.low]),
-    [
-      ['碳滤网', null, false],
-      ['生物添加剂', 10, true],
     ],
   );
 });
