@@ -268,6 +268,9 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
       await expect(page).toHaveURL(`/ota/packages?model=${encodeURIComponent(f.device.model)}`);
       await page.getByTestId('upload-session-open').click();
       await expect(page.getByTestId('upload-model')).toHaveValue(f.device.model);
+      await expect(page.locator('#upload-model-options option')).toHaveCount(2);
+      await page.getByTestId('upload-model').fill('MANUAL-123');
+      await expect(page.getByTestId('upload-model')).toHaveValue('MANUAL-123');
       await page.keyboard.press('Escape');
       await go();
       await page.getByTestId('goto-ota-campaigns').click();

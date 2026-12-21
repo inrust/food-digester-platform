@@ -9,7 +9,7 @@
  * - 失败重试（缺省全部 / 勾选子集）；目标状态看板渲染；ota:write 门控。
  */
 import { afterEach, assert, expect, test } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import type { ApiClient, ApiRequestOptions } from '../src/api/http-client.js';
 import { OtaPackagesPage } from '../src/pages/ota/OtaPackagesPage.js';
@@ -192,6 +192,67 @@ test('APP 上传页仅提供型号和单文件选项，空文件禁止提交', a
   assert.equal(form.getByTestId('upload-file').getAttribute('accept'), '.apk');
   await user.upload(form.getByTestId('upload-file'), new File([], 'empty.apk'));
   assert.isTrue((form.getByTestId('upload-session-submit') as HTMLButtonElement).disabled);
+});
+
+test.each([
+  { name: '空列表', models: [] },
+  { name: '加载失败', models: null },
+  { name: '列表中没有手填型号', models: ['FD-100', 'FD-200'] },
+])('型号候选$name 时仍可手填并提交，保留大小写并去除首尾空格', async ({ models }) => {
+  const user = userEvent.setup();
+  const submitted: string[] = [];
+  renderPackagesPage({
+    onListUploads: async () => {
+      if (!models) throw new Error('offline');
+      return { models, sessions: [] };
+    },
+    onCreateUploadSession: async ({ model }) => {
+      submitted.push(model);
+      return makeSession({ model, status: 'SUCCEEDED', packageId: 'pkg-002', uploadUrl: null });
+    },
+  });
+  await user.click(screen.getByTestId('upload-session-open'));
+  const form = within(screen.getByTestId('upload-form'));
+  const input = form.getByTestId('upload-model') as HTMLInputElement;
+  const submit = form.getByTestId('upload-session-submit') as HTMLButtonElement;
+  if (!models) assert.ok(await form.findByText(/可手动输入设备型号/));
+  if (models?.length)
+    assert.deepEqual(
+      Array.from(input.list!.options, (o) => o.value),
+      models,
+    );
+  else assert.isNull(input.list);
+  await user.upload(form.getByTestId('upload-file'), new File(['test'], 'demo.apk'));
+  await user.type(input, '   ');
+  assert.isTrue(submit.disabled);
+  await user.type(input, 'bad/model');
+  assert.isTrue(submit.disabled);
+  assert.equal(input.getAttribute('aria-invalid'), 'true');
+  await user.clear(input);
+  await user.type(input, '  BNX-100.a_2  ');
+  assert.isFalse(submit.disabled);
+  await user.click(submit);
+  await screen.findByTestId('verified-result');
+  assert.deepEqual(submitted, ['BNX-100.a_2']);
+});
+
+test('候选列表晚到时保留手填型号，清空后不会自动覆盖', async () => {
+  const user = userEvent.setup();
+  let resolveList!: (result: { models: string[]; sessions: [] }) => void;
+  const pending = new Promise<{ models: string[]; sessions: [] }>((resolve) => {
+    resolveList = resolve;
+  });
+  renderPackagesPage({ onListUploads: () => pending });
+  await user.click(screen.getByTestId('upload-session-open'));
+  const input = screen.getByTestId('upload-model') as HTMLInputElement;
+  await user.type(input, 'BNX-100');
+  await act(async () => resolveList({ models: ['FD-100'], sessions: [] }));
+  assert.equal(input.value, 'BNX-100');
+  assert.equal(input.list!.options[0].value, 'FD-100');
+  await user.clear(input);
+  assert.equal(input.value, '');
+  await user.type(input, input.list!.options[0].value);
+  assert.equal(input.value, 'FD-100');
 });
 
 test('单 APK 自动计算摘要、上传并完成，无需填写签名或版本号', async () => {

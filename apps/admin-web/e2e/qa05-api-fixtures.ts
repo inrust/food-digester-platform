@@ -448,7 +448,7 @@ export async function routeFe11To15Apis(page: Page) {
     if (route.request().method() === 'GET')
       return json(route, {
         data: {
-          models: ['FD-100'],
+          models: [],
           sessions: checking ? [{ ...state, packageId: 'pkg-fe13', status: 'SUCCEEDED' }] : [],
         },
       });

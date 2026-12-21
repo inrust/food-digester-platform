@@ -783,14 +783,21 @@ test('FE-11 至 FE-15 七个生产路由由真实控制器驱动，并覆盖媒�
   await page.goto('/ota/packages');
   await page.getByTestId('upload-session-open').click();
   const uploadForm = page.getByTestId('upload-form');
-  await uploadForm.getByTestId('upload-model').selectOption('FD-100');
+  const model = uploadForm.getByTestId('upload-model');
+  await expect(model).toBeEditable();
+  await expect(model).toHaveValue('');
   await expect(uploadForm.getByTestId('upload-signature')).toHaveCount(0);
   await uploadForm.getByTestId('upload-file').setInputFiles({
     name: 'test.apk',
     mimeType: 'application/vnd.android.package-archive',
     buffer: Buffer.from('FDP!'),
   });
-  await uploadForm.getByTestId('upload-session-submit').click();
+  const submit = uploadForm.getByTestId('upload-session-submit');
+  await expect(submit).toBeDisabled();
+  await model.fill(' FD-100 ');
+  const create = page.waitForRequest((req) => req.method() === 'POST' && req.url().endsWith('/ota/app-uploads'));
+  await submit.click();
+  expect((await create).postDataJSON().model).toBe('FD-100');
   await expect(page.getByTestId('package-upload')).toContainText('正在校验');
   await expect(page.getByTestId('verified-result')).toContainText('已入库', { timeout: 10000 });
   await expect(page.getByTestId('verified-result')).toContainText('com.test.app');

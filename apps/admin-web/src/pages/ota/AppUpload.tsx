@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { hasPermission, type Role } from '@fdp/auth/browser';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { Button } from '../../components/ui.js';
+import { Button, Input } from '../../components/ui.js';
 import { Modal } from '../../components/Modal.js';
 import { translate as t } from '../../i18n/i18n.js';
 import { MAX_PACKAGE_SIZE_BYTES } from './ota-state.js';
@@ -54,7 +54,13 @@ export function AppUpload({
   const canWrite = hasPermission(role, 'ota:write');
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<AppUploadList>({ models: [], sessions: [] });
-  const [model, setModel] = useState(initialModel ?? '');
+  // A late response may suggest a default, but must never replace an edit (including clearing the field).
+  const [modelInput, setModelInput] = useState<string | null>(null);
+  const defaultModel = initialModel || (list.models.length === 1 ? list.models[0] : '');
+  const modelValue = modelInput ?? defaultModel;
+  const model = modelValue.trim();
+  const validModel = /^[A-Za-z0-9._-]{1,64}$/.test(model);
+  const showModelError = model.length > 0 && !validModel;
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState('');
   const [stage, setStage] = useState('');
@@ -78,7 +84,6 @@ export function AppUpload({
       const next = await onListUploads();
       setList(next);
       setListError(false);
-      setModel((old) => old || (next.models.length === 1 ? next.models[0] : ''));
     } catch {
       setListError(true);
     }
@@ -136,7 +141,7 @@ export function AppUpload({
       let sessionId = retryId ?? submitted.current;
       let state: UploadProgress;
       if (!sessionId) {
-        if (!file || invalid || !list.models.includes(model)) return;
+        if (!file || invalid || !validModel) return;
         setStage(t('ota.reading'));
         const sha = await hashApk(file, (p) => setStage(t('ota.reading') + ' ' + p + '%'));
         request.current ||= crypto.randomUUID();
@@ -220,9 +225,9 @@ export function AppUpload({
           </span>
         )}
       </div>
-      {canWrite && listError && (
+      {canWrite && listError && !open && (
         <p role="alert">
-          {t('ota.retry')} <Button onClick={() => void reload()}>{t('ota.refresh')}</Button>
+          {t('ota.listUnavailable')} <Button onClick={() => void reload()}>{t('ota.refresh')}</Button>
         </p>
       )}
       {!open && error && <p role="alert">{error}</p>}
@@ -264,24 +269,35 @@ export function AppUpload({
       >
         <div className="dialog-field">
           <label htmlFor="upload-model">{t('ota.model')}</label>
-          <select
+          <Input
+            type="text"
             id="upload-model"
             data-testid="upload-model"
-            value={model}
+            list={list.models.length ? 'upload-model-options' : undefined}
+            placeholder={t(list.models.length ? 'ota.select' : 'ota.enterModel')}
+            value={modelValue}
+            required
+            aria-invalid={showModelError}
+            aria-describedby={showModelError ? 'upload-model-error' : undefined}
             disabled={busy}
             onChange={(e) => {
               reset();
-              setModel(e.target.value);
+              setModelInput(e.target.value);
             }}
-          >
-            <option value="">{t('ota.select')}</option>
-            {list.models.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
-          {!list.models.length && <p className="field-hint">{listError ? t('ota.retry') : t('ota.noModels')}</p>}
+          />
+          {list.models.length > 0 && (
+            <datalist id="upload-model-options">
+              {list.models.map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+          )}
+          {listError && <p className="field-hint">{t('ota.modelListUnavailable')}</p>}
+          {showModelError && (
+            <p id="upload-model-error" role="alert">
+              {t('ota.invalidModel')}
+            </p>
+          )}
         </div>
         <div className="dialog-field">
           <label htmlFor="upload-file">{t('ota.apk')}</label>
@@ -329,7 +345,7 @@ export function AppUpload({
             type="button"
             className="primary-button"
             data-testid="upload-session-submit"
-            disabled={busy || !file || !!invalid || !list.models.includes(model)}
+            disabled={busy || !file || !!invalid || !validModel}
             onClick={() => void send()}
           >
             {t('ota.submit')}
