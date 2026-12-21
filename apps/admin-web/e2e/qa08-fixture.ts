@@ -435,6 +435,8 @@ export const test = base.extend<{ qa08: Qa08 }>({
         }
         if (path.includes('/configurations')) return send(path.endsWith('/configurations') ? [f.config] : f.config);
         if (path.includes('/commands')) return send([]);
+        if (path.endsWith('/ota/app-uploads') && method === 'GET')
+          return send({ models: ['BNX-QA', f.device.model], sessions: [] });
         if (path.includes('/ota/')) return send([]);
         if (path.includes('/esg/')) {
           if (path.endsWith('/calculation-versions')) return send([]);

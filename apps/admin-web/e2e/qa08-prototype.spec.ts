@@ -263,14 +263,15 @@ async function checkGroup(key: string, page: Page, q: Qa08, go: () => Promise<vo
       q.guards.entryPermissions = true;
       break;
     case 'device-manage.ota':
-      for (const [button, path] of [
-        ['goto-ota-packages', '/ota/packages'],
-        ['goto-ota-campaigns', '/ota/campaigns'],
-      ]) {
-        await go();
-        await page.getByTestId(button!).click();
-        await expect(page).toHaveURL(new RegExp(path! + '$'));
-      }
+      await go();
+      await page.getByTestId('goto-ota-packages').click();
+      await expect(page).toHaveURL(`/ota/packages?model=${encodeURIComponent(f.device.model)}`);
+      await page.getByTestId('upload-session-open').click();
+      await expect(page.getByTestId('upload-model')).toHaveValue(f.device.model);
+      await page.keyboard.press('Escape');
+      await go();
+      await page.getByTestId('goto-ota-campaigns').click();
+      await expect(page).toHaveURL('/ota/campaigns');
       break;
     case 'device-manage.certificate':
       await expect(page.getByTestId('cert-id')).toHaveText(f.device.certificate.certificateId);

@@ -120,9 +120,11 @@ test('dedicated query project never changes migration project or passes StartBui
   const commands = JSON.parse(p.project.source.buildspec).phases;
   assert.ok(!JSON.stringify(commands).includes('migrate deploy'));
   assert.equal(p.project.vpcConfig.securityGroupIds[0], 'sg-081d9a3ee5f6011e9');
-  assert.equal(p.manifest.migrations.length, 54);
+  assert.equal(p.manifest.migrations.length, 55);
+  assert.ok(p.manifest.tables.includes('ota_app_releases'));
+  assert.ok(p.manifest.tables.includes('ota_app_uploads'));
   assert.deepEqual(
-    p.manifest.migrations.slice(-9).map(({ name }) => name),
+    p.manifest.migrations.slice(-10).map(({ name }) => name),
     [
       '20261124090000_user_last_disabled_at',
       '20261124130000_consumable_request_stage_notes',
@@ -133,6 +135,7 @@ test('dedicated query project never changes migration project or passes StartBui
       '20261203090000_onboarding_request_reset',
       '20261205090000_board_reuse_expand',
       '20261205100000_board_reuse_enable',
+      '20261221160000_ota_app_releases',
     ],
   );
   assert.ok(p.manifest.migrations.some(({ name }) => name === '20261119010000_media_capture_sort'));

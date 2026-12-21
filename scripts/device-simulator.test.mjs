@@ -123,6 +123,23 @@ test('scripted failed command, missing target mapping and illegal downlink do no
   await assert.rejects(device.receive('bnx/device/QA01-DEV01/cmd', {}), /INVALID_DOWNLINK/);
 });
 
+test('OTA simulator rejects legacy or missing package types without publishing an ACK', async () => {
+  const config = fixture();
+  const transport = new OfflineTransport('QA01-DEV01');
+  await transport.connect();
+  const device = new SimulatedDevice('QA01-DEV01', transport, config);
+  const payload = config.downlinks.find(({ type }) => type === 'ota').payload;
+  const { packageType, ...data } = payload.data;
+  assert.equal(packageType, 'APP');
+  for (const invalid of [data, { ...data, packageType: 'FIRMWARE' }]) {
+    await assert.rejects(
+      device.receive('bnx/device/QA01-DEV01/ota', { ...payload, data: invalid }),
+      /INVALID_DOWNLINK/,
+    );
+  }
+  assert.equal(transport.messages.length, 0);
+});
+
 test('all sessions close when one transport fails; no successful receipt', async () => {
   const transports = [];
   await assert.rejects(

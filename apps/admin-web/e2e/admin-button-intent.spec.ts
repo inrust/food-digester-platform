@@ -1,7 +1,15 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { test } from './qa05-fixture.js';
-import { dashboard, json, layoutViolations, routeFe11To15Apis, routeP0Apis, seedSession } from './qa05-api-fixtures.js';
+import {
+  dashboard,
+  json,
+  layoutViolations,
+  p0Device,
+  routeFe11To15Apis,
+  routeP0Apis,
+  seedSession,
+} from './qa05-api-fixtures.js';
 
 async function setup(page: Page, language: string, width: number) {
   await page.setViewportSize({ width, height: 900 });
@@ -216,8 +224,8 @@ for (const language of ['zh-CN', 'en']) {
       for (const [id, label, path, destination] of [
         [
           'goto-ota-packages',
-          localized('管理固件包', 'Manage firmware packages'),
-          '/ota/packages',
+          localized('管理 APP 升级包', 'Manage app updates'),
+          `/ota/packages?model=${encodeURIComponent(p0Device.model)}`,
           'ota-packages-page',
         ],
         ['goto-ota-campaigns', tasksLabel, '/ota/campaigns', 'ota-campaigns-page'],
