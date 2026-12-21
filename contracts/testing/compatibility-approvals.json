@@ -1,8 +1,24 @@
 {
-  "fromContractVersion": "0.17.0",
-  "toContractVersion": "0.18.0",
+  "fromContractVersion": "0.18.0",
+  "toContractVersion": "0.19.0",
   "fromWireSha256": "bdea6f92c02f4643d5a3168c0bacc24a40febcc9c2b6d189b3f1f0ac4a817a59",
-  "toWireSha256": "bdea6f92c02f4643d5a3168c0bacc24a40febcc9c2b6d189b3f1f0ac4a817a59",
-  "authorization": "DEC-022@3.0.0 取消 APP 上传预登记。设备 API 和 MQTT 消息兼容上一版，未授权部署。",
-  "changes": []
+  "toWireSha256": "87d044c68d75555e713135f9710e3979eab24bb76b16a15ed62af30223466c97",
+  "authorization": "DEC-028@1.0.0 根据用户确认补登记 CP-08 的三处 Sync 变化。仅限本地契约，旧版上位机兼容性与实机待验。",
+  "changes": [
+    {
+      "path": "/rest/syncDevice/responses/200/content/application/json/schema/allOf",
+      "kind": "constraint-added",
+      "decision": "DEC-028@1.0.0"
+    },
+    {
+      "path": "/rest/syncDevice/responses/200/content/application/json/schema/properties/deviceUsers/items/properties/role",
+      "kind": "closed-response-field-added",
+      "decision": "DEC-028@1.0.0"
+    },
+    {
+      "path": "/rest/syncDevice/responses/200/content/application/json/schema/properties/deviceUsersState",
+      "kind": "closed-response-field-added",
+      "decision": "DEC-028@1.0.0"
+    }
+  ]
 }

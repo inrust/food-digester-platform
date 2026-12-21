@@ -16,6 +16,12 @@ test('R19 the candidate delegates legacy Sync fields to the frozen contract', ()
     );
   }
   assert.deepEqual(DeviceSyncSnapshot.required, legacy.components.schemas.DeviceSyncSnapshot.required);
+  assert.deepEqual(
+    DeviceSyncSnapshot.allOf,
+    legacy.components.schemas.DeviceSyncSnapshot.allOf.map((_: unknown, index: number) => ({
+      $ref: '../rest/device-sync-api.json#/components/schemas/DeviceSyncSnapshot/allOf/' + index,
+    })),
+  );
   assert.ok(!Object.hasOwn(legacy.components.schemas.DeviceSyncSnapshot.properties, 'configurationDelivery'));
   for (const name of Object.keys(legacy.components.schemas.DeviceSyncSnapshot.properties)) {
     assert.equal(

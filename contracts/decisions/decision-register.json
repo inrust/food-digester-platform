@@ -1,6 +1,6 @@
 {
-  "registerVersion": "1.42.0",
-  "updatedAt": "2026-12-21T13:30:00Z",
+  "registerVersion": "1.43.0",
+  "updatedAt": "2026-12-21T15:02:09Z",
   "sourceDocuments": [
     {
       "tier": 1,
@@ -25,6 +25,12 @@
       "id": "admin-prototype",
       "file": "docs/index19.html",
       "title": "管理后台原型 index19.html（静态演示，仅作信息架构/布局/字段/交互意图参考）"
+    },
+    {
+      "tier": 2,
+      "id": "factory-review-20261211",
+      "file": "docs/厨余机云平台工厂测试问题核查与开发验收方案-20261211.md",
+      "title": "厨余机云平台工厂测试问题核查与开发验收方案"
     }
   ],
   "principles": [
@@ -883,6 +889,27 @@
           "at": "2026-11-11T00:00:00Z",
           "by": "Anray（本轮用户指令）",
           "note": "经讨论按原设计简化，取消两次设备端确认，由云端直接激活设备，并接入现有管理员操作流程，无额外管理员步骤。历史设备普通 Sync 自动补齐是本次兼容实现。"
+        }
+      ]
+    },
+    {
+      "id": "DEC-028",
+      "version": "1.0.0",
+      "status": "frozen",
+      "title": "固定双账户的 Sync 交付状态与角色",
+      "conflict": "旧版 Sync 不能区分尚未就绪与明确撤权，也未约束本机的两个固定角色。",
+      "provisionalValue": "按 CP-08、CP-12，已切换设备以 deviceUsersState 表明交付状态。READY 必须携带有效分配及且仅有 admin、operator 各一个同名有效账户，role 与 username 一致。NOT_READY 和 REVOKED 均返回空列表，分别表示保留凭据等待同步和清除权限。未切换设备沿用旧格式。",
+      "approver": "项目方（用户确认仅登记本地契约）",
+      "approvedAt": "2026-12-21T15:02:09Z",
+      "blockingTasks": ["BE-SYNC-01", "BE-DUSR-02", "QA-02"],
+      "affectedModules": ["BE-SYNC", "BE-DUSR", "QA"],
+      "sourceRefs": ["factory-review-20261211"],
+      "history": [
+        {
+          "version": "1.0.0",
+          "at": "2026-12-21T15:02:09Z",
+          "by": "项目方",
+          "note": "补登记 CP-08 的 Sync 200 响应约束、role 和 deviceUsersState。旧版上位机兼容性、实机与存量切换待验，未授权部署。"
         }
       ]
     }

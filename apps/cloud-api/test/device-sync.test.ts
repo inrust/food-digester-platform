@@ -692,6 +692,9 @@ test('D/T11 R19 authenticated devices pull versioned JSON and only matching rece
   const first = await sync(a, protocol);
   assert.equal(first.status, 200, JSON.stringify(first.body));
   const snapshot = dataOf(first);
+  assert.isTrue(validSnapshot({ ...snapshot, deviceUsersState: 'NOT_READY', deviceUsers: [] }));
+  assert.isFalse(validSnapshot({ ...snapshot, deviceUsersState: 'READY', deviceUsers: [] }));
+  assert.isFalse(validSnapshot({ ...snapshot, deviceUsersState: 'REVOKED', deviceUsers: [{}] }));
   const delivery = snapshot.configurationDelivery as ConfigurationDeliveryView;
   assert.equal(delivery.schemaVersion, 1);
   assert.equal(delivery.configurationId, ownConfigId);

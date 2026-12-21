@@ -137,11 +137,23 @@ test('cloud activation patch preserves the existing wire contract', async () => 
     [],
   );
 });
-test('only APP is allowed in new OTA commands', async () => {
+test('CP-08 registers only the three fixed-account Sync response changes', async () => {
   const receipt = await checkBaselines();
-  assert.equal(receipt.currentContractVersion, '0.18.0');
-  assert.equal(receipt.status, 'COMPATIBLE');
-  assert.deepEqual(receipt.approvedBreakingChanges, []);
+  assert.equal(receipt.currentContractVersion, '0.19.0');
+  assert.equal(receipt.status, 'APPROVED_BREAKING_UPGRADE');
+  const schema = '/rest/syncDevice/responses/200/content/application/json/schema';
+  assert.deepEqual(receipt.approvedBreakingChanges, [
+    { path: schema + '/allOf', kind: 'constraint-added' },
+    { path: schema + '/properties/deviceUsers/items/properties/role', kind: 'closed-response-field-added' },
+    { path: schema + '/properties/deviceUsersState', kind: 'closed-response-field-added' },
+  ]);
+});
+
+test('only APP is allowed in new OTA commands', () => {
+  assert.deepEqual(
+    compareBaselines(json('contracts/testing/baselines/0.17.0.json'), json('contracts/testing/baselines/0.18.0.json')),
+    [],
+  );
   const changes = compareBaselines(
     json('contracts/testing/baselines/0.16.1.json'),
     json('contracts/testing/baselines/0.17.0.json'),
