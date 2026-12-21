@@ -22,7 +22,7 @@ import {
   createDeviceSyncHandler,
 } from '../device/index.js';
 import { parseVerifiedDeviceClientTargets } from '../device/verified-client-targets.js';
-import { createDeviceConsumableSubmissionHandler } from '../device/consumable-request-handler.js';
+import { deviceConsumableRoutes } from '../device/consumable-request-handler.js';
 import { createDeviceOtaDownloadHandler } from '../ota/download.js';
 import { createDeviceMediaHandler } from '../media/device-handler.js';
 import {
@@ -74,16 +74,8 @@ async function initialize() {
     authorization: new PostgresLiveImageAuthorization(client),
   };
   const live = createLiveImageLeaseHandlers(liveDeps);
-  const consumableTargets = parseVerifiedDeviceClientTargets(process.env.DEVICE_CONSUMABLE_REQUEST_TARGETS);
   return createDeviceApiLambdaHandler({
-    ...(consumableTargets.size > 0
-      ? {
-          submitConsumableRequest: createDeviceConsumableSubmissionHandler({
-            client,
-            verifiedTargets: consumableTargets,
-          }),
-        }
-      : {}),
+    ...deviceConsumableRoutes({ client }, process.env.DEVICE_CONSUMABLE_REQUEST_TARGETS),
     liveImageState: live.getDeviceState,
     liveImageFrame: createLiveImageFrameHandler(liveDeps),
     certificateStatus: createCertificateStatusHandler({

@@ -21,6 +21,7 @@ describe('Device API Lambda 生产路由', () => {
     ['GET', '/api/v1/device/certificate/status', 'certificateStatus'],
     ['POST', '/api/v1/device/certificate/rotate', 'certificateRotate'],
     ['POST', '/api/v1/device/sync', 'sync'],
+    ['POST', '/api/v1/device/consumable-requests', 'submitConsumableRequest'],
     ['POST', '/api/v1/device/deactivate', 'deactivate'],
     ['GET', '/api/v1/device/ota/targets/target-1/download', 'otaDownload'],
     ['POST', '/api/v1/device/media/upload-sessions', 'mediaUpload'],

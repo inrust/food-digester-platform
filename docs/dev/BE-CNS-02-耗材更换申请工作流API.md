@@ -14,7 +14,8 @@
 | 状态迁移 | If-Match 乐观锁（version 条件更新，漂移 → 409 VERSION_CONFLICT）+ 状态条件（并发漂移 → 409）；complete/cancel 强制备注；DOM-03 审计（create/process/complete/cancel 各一次） |
 | 授权 | 创建/处理/完成/取消仅授权角色（device:write = PlatformSuperAdmin/PlatformOperator）；查询 device:read + Customer 租户隔离（跨 Customer 详情 → 404，不泄露存在性） |
 | 历史字段 | requestedBy/requestedAt/source（ADMIN 或 DEVICE）/processedBy/stageNotes/processNote/completedAt；终态行保留可查询 |
-| 功能边界 | 设备端使用独立的 mTLS REST 候选入口，见 [CMP E/T12](CMP-T12-设备耗材申请.md)。工单派遣、库存、物流及短信联系不在此流程范围内 |
+| 工单位置 | 新工单记录建单时的站点、区域和子区域，列表和详情读回相同快照。历史未知值返回 null，不使用当前归属补齐。设备新工单的申请时间取原事件时间 |
+| 功能边界 | 设备端使用独立的 mTLS REST 入口，默认关闭，按设备和构建准入，见 [CMP E/T12](CMP-T12-设备耗材申请.md)。工单派遣、库存、物流及短信联系不在此流程范围内 |
 
 ## 2. 端点
 
@@ -43,7 +44,7 @@
 
 ## 4. 未决风险
 
-- 设备端候选载荷与实际联调及切换前提见 [CMP E/T12](CMP-T12-设备耗材申请.md)。
+- 设备端 V1 载荷、实际联调及切换前提见 [CMP E/T12](CMP-T12-设备耗材申请.md)。
 - 阶段备注使用 `stageNotes`，同时兼容原 `processNote`。审计 reason 继续记录单次操作的备注。
 - 无独立状态历史表（历史 = 终态行 + 审计日志，与 DEC-009 审计模型一致）。
 

@@ -733,6 +733,11 @@ model ConsumableRequest {
   id             String    @id @default(uuid())
   customerId     String    @map("customer_id")
   deviceId       String    @map("device_id")
+  // Snapshot at intake. Never infer old request locations from the device's current site.
+  siteId         String?   @map("site_id")
+  siteName       String?   @map("site_name")
+  region         String?
+  subregion      String?
   consumableType String    @map("consumable_type") // CARBON_FILTER | BIO_ADDITIVE
   // PENDING | PROCESSING | COMPLETED | CANCELLED（BE-CNS-02 状态机）
   status         String    @default("PENDING")

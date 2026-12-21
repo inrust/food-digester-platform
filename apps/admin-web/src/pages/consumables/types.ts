@@ -62,9 +62,14 @@ export interface ConsumableRequestView {
   readonly requestId: string;
   readonly customerId: string;
   readonly deviceId: string;
+  /** 建单时的位置。旧接口可能省略，历史未知值为 null。 */
+  readonly siteId?: string | null;
+  readonly siteName?: string | null;
+  readonly region?: string | null;
+  readonly subregion?: string | null;
   readonly consumableType: ConsumableType;
   readonly status: ConsumableRequestStatus;
-  /** 协议冻结前仅管理端创建（ADMIN）。 */
+  /** 关联未结申请时保留首单来源。 */
   readonly source: 'ADMIN' | 'DEVICE';
   readonly requestedBy: string;
   readonly requestedAt: string;

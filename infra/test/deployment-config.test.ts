@@ -46,6 +46,28 @@ test('real deployment rejects incomplete/cross-account inputs and wildcard origi
   assert.throws(() => resolveConfig(new App({ context: { ...context, allowInsecureDeviceEndpointForLocal: true } })));
 });
 
+test('CP-02 device consumable intake is opt-in and targets only the mTLS Device API', () => {
+  const targets = { 'device-test-01': 'cp02-test.1' };
+  const configFor = (deviceConsumableRequestTargets: unknown) =>
+    resolveConfig(new App({ context: { ...context, deviceConsumableRequestTargets } }));
+  assert.isUndefined(resolveConfig(new App({ context })).deviceConsumableRequestTargets);
+  assert.isUndefined(configFor('{}').deviceConsumableRequestTargets);
+  assert.deepEqual(configFor(targets).deviceConsumableRequestTargets, targets);
+  for (const invalid of ['{', 'null', [], { '*': 'build' }, { ...targets, invalid: ' bad' }, { bad: 1 }]) {
+    assert.throws(() => configFor(invalid));
+  }
+  const config = configFor(JSON.stringify(targets));
+  const template = Template.fromStack(new AppDependenciesStack(new App(), 'ConsumableTest', { config }));
+  const enabled = Object.values(template.findResources('AWS::Lambda::Function')).filter(
+    ({ Properties }) => Properties.Environment?.Variables?.DEVICE_CONSUMABLE_REQUEST_TARGETS !== undefined,
+  );
+  assert.deepEqual(
+    enabled.map(({ Properties }) => Properties.FunctionName),
+    ['fdp-test-device-api-handler'],
+  );
+  assert.deepEqual(JSON.parse(enabled[0].Properties.Environment.Variables.DEVICE_CONSUMABLE_REQUEST_TARGETS), targets);
+}, 120_000);
+
 test('deployment template: unauthed OPTIONS only, fixed origin errors, pinned truststore and private one-shot migration', () => {
   const app = new App({ context });
   const config = resolveConfig(app);
@@ -63,6 +85,7 @@ test('deployment template: unauthed OPTIONS only, fixed origin errors, pinned tr
     ),
   );
   assert.isFalse(JSON.stringify(template.toJSON()).includes('ses:SendEmail'));
+  assert.isFalse(JSON.stringify(template.toJSON()).includes('DEVICE_CONSUMABLE_REQUEST_TARGETS'));
   assert.isFalse(JSON.stringify(template.toJSON()).includes('BUSINESS_EMAIL_FROM'));
   assert.isFalse(JSON.stringify(template.toJSON()).includes('BUSINESS_WEBHOOK_ALLOWED_HOSTS'));
   assert.isEmpty(

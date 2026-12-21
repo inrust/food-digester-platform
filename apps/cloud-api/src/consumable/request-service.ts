@@ -47,7 +47,14 @@ export type ConsumableRequestStageNotes = Readonly<
   Partial<Record<NoteStage, ConsumableRequestStageNote>> & { legacy?: readonly string[] }
 >;
 
-export interface ConsumableRequestView {
+interface RequestLocation {
+  readonly siteId: string | null;
+  readonly siteName: string | null;
+  readonly region: string | null;
+  readonly subregion: string | null;
+}
+
+export interface ConsumableRequestView extends RequestLocation {
   readonly requestId: string;
   readonly customerId: string;
   readonly deviceId: string;
@@ -65,7 +72,7 @@ export interface ConsumableRequestView {
   readonly updatedAt: string;
 }
 
-interface RequestRow {
+interface RequestRow extends RequestLocation {
   readonly id: string;
   readonly customerId: string;
   readonly deviceId: string;
@@ -113,6 +120,10 @@ function toView(row: RequestRow): ConsumableRequestView {
     requestId: row.id,
     customerId: row.customerId,
     deviceId: row.deviceId,
+    siteId: row.siteId,
+    siteName: row.siteName,
+    region: row.region,
+    subregion: row.subregion,
     consumableType: row.consumableType,
     status: row.status,
     source: row.source,
@@ -224,15 +235,14 @@ async function currentSubmissionAssignment(
     throw consumableConflict('The current device assignment does not support this request');
   }
   if (origin.occurredAt > at) throw consumableValidationFailed('occurredAt must not be in the future');
-  const [assignment, customer, site] = await Promise.all([
+  const [assignment, customer] = await Promise.all([
     tx.deviceAssignment.findFirst({
       where: { deviceId: device.id, customerId, siteId, status: 'ACTIVE', endedAt: null },
       select: { id: true, assignedAt: true },
     }),
     tx.customer.findFirst({ where: { id: customerId, status: 'ACTIVE', deletedAt: null }, select: { id: true } }),
-    tx.site.findFirst({ where: { id: siteId, customerId, deletedAt: null }, select: { id: true } }),
   ]);
-  if (!customer || !site || !assignment || origin.occurredAt < assignment.assignedAt) {
+  if (!customer || !assignment || origin.occurredAt < assignment.assignedAt) {
     throw consumableConflict('The request does not belong to the current active assignment');
   }
   return assignment.id;
@@ -275,7 +285,22 @@ async function createOpenRequest(
         await tx.$queryRaw`SELECT id FROM devices WHERE id = ${input.deviceId} FOR UPDATE`;
         const device = await tx.device.findUnique({
           where: { id: input.deviceId },
-          select: { id: true, customerId: true, siteId: true, lifecycleStatus: true },
+          select: {
+            id: true,
+            customerId: true,
+            lifecycleStatus: true,
+            site: {
+              select: {
+                id: true,
+                customerId: true,
+                status: true,
+                deletedAt: true,
+                name: true,
+                region: true,
+                subregion: true,
+              },
+            },
+          },
         });
         if (!device) throw consumableNotFound();
         if (origin.source === 'DEVICE' && device.lifecycleStatus !== 'Active') {
@@ -285,6 +310,11 @@ async function createOpenRequest(
         if (customerId === null) throw consumableConflict('The device is not assigned to a customer');
         if (device.lifecycleStatus === 'Retired') throw consumableConflict('The device is retired');
 
+        // Only snapshot the original owner's active site. A replay must never refresh the snapshot.
+        const site =
+          device.site?.customerId === customerId && device.site.status === 'ACTIVE' && !device.site.deletedAt
+            ? device.site
+            : null;
         const submission =
           origin.source === 'DEVICE'
             ? {
@@ -292,7 +322,12 @@ async function createOpenRequest(
                 requestKey: origin.requestKey,
                 occurredAt: origin.occurredAt,
                 payloadHash: origin.payloadHash,
-                assignmentId: await currentSubmissionAssignment(tx, origin, { ...device, customerId }, at),
+                assignmentId: await currentSubmissionAssignment(
+                  tx,
+                  origin,
+                  { id: device.id, customerId, siteId: site?.id ?? null },
+                  at,
+                ),
               }
             : null;
         if (submission) {
@@ -323,6 +358,11 @@ async function createOpenRequest(
             data: {
               customerId,
               deviceId: device.id,
+              siteId: site?.id ?? null,
+              siteName: site?.name ?? null,
+              region: site?.region ?? null,
+              subregion: site?.subregion ?? null,
+              ...(submission ? { requestedAt: submission.occurredAt } : {}),
               consumableType,
               status: 'PENDING',
               source: origin.source,

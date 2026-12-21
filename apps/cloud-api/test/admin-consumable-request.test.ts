@@ -7,10 +7,13 @@
  * - 同设备同耗材开放申请重复创建幂等返回现有记录；
  * - 状态迁移 If-Match；完成后保留完整历史（申请时间/来源/处理人/备注/完成时间 + 审计）。
  */
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openConsumableOutbox } from '../../../scripts/device-simulator/consumable-requests.js';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, test } from 'vitest';
-import { assert } from 'vitest';
+import { assert, expect } from 'vitest';
 import type { PrismaClient } from '@fdp/database';
 import { certificateFingerprintFromPem } from '@fdp/auth';
 import type { ActorContext } from '@fdp/auth';
@@ -18,13 +21,9 @@ import { ADMIN_CONSUMABLE_ERROR_HTTP_STATUS, createAdminConsumableRequestHandler
 import type { AdminHttpRequest } from '../src/index.js';
 import { createTestDb } from './helpers.js';
 import { assertOpenApiResponse } from './openapi-response.js';
-import { createAjv } from '../../../contracts/testing/device-contract.js';
+import { contractHandler, deviceContract } from '../../../contracts/testing/device-contract.js';
 import { createDeviceApiLambdaHandler } from '../src/runtime/device-lambda.js';
-import {
-  createDeviceConsumableSubmissionHandler,
-  DEVICE_CONSUMABLE_REQUEST_PATH,
-} from '../src/device/consumable-request-handler.js';
-import { parseVerifiedDeviceClientTargets } from '../src/device/verified-client-targets.js';
+import { deviceConsumableRoutes } from '../src/device/consumable-request-handler.js';
 import { parseConsumableRequestTime } from '../src/consumable/request-policy.js';
 
 let pg: Awaited<ReturnType<typeof createTestDb>>['pg'];
@@ -359,10 +358,8 @@ describe('契约一致性', () => {
     const { deviceId } = await plantDevice();
     const created = await createReq(handlers(), deviceId);
     const data = (created.body as DataBody).data;
-    assert.deepEqual(
-      Object.keys(data).sort(),
-      [...api.components.schemas.ConsumableRequest.required, 'stageNotes', 'replayed'].sort(),
-    );
+    assert.deepEqual(Object.keys(data).sort(), Object.keys(api.components.schemas.ConsumableRequest.properties).sort());
+    assert.include(data, { siteId: null, siteName: null, region: null, subregion: null });
   });
 
   test('consumable 模块无任何 AWS 依赖', () => {
@@ -417,7 +414,9 @@ const DAY = 86_400_000;
 
 async function plantReportingDevice() {
   const { deviceId, customerId } = await plantDevice();
-  const site = await prisma.site.create({ data: { customerId: customerId!, name: 'T12 受控站点' } });
+  const site = await prisma.site.create({
+    data: { customerId: customerId!, name: 'T12 受控站点', region: '华东', subregion: '上海' },
+  });
   await prisma.device.update({ where: { id: deviceId }, data: { siteId: site.id } });
   const assignment = await prisma.deviceAssignment.create({
     data: {
@@ -460,30 +459,37 @@ const closedRoutes = () => {
 };
 
 function deviceIntake(...devices: readonly ReportingDevice[]) {
-  const verifiedTargets = parseVerifiedDeviceClientTargets(
-    JSON.stringify(Object.fromEntries(devices.map(({ deviceId }) => [deviceId, T12_CLIENT]))),
-  );
+  const targets = JSON.stringify(Object.fromEntries(devices.map(({ deviceId }) => [deviceId, T12_CLIENT])));
   const router = createDeviceApiLambdaHandler({
     ...closedRoutes(),
-    ...(verifiedTargets.size
-      ? {
-          submitConsumableRequest: createDeviceConsumableSubmissionHandler({ client: prisma, now, verifiedTargets }),
-        }
-      : {}),
+    ...deviceConsumableRoutes({ client: prisma, now }, targets),
   });
-  return async (body: unknown, device?: ReportingDevice, forged?: ReportingDevice) => {
-    const result = await router({
-      httpMethod: 'POST',
-      path: DEVICE_CONSUMABLE_REQUEST_PATH,
-      body: JSON.stringify(body),
-      ...(forged ? { identity: { clientCertPem: forged.pem } } : {}),
-      requestContext: {
-        requestId: 't12-device-intake',
-        ...(device ? { identity: { clientCert: { clientCertPem: device.pem } } } : {}),
-      },
-    });
-    return { status: result.statusCode, body: JSON.parse(result.body) as DataBody & ErrorBody };
-  };
+  const operationId = 'submitDeviceConsumableRequest';
+  const invoke = contractHandler(
+    operationId,
+    async ({
+      body,
+      device,
+      forged,
+    }: {
+      body: unknown;
+      device: ReportingDevice | undefined;
+      forged: ReportingDevice | undefined;
+    }) => {
+      const result = await router({
+        httpMethod: 'POST',
+        path: deviceContract.get(operationId).path,
+        body: JSON.stringify(body),
+        ...(forged ? { identity: { clientCertPem: forged.pem } } : {}),
+        requestContext: {
+          requestId: 't12-device-intake',
+          ...(device ? { identity: { clientCert: { clientCertPem: device.pem } } } : {}),
+        },
+      });
+      return { status: result.statusCode, body: JSON.parse(result.body) as DataBody & ErrorBody };
+    },
+  );
+  return (body: unknown, device?: ReportingDevice, forged?: ReportingDevice) => invoke({ body, device, forged });
 }
 
 function deviceRequest(requestKey: string) {
@@ -497,30 +503,25 @@ function deviceRequest(requestKey: string) {
   };
 }
 
-test('E/T12 R20 device TLS intake validates candidate schemas and reads work back through the admin workflow', async () => {
+test('E/T12 R20 device TLS intake validates published schemas and reads work back through the admin workflow', async () => {
   const a = await plantReportingDevice();
   const b = await plantReportingDevice();
   const submit = deviceIntake(a, b);
   const initial = deviceRequest('offline-same-key');
+  for (const config of [undefined, '{', JSON.stringify({ [a.deviceId]: T12_CLIENT, '*': T12_CLIENT })])
+    assert.deepEqual(deviceConsumableRoutes({ client: prisma, now }, config), {});
 
-  const ajv = createAjv();
-  const rest = new URL('../../../contracts/rest/', import.meta.url);
-  const host = 'https://fdp.test/contracts/rest/';
-  const candidate = 'device-consumable-request-candidate.openapi.json';
-  for (const file of ['openapi-base.json', 'admin-consumable-request-api.json', candidate]) {
-    ajv.addSchema(JSON.parse(readFileSync(new URL(file, rest), 'utf8')), host + file);
-  }
-  const validate = (schema: string, data: unknown) => {
-    const check = ajv.compile({ $ref: host + candidate + '#/components/schemas/' + schema });
-    assert.isTrue(check(data), ajv.errorsText(check.errors));
-  };
-  validate('DeviceConsumableRequest', initial);
   assert.equal((await deviceIntake()(initial, a)).status, 404);
   assert.equal((await submit(initial, undefined, a)).status, 401);
   assert.equal((await deviceIntake(b)(initial, a)).status, 403);
   assert.equal((await submit({ ...initial, clientVersion: 'unverified-build' }, a)).status, 403);
   for (const invalid of [
+    { consumableType: 'CARBON_FILTER' },
+    { ...initial, requestKey: '' },
+    { ...initial, occurredAt: undefined },
     { ...initial, schemaVersion: 2 },
+    { ...initial, siteId: a.siteId },
+    { ...initial, region: '其他区域' },
     { ...initial, deviceId: b.deviceId },
     { ...initial, customerId: b.customerId },
     { ...initial, consumableType: 'TYPE_NOT_IN_DEC_008' },
@@ -533,11 +534,9 @@ test('E/T12 R20 device TLS intake validates candidate schemas and reads work bac
   const concurrent = await Promise.all([submit(initial, a), submit(initial, a)]);
   assert.deepEqual(concurrent.map(({ status }) => status).sort(), [200, 201]);
   const first = concurrent.find(({ status }) => status === 201)!;
-  validate('CreatedDeviceConsumableRequest', first.body);
   const id = first.body.data.requestId as string;
   assert.deepEqual(first.body.data, { requestKey: initial.requestKey, requestId: id, outcome: 'CREATED' });
   const replay = concurrent.find(({ status }) => status === 200)!;
-  validate('ExistingDeviceConsumableRequest', replay.body);
   assert.deepEqual(replay.body.data, { requestKey: initial.requestKey, requestId: id, outcome: 'REPLAYED' });
   const reused = await submit({ ...initial, note: '不同载荷' }, a);
   assert.equal(reused.status, 409);
@@ -633,6 +632,10 @@ test('E/T12 R20 intake rolls back on partial failure and old scope cannot be cre
   const previousOpen = await submit({ ...deviceRequest('new-tenant-current-time'), occurredAt: NOW.toISOString() }, a);
   assert.equal(previousOpen.status, 409);
   assert.notProperty(previousOpen.body, 'data');
+  const history = await handlers().detail(
+    req(operator, { params: { requestId: success.body.data.requestId as string } }),
+  );
+  assert.include((history.body as DataBody).data, { customerId: a.customerId, siteId: a.siteId, region: '华东' });
   const withDifferentType = await submit(
     {
       ...deviceRequest('current-tenant-different-type'),
@@ -707,4 +710,160 @@ test('E/T12 R20 concurrent legacy and device intake create one open request', as
   assert.equal((legacy.body as DataBody).data.requestId, candidate.body.data.requestId);
   assert.equal(await prisma.consumableRequest.count({ where: { deviceId: device.deviceId } }), 1);
   assert.equal(await prisma.consumableDeviceSubmission.count({ where: { deviceId: device.deviceId } }), 1);
+});
+
+test('CP-02 only type is selected; offline queue survives restart, lost response, retries and completion', async ({
+  onTestFinished,
+}) => {
+  const device = await plantReportingDevice();
+  const submit = deviceIntake(device);
+  const root = mkdtempSync(join(tmpdir(), 'cp02-outbox-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const occurredAt = new Date(NOW.getTime() - DAY);
+  let loseReply = true;
+  const transport: Parameters<typeof openConsumableOutbox>[1] = {
+    deviceId: device.deviceId,
+    clientVersion: T12_CLIENT,
+    now: () => occurredAt,
+    async post(path, body) {
+      assert.equal(path, deviceContract.get('submitDeviceConsumableRequest').path);
+      assert.deepEqual(Object.keys(body).sort(), [
+        'clientVersion',
+        'consumableType',
+        'occurredAt',
+        'requestKey',
+        'schemaVersion',
+      ]);
+      const response = await submit(body, device);
+      if (loseReply) {
+        assert.equal(response.status, 201);
+        loseReply = false;
+        throw new Error('lost response');
+      }
+      return response;
+    },
+  };
+  const offline = openConsumableOutbox(root, transport);
+  const carbon = offline.enqueue('CARBON_FILTER');
+  const bio = offline.enqueue('BIO_ADDITIVE');
+  assert.deepEqual(openConsumableOutbox(root, { ...transport, deviceId: 'other' }).pending(), []);
+  assert.equal(await prisma.consumableRequest.count({ where: { deviceId: device.deviceId } }), 0);
+  const unverified = openConsumableOutbox(root, {
+    ...transport,
+    clientVersion: 'previous.build',
+    post: (_, body) => submit(body, device),
+  });
+  assert.equal((await unverified.deliver(bio)).status, 403);
+  assert.sameMembers(unverified.pending(), [carbon, bio]);
+  await expect(offline.deliver(carbon)).rejects.toThrow(/lost response/);
+  const client = openConsumableOutbox(root, { ...transport, now });
+  assert.sameMembers(client.pending(), [carbon, bio]);
+  const replay = await client.deliver(carbon);
+  assert.equal(replay.status, 200);
+  assert.equal((replay.body as DataBody).data.outcome, 'REPLAYED');
+  const id = (replay.body as DataBody).data.requestId as string;
+  const second = await client.deliver(bio);
+  assert.equal(second.status, 201);
+  assert.notEqual((second.body as DataBody).data.requestId, id);
+  assert.deepEqual(client.pending(), []);
+  const admin = handlers();
+  const list = await admin.list(req(operator, { query: { deviceId: device.deviceId } }));
+  assertOpenApiResponse('listConsumableRequests', list.status, list.body);
+  const rows = (list.body as ListBody).data;
+  assert.sameMembers(
+    rows.map((row) => row.consumableType),
+    ['CARBON_FILTER', 'BIO_ADDITIVE'],
+  );
+  for (const row of rows) {
+    assert.include(row, {
+      source: 'DEVICE',
+      status: 'PENDING',
+      requestedAt: occurredAt.toISOString(),
+      deviceId: device.deviceId,
+      requestedBy: device.deviceId,
+      customerId: device.customerId,
+      siteId: device.siteId,
+      siteName: 'T12 受控站点',
+      region: '华东',
+      subregion: '上海',
+    });
+  }
+  const params = { requestId: id };
+  for (const status of ['PENDING', 'PROCESSING']) {
+    const detail = await admin.detail(req(operator, { params }));
+    assert.equal((detail.body as DataBody).data.status, status);
+    const key = client.enqueue('CARBON_FILTER');
+    const linked = await client.deliver(key);
+    assert.deepEqual((linked.body as DataBody).data, { requestId: id, requestKey: key, outcome: 'LINKED_OPEN' });
+    if (status === 'PENDING') {
+      const process = await admin.process(writeReq(operator, 1, { params, body: { note: '确认受理' } }));
+      assertOpenApiResponse('processConsumableRequest', process.status, process.body);
+      assert.equal(process.status, 200);
+    }
+  }
+  await prisma.site.update({
+    where: { id: device.siteId },
+    data: { name: '新站名', region: '华南', subregion: '广州' },
+  });
+  const completed = await admin.complete(writeReq(operator, 2, { params, body: { note: '更换完成' } }));
+  assert.equal(completed.status, 200);
+  const history = await admin.detail(req(operator, { params }));
+  assertOpenApiResponse('getConsumableRequest', history.status, history.body);
+  assert.include((history.body as DataBody).data, {
+    status: 'COMPLETED',
+    siteName: 'T12 受控站点',
+    region: '华东',
+    subregion: '上海',
+  });
+  const next = await client.deliver(client.enqueue('CARBON_FILTER'));
+  assert.equal(next.status, 201);
+  const nextId = (next.body as DataBody).data.requestId as string;
+  assert.notEqual(nextId, id);
+  const current = await admin.detail(req(operator, { params: { requestId: nextId } }));
+  assert.include((current.body as DataBody).data, { region: '华南', subregion: '广州', siteName: '新站名' });
+  assert.equal(await prisma.consumableRequest.count({ where: { deviceId: device.deviceId } }), 3);
+  assert.equal(await prisma.consumableDeviceSubmission.count({ where: { deviceId: device.deviceId } }), 5);
+});
+
+test('CP-02 rejects inactive and mismatched owners; rejected or malformed receipts do not erase the original event', async ({
+  onTestFinished,
+}) => {
+  const a = await plantReportingDevice();
+  const b = await plantReportingDevice();
+  const submit = deviceIntake(a);
+  const root = mkdtempSync(join(tmpdir(), 'cp02-reject-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const transport: Parameters<typeof openConsumableOutbox>[1] = {
+    deviceId: a.deviceId,
+    clientVersion: T12_CLIENT,
+    now,
+    post: (_, body) => submit(body, a),
+  };
+  const client = openConsumableOutbox(root, transport);
+  const key = client.enqueue('BIO_ADDITIVE');
+  const bad = openConsumableOutbox(root, {
+    ...transport,
+    post: async () => ({
+      status: 201,
+      body: { data: { requestKey: 'other', requestId: 'other', outcome: 'CREATED' } },
+    }),
+  });
+  await expect(bad.deliver(key)).rejects.toThrow(/Invalid consumable request receipt/);
+  await prisma.site.update({ where: { id: a.siteId }, data: { status: 'SUSPENDED' } });
+  assert.equal((await client.deliver(key)).status, 409);
+  await prisma.site.update({ where: { id: a.siteId }, data: { status: 'ACTIVE' } });
+  await prisma.customer.update({ where: { id: a.customerId }, data: { status: 'SUSPENDED' } });
+  assert.equal((await client.deliver(key)).status, 409);
+  await prisma.customer.update({ where: { id: a.customerId }, data: { status: 'ACTIVE' } });
+  await expect(prisma.device.update({ where: { id: a.deviceId }, data: { siteId: b.siteId } })).rejects.toThrow(
+    /site\/customer mismatch/,
+  );
+  const otherSite = await prisma.site.create({ data: { customerId: a.customerId, name: '同客未分配站点' } });
+  await prisma.device.update({ where: { id: a.deviceId }, data: { siteId: otherSite.id } });
+  assert.equal((await client.deliver(key)).status, 409);
+  await prisma.device.update({ where: { id: a.deviceId }, data: { siteId: null, customerId: null } });
+  assert.equal((await client.deliver(key)).status, 409);
+  assert.deepEqual(client.pending(), [key]);
+  assert.equal(await prisma.consumableRequest.count({ where: { deviceId: a.deviceId } }), 0);
+  assert.equal(await prisma.consumableDeviceSubmission.count({ where: { deviceId: a.deviceId } }), 0);
 });

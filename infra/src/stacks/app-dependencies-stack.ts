@@ -1537,6 +1537,9 @@ export class AppDependenciesStack extends Stack {
       timeout: Duration.seconds(30),
       memorySize: 512,
       environment: {
+        ...(this.config.deviceConsumableRequestTargets
+          ? { DEVICE_CONSUMABLE_REQUEST_TARGETS: JSON.stringify(this.config.deviceConsumableRequestTargets) }
+          : {}),
         DB_SECRET_ARN: dbSecret,
         CERT_PACKAGE_KEY_ARN: storage.certPackageKey.keyArn,
         FDP_AWS_ACCOUNT_ID: Aws.ACCOUNT_ID,

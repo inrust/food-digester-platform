@@ -2,18 +2,23 @@
   "openapi": "3.1.0",
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
-    "title": "E/T12 Device consumable request candidate",
-    "version": "1.0.0-candidate",
-    "description": "候选协议。仅用于受控联调，设备端确认前保持关闭。耗材代码复用 DEC-008。",
-    "x-decision-versions": ["DEC-008@1.0.0"],
-    "x-decision-register-version": "1.42.0"
+    "title": "Bio-Nexa CMP Device Consumable Request API",
+    "version": "1.0.0",
+    "description": "CP-02 复用 R20 V1 报文。操作员仅选择耗材类型，客户端自动填充版本、唯一标识和发生时间。默认关闭，仅允许准入的设备和构建组合。",
+    "x-decision-versions": ["DEC-008@1.0.0", "DEC-011@1.0.0"],
+    "x-decision-register-version": "1.43.0"
   },
+  "servers": [{ "url": "/" }],
+  "tags": [
+    { "name": "device", "description": "设备 mTLS API", "x-path-prefix": "/api/v1/device", "x-auth": "DeviceMtls" }
+  ],
   "paths": {
     "/api/v1/device/consumable-requests": {
       "post": {
-        "operationId": "submitDeviceConsumableRequestCandidate",
+        "tags": ["device"],
+        "operationId": "submitDeviceConsumableRequest",
         "summary": "设备发起耗材更换申请",
-        "description": "证书身份绑定设备。当前可用分配下接受离线补报。相同设备和申请标识重试返回已绑定工单。不同设备允许使用相同标识。",
+        "description": "设备由 mTLS 证书确定，客户和站点取当前有效分配。离线补报须保留原始发生时间，仅接收本次分配生效至收件时的事件。同设备同标识原载荷重放返回原单，即使已结案也不新建。不同标识、同客户同设备同类未结工单合并，保留原单来源和位置。",
         "security": [
           {
             "DeviceMtls": []
@@ -81,7 +86,7 @@
             }
           },
           "404": {
-            "description": "候选入口未启用（NOT_FOUND）",
+            "description": "设备申请入口未启用（NOT_FOUND）",
             "content": {
               "application/json": {
                 "schema": {
@@ -144,7 +149,8 @@
             "$ref": "#/components/schemas/DeviceConsumableRequestKey"
           },
           "consumableType": {
-            "$ref": "admin-consumable-request-api.json#/components/schemas/ConsumableRequest/properties/consumableType"
+            "type": "string",
+            "enum": ["CARBON_FILTER", "BIO_ADDITIVE"]
           },
           "occurredAt": {
             "type": "string",

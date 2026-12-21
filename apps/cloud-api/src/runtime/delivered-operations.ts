@@ -68,6 +68,12 @@ export const DELIVERED_OPERATIONS = [
     runtime: 'device-api',
   },
   { operationId: 'syncDevice', method: 'POST', path: '/api/v1/device/sync', runtime: 'device-api' },
+  {
+    operationId: 'submitDeviceConsumableRequest',
+    method: 'POST',
+    path: '/api/v1/device/consumable-requests',
+    runtime: 'device-api',
+  },
   { operationId: 'confirmDeactivation', method: 'POST', path: '/api/v1/device/deactivate', runtime: 'device-api' },
   {
     operationId: 'redeemOtaDownloadGrant',

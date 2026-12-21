@@ -7,9 +7,7 @@ import { AdminConsumableError, consumableValidationFailed } from '../consumable/
 import { parseConsumableRequestTime, parseOptionalConsumableNote } from '../consumable/request-policy.js';
 import { createDeviceConsumableRequest } from '../consumable/request-service.js';
 import type { ConsumableRequestDeps } from '../consumable/request-service.js';
-import { isVerifiedClientVersion } from './verified-client-targets.js';
-
-export const DEVICE_CONSUMABLE_REQUEST_PATH = '/api/v1/device/consumable-requests';
+import { isVerifiedClientVersion, parseVerifiedDeviceClientTargets } from './verified-client-targets.js';
 
 interface DeviceConsumableRequest {
   readonly identity?: ClientCertIdentity;
@@ -17,7 +15,15 @@ interface DeviceConsumableRequest {
   readonly requestId: string;
 }
 
-export function createDeviceConsumableSubmissionHandler(
+/** Missing, empty or malformed admission settings leave the published route disabled. */
+export function deviceConsumableRoutes(deps: ConsumableRequestDeps, rawTargets: string | undefined) {
+  const verifiedTargets = parseVerifiedDeviceClientTargets(rawTargets);
+  return verifiedTargets.size
+    ? { submitConsumableRequest: createDeviceConsumableSubmissionHandler({ ...deps, verifiedTargets }) }
+    : {};
+}
+
+function createDeviceConsumableSubmissionHandler(
   deps: ConsumableRequestDeps & { readonly verifiedTargets: ReadonlyMap<string, string> },
 ) {
   const now = deps.now ?? (() => new Date());

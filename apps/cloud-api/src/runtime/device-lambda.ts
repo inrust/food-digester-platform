@@ -1,7 +1,6 @@
 /** Device API Gateway 的可信生产适配器：mTLS 身份只从 requestContext 注入。 */
 import type { ClientCertIdentity } from '@fdp/auth';
 import { matchDeliveredOperation } from './delivered-operations.js';
-import { DEVICE_CONSUMABLE_REQUEST_PATH } from '../device/consumable-request-handler.js';
 
 export interface ApiGatewayDeviceEvent {
   readonly headers?: Readonly<Record<string, string | undefined>>;
@@ -104,12 +103,11 @@ export function createDeviceApiLambdaHandler(routes: DeviceRouteSet) {
       ...(clientCert ? { identity: clientCert } : {}),
     };
 
-    // Candidate routing is separate from the published device operation inventory.
-    let route =
-      method === 'POST' && (path === DEVICE_CONSUMABLE_REQUEST_PATH || path === DEVICE_CONSUMABLE_REQUEST_PATH + '/')
-        ? routes.submitConsumableRequest
-        : undefined;
+    let route: DeviceRoute | undefined;
     switch (matched?.operation.operationId) {
+      case 'submitDeviceConsumableRequest':
+        route = routes.submitConsumableRequest;
+        break;
       case 'getDeviceLiveImageState':
         route = routes.liveImageState;
         break;

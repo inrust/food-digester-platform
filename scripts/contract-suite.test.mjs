@@ -112,7 +112,7 @@ test('REST request validation: required body/path/query/header, optional Sync, b
   assert.throws(() => deviceContract.assertRequest('getOnboardingStatus', { ...statusRequest, headers: {} }));
 });
 test('all device operations and declared response JSON Schemas compile; stable error catalog has no duplicates', () => {
-  assert.equal(deviceContract.operations.size, 10);
+  assert.equal(deviceContract.operations.size, 11);
   for (const [id, { operation }] of deviceContract.operations)
     for (const [status, response] of Object.entries(operation.responses)) {
       const resolved = deviceContract.resolve(response);
@@ -137,12 +137,25 @@ test('cloud activation patch preserves the existing wire contract', async () => 
     [],
   );
 });
-test('CP-08 registers only the three fixed-account Sync response changes', async () => {
+test('CP-02 adds only device consumable intake to the device wire contract', async () => {
   const receipt = await checkBaselines();
-  assert.equal(receipt.currentContractVersion, '0.19.0');
-  assert.equal(receipt.status, 'APPROVED_BREAKING_UPGRADE');
+  assert.equal(receipt.currentContractVersion, '0.20.0');
+  assert.equal(receipt.status, 'COMPATIBLE');
+  const before = json('contracts/testing/baselines/0.19.0.json');
+  const after = json('contracts/testing/baselines/0.20.0.json');
+  assert.ok(after.rest.submitDeviceConsumableRequest);
+  delete after.rest.submitDeviceConsumableRequest;
+  assert.deepEqual({ ...after, contractVersion: before.contractVersion }, before);
+});
+
+test('CP-08 registers only the three fixed-account Sync response changes', () => {
+  const before = json('contracts/testing/baselines/0.18.0.json');
+  const after = json('contracts/testing/baselines/0.19.0.json');
+  const approvals = json('contracts/testing/baselines/compatibility-approvals-0.19.0.json');
+  const changes = compareBaselines(before, after);
+  enforceGovernance(changes, approvals, after, json('contracts/decisions/decision-register.json'));
   const schema = '/rest/syncDevice/responses/200/content/application/json/schema';
-  assert.deepEqual(receipt.approvedBreakingChanges, [
+  assert.deepEqual(changes, [
     { path: schema + '/allOf', kind: 'constraint-added' },
     { path: schema + '/properties/deviceUsers/items/properties/role', kind: 'closed-response-field-added' },
     { path: schema + '/properties/deviceUsersState', kind: 'closed-response-field-added' },
