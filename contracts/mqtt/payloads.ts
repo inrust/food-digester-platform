@@ -162,7 +162,7 @@ export interface NotificationPayload {
 
 export interface OtaData {
   version?: string;
-  packageType?: "APP" | "FIRMWARE";
+  packageType: "APP";
   downloadUrl?: string;
   sha256?: string;
   mandatory?: boolean;

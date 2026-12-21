@@ -51,6 +51,7 @@ import type { MediaCaptureTimeOrder, MediaListState } from '../pages/media/types
 import {
   cancelOtaCampaign,
   completeFirmwareUpload,
+  listAppUploads,
   createFirmwareUpload,
   createOtaCampaign,
   expandOtaCampaignBatch,
@@ -502,6 +503,7 @@ export function DeviceOperateController({
   );
 }
 export function OtaPackagesController({
+  initialModel,
   api,
   session,
   onNavigate,
@@ -509,6 +511,7 @@ export function OtaPackagesController({
   readonly api: ApiClient;
   readonly session: SessionSnapshot;
   readonly onNavigate: Navigate;
+  initialModel?: string;
 }) {
   const [filter, setFilter] = useState<PackageListFilter>({});
   const [packages, setPackages] = useState<OtaListState<FirmwarePackageView>>({ rows: null, loading: true });
@@ -527,6 +530,7 @@ export function OtaPackagesController({
   useEffect(() => {
     void load();
   }, [load]);
+  const listUploads = useCallback((id?: string) => listAppUploads(api, id), [api]);
   return (
     <OtaPackagesPage
       role={roleOf(session)}
@@ -542,18 +546,9 @@ export function OtaPackagesController({
         )
       }
       onCreateUploadSession={(input) => createFirmwareUpload(api, input)}
-      onUploadAndComplete={async (upload, file) => {
-        if (file.size !== upload.sizeBytes) throw new Error(translate('ui.b4f86a353327'));
-        const response = await fetch(upload.uploadUrl, {
-          method: 'PUT',
-          headers: { 'content-type': 'application/octet-stream' },
-          body: file,
-        });
-        if (!response.ok) throw new Error(translate('ui.e980062592b3') + ' ' + response.status + '\uFF09');
-        const result = await completeFirmwareUpload(api, upload.packageId);
-        await load();
-        return result;
-      }}
+      initialModel={initialModel ?? ''}
+      onListUploads={listUploads}
+      onComplete={(id) => completeFirmwareUpload(api, id)}
       onRefresh={() => void load()}
       onNavigate={onNavigate}
     />
@@ -601,7 +596,7 @@ export function OtaCampaignsController({
   useEffect(() => {
     void load();
     void Promise.all([
-      collectAllPages((cursor) => listFirmwarePackages(api, { status: 'VERIFIED' }, cursor)),
+      collectAllPages((cursor) => listFirmwarePackages(api, { status: 'VERIFIED', packageType: 'APP' }, cursor)),
       topology(api),
     ]).then(([verified, top]) => {
       setPackages(verified);

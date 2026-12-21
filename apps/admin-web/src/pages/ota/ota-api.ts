@@ -1,18 +1,20 @@
 import { translate } from '../../i18n/i18n.js';
 /**
- * FE-13 OTA API 装配（BE-OTA-01 固件包、BE-OTA-02 Campaign）。
+ * FE-13 OTA API 装配（BE-OTA-01 APP 升级包、BE-OTA-02 Campaign）。
  *
- * - createFirmwareUpload：声明元数据 + 签名，返回短期预签名上传 URL（900s 暂定）；
+ * - createFirmwareUpload：按型号和文件摘要匹配发布记录，按需返回直传地址；
  *   浏览器直传 S3 由容器装配（页面不持密钥/不生成 URL）；
- * - completeFirmwareUpload：对象/大小/SHA-256/签名/病毒扫描全过 → VERIFIED 不可变；
+ * - completeFirmwareUpload：固定上传版本并异步校验，轮询 listAppUploads 查询结果；
  * - createOtaCampaign：首批强制恰好 1 台（装配层本地守卫 + 服务端 400 兜底）；
- *   包必须 VERIFIED（坏包/未校验包不可建 Campaign）；
+ *   仅接受仍有发布授权的 VERIFIED APP；
  * - expandOtaCampaignBatch：普通批次最多 500 台；最终覆盖全部合格设备时传递 SuperAdmin 显式审批；
  * - pause/resume/cancel/retry 幂等回放；暂停/取消后不得产生新下发（BE-OTA-03 下发器只消费 RUNNING 的 PENDING）。
  */
 import type { ApiClient } from '../../api/http-client.js';
 import type {
   FirmwarePackageStatus,
+  AppUploadList,
+  UploadProgress,
   FirmwarePackageType,
   FirmwarePackageView,
   FirmwareUploadSessionCreate,
@@ -45,17 +47,25 @@ export async function createFirmwareUpload(
 ): Promise<FirmwareUploadSessionView> {
   const response = await api.request<{
     data: FirmwareUploadSessionView;
-  }>('/admin/ota/packages/upload-sessions', {
+  }>('/admin/ota/app-uploads', {
     method: 'POST',
     body: input,
   });
   return response.data;
 }
-export async function completeFirmwareUpload(api: ApiClient, packageId: string): Promise<FirmwarePackageView> {
-  const response = await api.request<{
-    data: FirmwarePackageView;
-  }>(`/admin/ota/packages/${encodeURIComponent(packageId)}/complete`, { method: 'POST' });
-  return response.data;
+export async function completeFirmwareUpload(api: ApiClient, sessionId: string) {
+  return (
+    await api.request<{ data: UploadProgress }>(`/admin/ota/app-uploads/${encodeURIComponent(sessionId)}/complete`, {
+      method: 'POST',
+    })
+  ).data;
+}
+export async function listAppUploads(api: ApiClient, sessionId?: string) {
+  return (
+    await api.request<{ data: AppUploadList }>('/admin/ota/app-uploads' + buildQuery({ sessionId }), {
+      cache: 'no-store',
+    })
+  ).data;
 }
 export interface PackageListFilter {
   readonly model?: string | null;
@@ -85,7 +95,7 @@ export async function getFirmwarePackage(api: ApiClient, packageId: string): Pro
 // ---------- OTA Campaign（BE-OTA-02） ----------
 export interface OtaCampaignCreateInput {
   readonly name: string;
-  /** 必须为 VERIFIED 包（坏包/未校验包不可建 Campaign）。 */
+  /** 仅允许授权有效的 VERIFIED APP。 */
   readonly packageId: string;
   /** 首批强制恰好 1 台（灰度）；装配层本地守卫，服务端 400 兜底。 */
   readonly deviceIds: readonly string[];

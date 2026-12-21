@@ -384,7 +384,14 @@ function AdminWebAppInner({ services }: { readonly services: AdminWebServices })
       page = <OtaCampaignsController api={services.api} session={session} onNavigate={navigate} />;
       break;
     case 'ota-packages':
-      page = <OtaPackagesController api={services.api} session={session} onNavigate={navigate} />;
+      page = (
+        <OtaPackagesController
+          initialModel={new URLSearchParams(location.search).get('model') ?? ''}
+          api={services.api}
+          session={session}
+          onNavigate={navigate}
+        />
+      );
       break;
     case 'media':
       page =

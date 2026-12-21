@@ -20,14 +20,19 @@ export const MAX_FIRMWARE_PACKAGE_SIZE_BYTES = 512 * 1024 * 1024;
 /** 对象存储读取端口（部署层接 S3 HeadObject + 流式 SHA-256）。 */
 export interface OtaPackageStorage {
   /** 对象存在性 + 实际大小；不存在返回 null。 */
-  readonly statObject: (key: string) => Promise<{ readonly sizeBytes: number } | null>;
+  readonly statObject: (key: string) => Promise<{ readonly sizeBytes: number; readonly objectVersion: string } | null>;
   /** 流式重算对象 SHA-256（小写 hex）；对象不存在返回 null。 */
-  readonly computeSha256: (key: string) => Promise<string | null>;
+  readonly computeSha256: (key: string, objectVersion: string) => Promise<string | null>;
 }
 
 /** 预签名上传 URL 签名器端口（部署层接 S3 presigned PUT）。 */
 export interface OtaUploadUrlSigner {
-  readonly signUpload: (input: { readonly key: string; readonly expiresAt: Date }) => Promise<string> | string;
+  readonly signUpload: (input: {
+    readonly sha256: string;
+    readonly sizeBytes: number;
+    readonly key: string;
+    readonly expiresAt: Date;
+  }) => Promise<string> | string;
 }
 
 /** model/version 合法字符（objectKey 组成部分，禁止路径分隔符与穿越）。 */

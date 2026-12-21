@@ -1,3 +1,4 @@
+import { approvedApp } from '@fdp/database';
 /**
  * BE-OTA-02 OTA Campaign 状态机与领域服务（框架无关）。
  *
@@ -88,12 +89,6 @@ const FIRST_BATCH_SIZE = 1 as const;
 const MAX_BATCH_DEVICE_COUNT = 500 as const;
 
 // ---------- 行类型与数据访问 ----------
-
-interface FirmwarePackageRow {
-  readonly id: string;
-  readonly model: string;
-  readonly status: string;
-}
 
 interface DeviceRow {
   readonly id: string;
@@ -338,13 +333,12 @@ export async function createOtaCampaign(
     throw otaCampaignValidationFailed('The first (canary) batch must contain exactly 1 device');
   }
 
-  // 坏包/未校验包不可建 Campaign（BE-OTA-01：可发布 = VERIFIED）
-  const pkg = (await firmwarePackages(deps.client).findFirst({
-    where: { id: input.packageId },
-  })) as unknown as FirmwarePackageRow | null;
-  if (!pkg) throw otaCampaignNotFound();
-  if (pkg.status !== 'VERIFIED') {
-    throw otaCampaignValidationFailed('The firmware package is not VERIFIED');
+  // 仅已校验且发布授权仍有效的 APP 可以创建任务
+  const pkg = await approvedApp(deps.client, input.packageId);
+  if (!pkg) {
+    if (!(await firmwarePackages(deps.client).findFirst({ where: { id: input.packageId } })))
+      throw otaCampaignNotFound();
+    throw otaCampaignValidationFailed('A VERIFIED APP with active release authorization is required');
   }
   await assertEligibleDevices(deps.client, pkg.model, deviceIds, now);
 
@@ -435,6 +429,7 @@ export async function expandOtaCampaignBatch(
     where: { id: campaignId },
   })) as unknown as OtaCampaignRow | null;
   if (!campaign) throw otaCampaignNotFound();
+  await checkCampaignApp(deps, campaign);
   if (campaign.status !== 'RUNNING') {
     throw otaCampaignConflict(`The campaign is ${campaign.status}; only RUNNING campaigns can be expanded`);
   }
@@ -538,6 +533,10 @@ export async function expandOtaCampaignBatch(
 
 // ---------- 暂停 / 恢复 ----------
 
+async function checkCampaignApp(deps: OtaCampaignDeps, campaign: OtaCampaignRow) {
+  const pkg = await approvedApp(deps.client, campaign.packageId);
+  if (!pkg || pkg.model !== campaign.targetModel) throw otaCampaignConflict('APP_RELEASE_UNAVAILABLE');
+}
 async function transitionCampaign(
   deps: OtaCampaignDeps,
   actor: ActorContext,
@@ -551,6 +550,7 @@ async function transitionCampaign(
     where: { id: campaignId },
   })) as unknown as OtaCampaignRow | null;
   if (!campaign) throw otaCampaignNotFound();
+  if (to === 'RUNNING') await checkCampaignApp(deps, campaign);
   if (campaign.status === to) return toCampaignView(campaign); // 幂等回放
   if (campaign.status !== from) {
     throw otaCampaignConflict(`The campaign is ${campaign.status}; only ${from} campaigns can transition to ${to}`);
@@ -714,6 +714,7 @@ export async function retryOtaCampaignFailures(
     where: { id: campaignId },
   })) as unknown as OtaCampaignRow | null;
   if (!campaign) throw otaCampaignNotFound();
+  await checkCampaignApp(deps, campaign);
   if (campaign.status !== 'RUNNING') {
     throw otaCampaignConflict(`The campaign is ${campaign.status}; only RUNNING campaigns can retry failures`);
   }

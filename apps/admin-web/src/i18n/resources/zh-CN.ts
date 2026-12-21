@@ -501,7 +501,7 @@ export const ZH_CN: Readonly<Record<string, string>> = {
   'menu.contract-new': '新建合约',
   'menu.contract-detail': '合约详情',
   'menu.ota-campaigns': 'OTA 升级',
-  'menu.ota-packages': '固件包管理',
+  'menu.ota-packages': 'APP 升级包管理',
   'menu.login': '登录',
   'menu.forbidden': '无权访问',
 

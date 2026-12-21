@@ -1,3 +1,4 @@
+import { approvedApp } from '@fdp/database';
 import type { ClientCertIdentity, DeviceAuthContext } from '@fdp/auth';
 import { AuthError, verifyDeviceCertificate } from '@fdp/auth';
 import type { DbClient } from '@fdp/database';
@@ -5,7 +6,11 @@ import { mapDbErrorToHttp, withTransaction } from '@fdp/database';
 import { hashOtaDownloadToken } from './dispatch-store.js';
 
 export interface OtaObjectUrlSigner {
-  signDownload(input: { readonly key: string; readonly expiresAt: Date }): Promise<string> | string;
+  signDownload(input: {
+    readonly objectVersion: string;
+    readonly key: string;
+    readonly expiresAt: Date;
+  }): Promise<string> | string;
 }
 
 export class OtaDownloadError extends Error {
@@ -70,16 +75,26 @@ export async function redeemOtaDownloadGrant(
   if (!campaign || campaign.status !== 'RUNNING' || campaign.packageId !== initial.packageId) {
     throw new OtaDownloadError('FORBIDDEN', 403, 'Campaign is not eligible for download');
   }
-  const pkg = (await delegate(deps.client, 'firmwarePackage').findFirst({ where: { id: initial.packageId } })) as {
-    s3Key: string;
-    status: string;
-  } | null;
-  if (!pkg || pkg.status !== 'VERIFIED')
-    throw new OtaDownloadError('FORBIDDEN', 403, 'Package is not eligible for download');
+  const pkg = await approvedApp(deps.client, initial.packageId);
+  if (!pkg?.objectVersion) throw new OtaDownloadError('FORBIDDEN', 403, 'Package is not eligible for download');
 
-  const location = await deps.objectUrlSigner.signDownload({ key: pkg.s3Key, expiresAt: initial.expiresAt });
-  const consumed = await withTransaction(deps.client, async (tx) =>
-    delegate(tx, 'otaDownloadGrant').updateMany({
+  const location = await deps.objectUrlSigner.signDownload({
+    objectVersion: pkg.objectVersion,
+    key: pkg.s3Key,
+    expiresAt: initial.expiresAt,
+  });
+  const consumed = await withTransaction(deps.client, async (tx) => {
+    // The object HEAD and presign calls run outside the transaction. Recheck authorization after I/O.
+    const current = await approvedApp(tx, initial.packageId);
+    if (
+      !current ||
+      current.objectVersion !== pkg.objectVersion ||
+      current.s3Key !== pkg.s3Key ||
+      current.sha256 !== pkg.sha256
+    )
+      throw new OtaDownloadError('FORBIDDEN', 403, 'Package is no longer eligible for download');
+    const usedAt = deps.now?.() ?? new Date();
+    return delegate(tx, 'otaDownloadGrant').updateMany({
       where: {
         tokenHash,
         targetId: input.targetId,
@@ -87,11 +102,11 @@ export async function redeemOtaDownloadGrant(
         packageId: initial.packageId,
         usedAt: null,
         revokedAt: null,
-        expiresAt: { gt: now },
+        expiresAt: { gt: usedAt },
       },
-      data: { usedAt: now },
-    }),
-  );
+      data: { usedAt },
+    });
+  });
   if (consumed.count !== 1) throw new OtaDownloadError('CONFLICT', 409, 'Download grant was already consumed');
   return { location, expiresAt: initial.expiresAt.toISOString() };
 }

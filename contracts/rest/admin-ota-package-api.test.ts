@@ -32,7 +32,7 @@ function collectRefs(node: unknown, out: string[] = []): string[] {
 
 test('端点齐备且 CognitoJwt 认证：上传会话/complete/列表/详情', () => {
   assert.equal(doc.openapi, '3.1.0');
-  const create = doc.paths['/api/v1/admin/ota/packages/upload-sessions'].post;
+  const create = doc.paths['/api/v1/admin/ota/app-uploads'].post;
   assert.ok(create, '缺少上传会话端点');
   assert.equal(create.operationId, 'createFirmwareUpload');
   assert.deepEqual(create.security, [{ CognitoJwt: [] }]);
@@ -40,11 +40,11 @@ test('端点齐备且 CognitoJwt 认证：上传会话/complete/列表/详情', 
     assert.ok(create.responses[code], `上传会话缺少响应码 ${code}`);
   }
 
-  const complete = doc.paths['/api/v1/admin/ota/packages/{packageId}/complete'].post;
+  const complete = doc.paths['/api/v1/admin/ota/app-uploads/{sessionId}/complete'].post;
   assert.ok(complete, '缺少 complete 端点');
   assert.equal(complete.operationId, 'completeFirmwareUpload');
   assert.deepEqual(complete.security, [{ CognitoJwt: [] }]);
-  for (const code of ['200', '400', '401', '403', '404', '409']) {
+  for (const code of ['202', '400', '401', '403', '404', '409']) {
     assert.ok(complete.responses[code], `complete 缺少响应码 ${code}`);
   }
 
@@ -57,33 +57,25 @@ test('端点齐备且 CognitoJwt 认证：上传会话/complete/列表/详情', 
   assert.ok(detail.responses['404'], '详情缺少 404');
 });
 
-test('packageType/sha256 与 CT-03 OTA Schema 一致；创建字段封闭且签名必填', () => {
-  // packageType 枚举与 MQTT OTA Schema 完全一致
-  const mqttPackageType = otaMqtt.properties.data.properties.packageType.enum;
-  assert.deepEqual(doc.components.schemas.FirmwarePackageType.enum, mqttPackageType);
-  // sha256 模式与 MQTT OTA Schema 一致
-  assert.equal(
-    doc.components.schemas.FirmwareUploadSessionCreate.properties.sha256.pattern,
-    otaMqtt.properties.data.properties.sha256.pattern,
-  );
-
+test('APP 创建字段封闭，签名及类型仅由服务端确定。历史固件可读', () => {
+  assert.deepEqual(otaMqtt.properties.data.properties.packageType.enum, ['APP']);
+  assert.deepEqual(doc.components.schemas.FirmwarePackageType.enum, ['APP', 'FIRMWARE']);
   const create = doc.components.schemas.FirmwareUploadSessionCreate;
   assert.equal(create.additionalProperties, false);
-  assert.deepEqual(create.required, ['model', 'version', 'packageType', 'sizeBytes', 'sha256', 'signature']);
-  assert.equal(create.properties.sizeBytes.minimum, 1);
-  // model/version 禁止路径字符（objectKey 服务端生成，防路径穿越）
-  assert.ok(create.properties.model.pattern.includes('[A-Za-z0-9._-]'));
-  assert.ok(create.properties.version.pattern.includes('[A-Za-z0-9._-]'));
+  assert.deepEqual(create.required, ['model', 'sizeBytes', 'sha256', 'requestId']);
+  assert.deepEqual(Object.keys(create.properties), create.required);
+  assert.equal(create.properties.sizeBytes.maximum, 536870912);
+  assert.equal(doc.paths['/api/v1/admin/ota/app-uploads'].get.operationId, 'listAppUploads');
 });
 
-test('状态机封闭：UPLOADED/VERIFIED/RETIRED；可发布=VERIFIED；视图不泄露信任根', () => {
+test('状态机封闭：UPLOADED/VERIFIED/RETIRED；发布资格独立于历史状态；视图不泄露信任根', () => {
   assert.deepEqual(doc.components.schemas.FirmwarePackageStatus.enum, ['UPLOADED', 'VERIFIED', 'RETIRED']);
 
   const session = doc.components.schemas.FirmwareUploadSessionView;
   assert.equal(session.additionalProperties, false);
-  assert.deepEqual(session.properties.status.enum, ['UPLOADED'], '会话创建后固定 UPLOADED');
+  assert.deepEqual(session.properties.status.enum, ['WAITING', 'VERIFYING', 'SUCCEEDED', 'FAILED', 'EXPIRED']);
   assert.equal(session.properties.uploadUrl.pattern, '^https://', '预签名 URL 必须 https');
-  for (const field of ['objectKey', 'uploadUrl', 'uploadUrlExpiresAt']) {
+  for (const field of ['sessionId', 'uploadUrl', 'expiresAt', 'versionCode', 'applicationId']) {
     assert.ok(session.required.includes(field), `会话视图缺少 ${field}`);
   }
 

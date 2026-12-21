@@ -690,7 +690,7 @@ test('FE-13：选择固件文件/同步更新跳转受控 OTA 页；无 ota:read
   const { calls, unmount } = renderPage();
   await user.click(screen.getByTestId('goto-ota-packages'));
   await user.click(screen.getByTestId('goto-ota-campaigns'));
-  assert.deepEqual(calls.navigated, ['/ota/packages', '/ota/campaigns']);
+  assert.deepEqual(calls.navigated, ['/ota/packages?model=FD-100', '/ota/campaigns']);
   unmount();
 
   // CustomerAdmin 无 ota:read：入口不展示且说明原因（路由守卫与后端兜底）

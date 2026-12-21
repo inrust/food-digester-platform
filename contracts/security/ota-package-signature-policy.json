@@ -1,33 +1,46 @@
 {
-  "policyVersion": "1.0.0",
-  "updatedAt": "2026-09-09T02:07:15Z",
-  "x-decision-versions": ["DEC-022@1.0.0"],
+  "policyVersion": "2.0.0",
+  "updatedAt": "2026-12-21T09:00:00Z",
+  "x-decision-versions": ["DEC-022@2.0.0"],
   "status": "frozen",
-  "description": "DEC-022 冻结 OTA 固件包签名策略：服务端强制使用 AWS KMS 非对称 RSA-2048 密钥执行 RSASSA_PKCS1_V1_5_SHA_256 验签，签名以 base64 编码；规范载荷固定覆盖 model+version+packageType+sha256，信任根由部署环境 KMS Key ARN 带外注入，禁止上传方指定信任根。",
+  "description": "仅独立 APK。受控作业生成发布记录，服务端校验签名并绑定不可变对象版本。",
   "verification": {
     "serverSide": true,
     "failClosed": true,
     "consumers": ["BE-OTA-01"],
-    "note": "固件包必须经服务端验签才能进入可发布（VERIFIED）状态；验签任一环节（对象/大小/Hash/签名）失败一律拒绝（失败关闭），不得跳过或降级为仅 Hash 校验。"
+    "note": "APP 入库要求服务端核对指定对象版本、大小、摘要和发布授权签名。任一检查失败即拒绝。发布时重新确认授权有效。"
   },
   "payload": {
-    "fields": ["model", "version", "packageType", "sha256"],
+    "fields": [
+      "format",
+      "id",
+      "environment",
+      "keyId",
+      "model",
+      "packageType",
+      "applicationId",
+      "version",
+      "versionCode",
+      "sizeBytes",
+      "sha256",
+      "certificateSha256"
+    ],
     "consumers": ["BE-OTA-01"],
-    "note": "签名覆盖的规范载荷字段与顺序固定为 model+version+packageType+sha256：防型号/版本错配包被重签名混用（型号不匹配即签名不匹配）。具体序列化格式随签名算法一同冻结。"
+    "note": "FDP-OTA-APP-v2。按字段顺序将类型化值编码为 UTF-8 的紧凑 JSON 数组，类型固定 APP，两个摘要均用小写十六进制。"
   },
   "signature": {
     "algorithm": "RSASSA_PKCS1_V1_5_SHA_256",
-    "trustRoot": "AWS_KMS_ASYMMETRIC_SIGNING_KEY",
+    "trustRoot": "PROJECT_RSA_PUBLIC_KEY",
     "encoding": "base64",
     "consumers": ["BE-OTA-01"],
-    "note": "DEC-022：AWS KMS RSA-2048 非对称密钥，SigningAlgorithm=RSASSA_PKCS1_V1_5_SHA_256，签名以 base64 编码；运行时使用环境绑定 KMS Key ARN 执行 Verify。"
+    "note": "独立发布作业使用 RSA-2048 PKCS#1 v1.5 SHA-256，Base64 编码。平台只持有受信任公钥。"
   },
   "trust": {
     "rootDistribution": "out-of-band",
     "embeddedTrustRootAllowed": false,
     "consumers": ["BE-OTA-01"],
-    "note": "信任根带外分发（部署配置/KMS），禁止从上传请求或包内元数据获取信任根；API 响应、日志与审计不输出信任根材料。"
+    "note": "部署配置绑定环境、密钥编号、型号、应用包名及 Android 签名证书摘要。上传请求无权指定信任材料。"
   },
   "pendingParameters": [],
-  "frozenUpgradePath": "算法、编码、信任根类型或规范载荷变更必须提升 DEC-022 和本策略版本，同步 KMS adapter、固定测试向量、设备端验签及目标 AWS 验收。"
+  "frozenUpgradePath": "载荷或密钥策略变更必须提升 DEC-022 和本策略版本并同步回归。"
 }

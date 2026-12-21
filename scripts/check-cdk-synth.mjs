@@ -90,6 +90,7 @@ export function findCmdOtaDeliveryErrors(templates) {
     commandPublisher: findFunction('-command-publisher'),
     commandTimeout: findFunction('-command-timeout'),
     otaDispatcher: findFunction('-ota-dispatcher'),
+    appVerifier: findFunction('-app-verifier'),
     adminApi: findFunction('-api'),
     deviceApi: findFunction('-device-api-handler'),
   };
@@ -100,13 +101,14 @@ export function findCmdOtaDeliveryErrors(templates) {
     commandPublisher: functions.commandPublisher,
     commandTimeout: functions.commandTimeout,
     otaDispatcher: functions.otaDispatcher,
+    appVerifier: functions.appVerifier,
   })) {
     if (entry && !entry.resource.Properties?.Environment?.Variables?.DB_SECRET_ARN) {
       errors.push(`CMD/OTA Worker 数据库配置缺失: ${name}`);
     }
   }
 
-  for (const suffix of ['-command-publisher', '-command-timeout', '-ota-dispatcher']) {
+  for (const suffix of ['-command-publisher', '-command-timeout', '-ota-dispatcher', '-app-verifier']) {
     const rule = templates
       .flatMap((template) => resourcesOfType(template, 'AWS::Events::Rule').map(([, resource]) => resource))
       .find((resource) => String(resource.Properties?.Name ?? '').endsWith(suffix));
@@ -132,6 +134,7 @@ export function findCmdOtaDeliveryErrors(templates) {
     commandPublisher: functions.commandPublisher,
     commandTimeout: functions.commandTimeout,
     otaDispatcher: functions.otaDispatcher,
+    appVerifier: functions.appVerifier,
   })) {
     requireStatement(entry, `${name} Secrets Manager database access`, (s) =>
       actionsOf(s).includes('secretsmanager:GetSecretValue'),
@@ -148,9 +151,9 @@ export function findCmdOtaDeliveryErrors(templates) {
     (s) => actionsOf(s).includes('s3:PutObject') && containsResource(s, 'Ota'),
   );
   requireStatement(
-    functions.adminApi,
-    'Admin API KMS Verify',
-    (s) => actionsOf(s).includes('kms:Verify') && containsResource(s, 'OtaSigningKey'),
+    functions.appVerifier,
+    'APP verifier S3',
+    (s) => actionsOf(s).some((a) => a?.startsWith('s3:GetObject')) && containsResource(s, 'Ota'),
   );
   requireStatement(
     functions.deviceApi,

@@ -117,6 +117,25 @@ describe('createOutboxPublisher（BE-ARC-01）', () => {
     await prisma.outboxEvent.update({ where: { id: notification.id }, data: { status: 'FAILED' } });
   });
 
+  test('历史 OTA 通知缺少有效目标，重放不会发出设备消息', async () => {
+    await prisma.outboxEvent.create({
+      data: {
+        eventType: 'OTA_AVAILABLE',
+        aggregateType: 'ota_target',
+        aggregateId: 'old-target',
+        payload: {
+          topic: 'bnx/device/legacy-001/notification',
+          data: { type: 'OTA_AVAILABLE', action: 'AWAIT_OTA_MESSAGE' },
+        },
+      },
+    });
+    const mqtt = new RecordingMqttSender();
+    const batch = await createNotificationPublisher({ client: prisma, sender: mqtt }).publishPendingBatch();
+    assert.equal(batch.claimed, 1);
+    assert.equal(batch.failed, 1);
+    assert.equal(batch.published, 0);
+    assert.equal(mqtt.published.length, 0);
+  });
   test('CERTIFICATE_ROTATION_REQUIRED 从事务 Outbox 发布到唯一设备 Notification Topic', async () => {
     seqCounter += 1;
     const deviceId = `dev-pub-cert-${seqCounter}`;

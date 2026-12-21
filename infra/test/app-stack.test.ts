@@ -338,13 +338,13 @@ describe('验收：IAM 最小权限', () => {
     }
   });
 
-  test('20 个 Lambda 使用各自独立执行角色', () => {
+  test('21 个 Lambda 使用各自独立执行角色', () => {
     const fns = Object.values(resourcesOfType(template, 'AWS::Lambda::Function')).filter((f) =>
       String(f.Properties.FunctionName ?? '').startsWith('fdp-test-'),
     );
-    assert.equal(fns.length, 20);
+    assert.equal(fns.length, 21);
     const roles = new Set(fns.map((f) => JSON.stringify(f.Properties.Role)));
-    assert.equal(roles.size, 20);
+    assert.equal(roles.size, 21);
   });
 
   test('P0 生产组合根与既有 API/sweeper 使用真实资产包而非内联 501 占位代码', () => {
@@ -364,6 +364,7 @@ describe('验收：IAM 最小权限', () => {
       'fdp-test-esg-export',
       'fdp-test-command-publisher',
       'fdp-test-command-timeout',
+      'fdp-test-app-verifier',
       'fdp-test-ota-dispatcher',
       'fdp-test-onboarding-api-handler',
       'fdp-test-onboarding-provisioning',
@@ -396,6 +397,7 @@ describe('验收：IAM 最小权限', () => {
       'fdp-test-command-publisher': 1,
       'fdp-test-command-timeout': 1,
       'fdp-test-ota-dispatcher': 1,
+      'fdp-test-app-verifier': 1,
       'fdp-test-onboarding-provisioning': 1,
       'fdp-test-onboarding-api-handler': 2,
       'fdp-test-device-api-handler': 6,
@@ -408,9 +410,20 @@ describe('验收：IAM 最小权限', () => {
     }
     assert.equal(
       Object.values(expected).reduce((sum, value) => sum + value, 0),
-      32,
+      33,
     );
-    assert.equal(32 * 2, 64);
+    assert.equal(
+      Object.entries(expected).reduce(
+        (n, [name, c]) =>
+          n +
+          c *
+            Number(
+              fns.find((f) => f.Properties.FunctionName === name)?.Properties.Environment.Variables.FDP_DB_POOL_MAX,
+            ),
+        0,
+      ),
+      64,
+    );
     const archive = fns.find((candidate) => candidate.Properties.FunctionName === 'fdp-test-archive');
     assert.isDefined(archive);
     assert.isUndefined(archive.Properties.ReservedConcurrentExecutions, '不访问数据库的 Archive 不占数据库并发预算');
@@ -559,7 +572,8 @@ describe('验收：数据库凭据与消息管线', () => {
 
   test('Ingress/Archive/Replay 主队列配置 DLQ，全部队列 KMS 加密', () => {
     const queues = Object.values(resourcesOfType(template, 'AWS::SQS::Queue'));
-    assert.equal(queues.length, 13);
+    assert.equal(queues.length, 14);
+    assert.isTrue(queues.some((q) => q.Properties.QueueName === 'fdp-test-app-verifier-dlq'));
     assert.isTrue(queues.some((q) => q.Properties.QueueName === 'fdp-test-license-expiry-dlq'));
     for (const queue of queues) {
       assert.isDefined(queue.Properties.KmsMasterKeyId, `队列 ${queue.Properties.QueueName} 未配置 KMS 加密`);
@@ -594,7 +608,7 @@ describe('验收：数据库凭据与消息管线', () => {
     for (const esm of esms) {
       assert.equal(esm.Properties.FunctionResponseTypes?.[0], 'ReportBatchItemFailures');
     }
-    template.resourceCountIs('AWS::Events::Rule', 15);
+    template.resourceCountIs('AWS::Events::Rule', 16);
     const rules = Object.values(resourcesOfType(template, 'AWS::Events::Rule'));
     const expiry = rules.find((r) => r.Properties.Name === 'fdp-test-license-expiry')!.Properties;
     const command = rules.find((r) => r.Properties.Name === 'fdp-test-command-timeout')!.Properties;
@@ -605,7 +619,12 @@ describe('验收：数据库凭据与消息管线', () => {
     assert.isUndefined(command.Targets[0].Input);
     assert.isDefined(expiry.Targets[0].DeadLetterConfig.Arn);
     assert.notDeepEqual(expiry.Targets[0].DeadLetterConfig, command.Targets[0].DeadLetterConfig);
-    for (const name of ['fdp-test-command-publisher', 'fdp-test-command-timeout', 'fdp-test-ota-dispatcher']) {
+    for (const name of [
+      'fdp-test-command-publisher',
+      'fdp-test-command-timeout',
+      'fdp-test-ota-dispatcher',
+      'fdp-test-app-verifier',
+    ]) {
       template.hasResourceProperties('AWS::Events::Rule', {
         Name: name,
         ScheduleExpression: 'rate(1 minute)',
@@ -731,6 +750,10 @@ describe('Cognito 与应用配置输出', () => {
     assert.isDefined(otaDispatcherFn);
     assert.isDefined(otaDispatcherFn.Properties.Environment.Variables.DEVICE_API_BASE_URL);
     assert.isUndefined(otaDispatcherFn.Properties.Environment.Variables.OTA_BUCKET_NAME);
+    const consumers = fns.filter((f) => f.Properties.Environment?.Variables?.OTA_APP_TRUST_JSON !== undefined);
+    assert.lengthOf(consumers, 5);
+    assert.isFalse(JSON.stringify(fns).includes('OTA_SIGNING_KEY_ARN'));
+    assert.isFalse(JSON.stringify(fns).includes('OTA_PRIVATE_KEY'));
     const ingestionFn = fns.find((f) => f.Properties.FunctionName === 'fdp-test-ingestion');
     assert.isDefined(ingestionFn);
     for (const key of [
@@ -812,7 +835,7 @@ describe('Cognito 与应用配置输出', () => {
     assert.notEqual(admin.Resource, '*');
   });
 
-  test('KMS：数据/证书包 Key 启用轮换；OTA 使用独立 RSA-2048 SIGN_VERIFY 信任根', () => {
+  test('KMS：数据/证书包 Key 启用轮换；保留历史 OTA Key，新 APP 不依赖 KMS 验签', () => {
     const keys = Object.values(resourcesOfType(template, 'AWS::KMS::Key'));
     assert.equal(keys.length, 3);
     assert.equal(keys.filter((key) => key.Properties.EnableKeyRotation === true).length, 2);

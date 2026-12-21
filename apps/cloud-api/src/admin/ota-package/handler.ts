@@ -1,15 +1,4 @@
-/**
- * BE-OTA-01 Firmware Package API Handler（框架无关）。
- *
- * 接线：AUTH-01 withAuthorization（写操作 ota:write = PlatformSuperAdmin/PlatformOperator；
- * 查询 ota:read = +Auditor；Customer 角色无 OTA 权限 → 403）→ Service。路由：
- * - POST /api/v1/admin/ota/packages/upload-sessions        创建上传会话（201；重复 → 409）
- * - POST /api/v1/admin/ota/packages/{packageId}/complete   上传后校验 → VERIFIED（不可变）
- * - GET  /api/v1/admin/ota/packages                        列表（筛选 + 键集游标分页；可发布 = VERIFIED）
- * - GET  /api/v1/admin/ota/packages/{packageId}            详情
- * 功能边界：不实现设备端验签、安装和回滚。
- * 响应契约对齐 CT-05：data + meta{requestId,timestamp}；错误 {error{code,message,requestId}}。
- */
+/** APP 单文件上传与只读历史包查询。 */
 import { AuthError, withAuthorization } from '@fdp/auth';
 import type { ActorContext } from '@fdp/auth';
 import { mapDbErrorToHttp } from '@fdp/database';
@@ -20,6 +9,7 @@ import {
   createFirmwareUploadSession,
   getFirmwarePackage,
   listFirmwarePackages,
+  listAppUploads,
 } from './service.js';
 import type { OtaPackageDeps } from './service.js';
 
@@ -28,6 +18,7 @@ export type AdminOtaPackageHandlerDeps = OtaPackageDeps;
 export interface AdminOtaPackageHandlers {
   createUploadSession(req: AdminHttpRequest): Promise<AdminHttpResponse>;
   completeUpload(req: AdminHttpRequest): Promise<AdminHttpResponse>;
+  listUploads(req: AdminHttpRequest): Promise<AdminHttpResponse>;
   listPackages(req: AdminHttpRequest): Promise<AdminHttpResponse>;
   getPackage(req: AdminHttpRequest): Promise<AdminHttpResponse>;
 }
@@ -74,21 +65,23 @@ export function createAdminOtaPackageHandlers(deps: AdminOtaPackageHandlerDeps):
 
   const create = withAuthorization<AdminHttpRequest, AdminHttpResponse>({ permission: 'ota:write' }, async (req) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
+    if (Object.keys(body).some((k) => !['model', 'sizeBytes', 'sha256', 'requestId'].includes(k)))
+      throw otaValidationFailed('APP_UPLOAD_ONLY');
     if (typeof body.sizeBytes !== 'number') throw otaValidationFailed('sizeBytes is required');
     const view = await createFirmwareUploadSession(deps, req.actor as ActorContext, {
       model: requireString(body, 'model'),
-      version: requireString(body, 'version'),
-      packageType: requireString(body, 'packageType'),
+      requestId: requireString(body, 'requestId'),
       sizeBytes: body.sizeBytes,
       sha256: requireString(body, 'sha256'),
-      signature: requireString(body, 'signature'),
     });
     return { status: 201, body: { data: view, meta: meta(req) } };
   });
 
   const complete = withAuthorization<AdminHttpRequest, AdminHttpResponse>({ permission: 'ota:write' }, async (req) => {
-    const view = await completeFirmwareUpload(deps, req.actor as ActorContext, requirePackageId(req));
-    return { status: 200, body: { data: view, meta: meta(req) } };
+    const sessionId = req.params?.sessionId;
+    if (!sessionId) throw otaValidationFailed('sessionId is required');
+    const view = await completeFirmwareUpload(deps, req.actor as ActorContext, sessionId);
+    return { status: 202, body: { data: view, meta: meta(req) } };
   });
 
   const list = withAuthorization<AdminHttpRequest, AdminHttpResponse>({ permission: 'ota:read' }, async (req) => {
@@ -122,6 +115,12 @@ export function createAdminOtaPackageHandlers(deps: AdminOtaPackageHandlerDeps):
   return {
     createUploadSession: wrap(create),
     completeUpload: wrap(complete),
+    listUploads: wrap(
+      withAuthorization<AdminHttpRequest, AdminHttpResponse>({ permission: 'ota:write' }, async (req) => ({
+        status: 200,
+        body: { data: await listAppUploads(deps, req.actor as ActorContext, req.query?.sessionId), meta: meta(req) },
+      })),
+    ),
     listPackages: wrap(list),
     getPackage: wrap(get),
   };

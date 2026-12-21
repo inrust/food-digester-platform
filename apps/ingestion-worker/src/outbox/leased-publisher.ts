@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { DbClient } from '@fdp/database';
 
+/** 业务状态已永久失效，记录失败且不再重试。 */
+export class ObsoleteOutboxEvent extends Error {}
+
 export interface PublishBatchResult {
   /** 本轮成功取得租约的事件数。 */
   readonly claimed: number;
@@ -101,7 +104,7 @@ export function createLeasedOutboxPublisher(deps: LeasedPublisherDeps): {
         try {
           await deps.send(candidate);
         } catch (error) {
-          const terminal = attempts >= maxAttempts;
+          const terminal = error instanceof ObsoleteOutboxEvent || attempts >= maxAttempts;
           const lastError = (error instanceof Error ? error.message : String(error)).slice(0, MAX_ERROR_LENGTH);
           const result = await outbox.updateMany({
             where: { id: candidate.id, status: 'PENDING', leaseToken: token },

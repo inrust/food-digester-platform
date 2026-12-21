@@ -1,6 +1,6 @@
 {
-  "registerVersion": "1.40.0",
-  "updatedAt": "2026-11-11T00:00:00Z",
+  "registerVersion": "1.41.0",
+  "updatedAt": "2026-12-21T09:00:00Z",
   "sourceDocuments": [
     {
       "tier": 1,
@@ -732,13 +732,13 @@
     },
     {
       "id": "DEC-022",
-      "version": "1.0.0",
+      "version": "2.0.0",
       "status": "frozen",
-      "title": "OTA 固件包签名与信任根",
-      "conflict": "OTA 固件包签名算法、编码、信任根和规范载荷未冻结，失败关闭使任何固件包都无法进入 VERIFIED。",
-      "provisionalValue": "使用 AWS KMS 非对称 RSA-2048 SIGN_VERIFY 密钥，SigningAlgorithm=RSASSA_PKCS1_V1_5_SHA_256，签名按 base64 编码。规范载荷为 FDP-OTA-SIG-v1 版本行，依次拼接 model、version、packageType、sha256（小写 hex）。KMS Key ARN 由部署环境注入，禁止从请求或固件元数据接受信任根。",
-      "approver": "业务方（本次 P0 整改指令）",
-      "approvedAt": "2026-09-09T02:07:15Z",
+      "title": "OTA 仅支持 APP 及独立发布授权",
+      "conflict": "人工输入签名、版本和摘要容易造成错配。设备下发仅支持独立 Android APK。",
+      "provisionalValue": "FDP-OTA-APP-v2，受控构建作业核验 APK 并签发版本记录。平台使用带外配置的 RSA-2048 公钥和 SHA-256 强制验证。新消息必须声明 APP，历史 FIRMWARE 只读。",
+      "approver": "项目方（单文件上传与仅支持 APP 方案审核通过）",
+      "approvedAt": "2026-12-21T09:00:00Z",
       "blockingTasks": ["BE-OTA-01", "BE-OTA-02", "BE-OTA-03", "QA-02"],
       "affectedModules": ["BE-OTA", "SEC", "IAC", "QA"],
       "sourceRefs": ["device-cloud-communication-design", "aws-key-solutions", "aws-implementation-plan"],
@@ -748,6 +748,12 @@
           "at": "2026-09-09T02:07:15Z",
           "by": "业务方（本次 P0 整改指令）",
           "note": "按 CMD/OTA 全面复盘 P0 整改建议冻结 KMS RSA-2048、RSASSA_PKCS1_V1_5_SHA_256、base64、固定规范载荷和带外信任根。"
+        },
+        {
+          "version": "2.0.0",
+          "at": "2026-12-21T09:00:00Z",
+          "by": "项目方",
+          "note": "批准仅 APP、单个 APK 上传、独立发布登记及公钥验签的本地开发，停止 FIRMWARE 新业务。未批准部署。"
         }
       ]
     },

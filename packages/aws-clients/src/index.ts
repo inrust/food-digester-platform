@@ -38,13 +38,8 @@ export { createCognitoAdminPort } from './cognito-admin.js';
 export type { CognitoAdminConfig, CognitoAdminPort } from './cognito-admin.js';
 export { createS3ActivityExportPorts } from './s3-activity-export.js';
 export type { ActivityExportAwsPorts, S3ActivityExportConfig } from './s3-activity-export.js';
-export {
-  createKmsFirmwareSignatureVerifier,
-  createOtaFirmwareS3Ports,
-  OTA_FIRMWARE_SIGNATURE_ALGORITHM,
-  OTA_FIRMWARE_TRUST_ROOT,
-} from './ota-firmware.js';
-export type { KmsFirmwareSignatureVerifierConfig, OtaFirmwareS3Config, OtaFirmwareS3Ports } from './ota-firmware.js';
+export { createOtaFirmwareS3Ports } from './ota-firmware.js';
+export type { OtaFirmwareS3Config, OtaFirmwareS3Ports } from './ota-firmware.js';
 
 export { deviceCertificateMetadata } from './device-certificate-metadata.js';
 

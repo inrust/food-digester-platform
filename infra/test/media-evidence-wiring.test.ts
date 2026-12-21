@@ -46,5 +46,5 @@ test('IMG-12 minute worker has a real asset, separate schedule/DLQ and bounded D
   expect(actions).toContain('secretsmanager:GetSecretValue');
   expect(actions.some((a: string) => /^(iot:|s3:|sqs:)/.test(a))).toBe(false);
   expect(statements.filter((s: any) => JSON.stringify(s.Resource).includes('LiveImagePayload'))).toHaveLength(0);
-  expect(databaseCapacity(true, true)).toMatchObject({ steadyConnections: 46, required: 64, headroom: 6 });
+  expect(databaseCapacity(true, true)).toMatchObject({ steadyConnections: 47, required: 65, headroom: 5 });
 }, 60000);

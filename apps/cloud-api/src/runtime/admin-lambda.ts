@@ -175,6 +175,18 @@ export function createAdminRoute(event: ApiGatewayAdminEvent, routes: AdminOnboa
         params: { ...(request.params ?? {}), jobId: decodeURIComponent(matched.params.jobId as string) },
       });
     }
+    if (method === 'POST' && /^\/api\/v1\/admin\/ota\/packages\/(?:upload-sessions|[^/]+\/complete)\/?$/.test(path)) {
+      return {
+        status: 410,
+        body: {
+          error: {
+            code: 'NOT_FOUND',
+            message: 'Legacy upload retired. Use APP uploads at /api/v1/admin/ota/app-uploads.',
+            requestId: request.requestId,
+          },
+        },
+      };
+    }
     if (!matched) {
       return {
         status: 404,
@@ -257,6 +269,7 @@ export function createAdminRoute(event: ApiGatewayAdminEvent, routes: AdminOnboa
       createDeviceCommand: routes.commands.createCommand,
       listCommands: routes.commands.listCommands,
       getCommand: routes.commands.getCommand,
+      listAppUploads: routes.otaPackages.listUploads,
       createFirmwareUpload: routes.otaPackages.createUploadSession,
       completeFirmwareUpload: routes.otaPackages.completeUpload,
       listFirmwarePackages: routes.otaPackages.listPackages,

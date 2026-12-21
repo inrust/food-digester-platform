@@ -1,3 +1,4 @@
+import { approvedApp } from '@fdp/database';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { DbClient } from '@fdp/database';
 import { recordAudit, withTransaction } from '@fdp/database';
@@ -99,15 +100,7 @@ export async function claimOtaDispatch(
       status: string;
     } | null;
     if (!campaign || campaign.status !== 'RUNNING') return null;
-    const pkg = (await delegate(tx, 'firmwarePackage').findFirst({ where: { id: campaign.packageId } })) as {
-      id: string;
-      model: string;
-      version: string;
-      packageType: string;
-      sha256: string;
-      s3Key: string;
-      status: string;
-    } | null;
+    const pkg = await approvedApp(tx, campaign.packageId);
     if (!pkg || pkg.status !== 'VERIFIED' || pkg.model !== campaign.targetModel) return null;
     const device = (await delegate(tx, 'device').findFirst({ where: { id: target.deviceId } })) as {
       customerId: string | null;
@@ -198,9 +191,7 @@ export async function revalidateOtaDispatch(client: DbClient, claim: ClaimedOtaD
     where: { id: claim.target.campaignId },
   })) as { packageId: string; status: string } | null;
   if (!campaign || campaign.status !== 'RUNNING' || campaign.packageId !== claim.pkg.id) return false;
-  const pkg = (await delegate(client, 'firmwarePackage').findFirst({ where: { id: claim.pkg.id } })) as {
-    status: string;
-  } | null;
+  const pkg = await approvedApp(client, claim.pkg.id);
   const device = (await delegate(client, 'device').findFirst({ where: { id: claim.target.deviceId } })) as {
     lifecycleStatus: string;
   } | null;
@@ -208,7 +199,9 @@ export async function revalidateOtaDispatch(client: DbClient, claim: ClaimedOtaD
     where: { tokenHash: claim.downloadTokenHash },
   })) as { usedAt: Date | null; revokedAt: Date | null; expiresAt: Date } | null;
   return (
-    pkg?.status === 'VERIFIED' &&
+    pkg?.sha256 === claim.pkg.sha256 &&
+    pkg.version === claim.pkg.version &&
+    claim.pkg.packageType === 'APP' &&
     !!device &&
     ['Active', 'Maintenance'].includes(device.lifecycleStatus) &&
     !!grant &&

@@ -1,14 +1,18 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Bio-Nexa CMP Admin OTA Firmware Package API",
-    "version": "0.1.0",
-    "description": "BE-OTA-01 Firmware Package 上传与校验接口（Cognito 认证）。POST /api/v1/admin/ota/packages/upload-sessions 创建上传会话（ota:write = PlatformSuperAdmin/PlatformOperator）：声明 model/version/packageType（CT-03 OTA Schema 枚举 APP|FIRMWARE）/sizeBytes/SHA-256/签名，同型号+版本+packageType 唯一（重复 → 409），返回服务端生成 objectKey 的短期预签名上传 URL（900s 暂定）。POST /api/v1/admin/ota/packages/{packageId}/complete 上传后校验：对象存在、大小一致、SHA-256 重算匹配、数字签名验证（签名格式由 contracts/security/ota-package-signature-policy 冻结值驱动，冻结前失败关闭 → 409）、病毒扫描 adapter（未选型时缺省不装配）；全部通过 → VERIFIED 不可变。成功包不可覆盖（VERIFIED 重复完成 → 409）；未完成上传（UPLOADED）不进入可发布列表（可发布 = status VERIFIED）。列表/详情 ota:read（含 Auditor）。审计 ota.package.upload_session.create / ota.package.verify（DOM-03）。功能边界：不实现设备端验签、安装和回滚。通用契约继承 openapi-base.json（CT-05）。",
-    "x-decision-versions": ["PRI-001@1.0.0", "ADP-001@1.0.0", "DEC-012@1.0.0"],
-    "x-decision-register-version": "1.40.0"
+    "title": "Bio-Nexa APP OTA API",
+    "version": "2.0.0",
+    "description": "仅接收已登记的独立 APK。ota:write 用户可创建和查看自己的临时会话，后台校验通过后入库。历史包仅供 ota:read 查询。",
+    "x-decision-versions": ["DEC-022@2.0.0", "PRI-001@1.0.0", "ADP-001@1.0.0", "DEC-012@1.0.0"],
+    "x-decision-register-version": "1.41.0"
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
-  "servers": [{ "url": "/" }],
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
   "tags": [
     {
       "name": "admin",
@@ -18,92 +22,80 @@
     }
   ],
   "paths": {
-    "/api/v1/admin/ota/packages/upload-sessions": {
-      "post": {
-        "tags": ["admin"],
-        "operationId": "createFirmwareUpload",
-        "summary": "创建固件包上传会话：声明元数据 + 签名，返回短期预签名上传 URL（201；同型号+版本+packageType 重复 → 409）",
-        "security": [{ "CognitoJwt": [] }],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": { "schema": { "$ref": "#/components/schemas/FirmwareUploadSessionCreate" } }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "上传会话已创建（status=UPLOADED，待 complete 校验）",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/FirmwareUploadSessionSuccess" } }
-            }
-          },
-          "400": { "$ref": "#/components/responses/BadRequest" },
-          "401": { "$ref": "#/components/responses/Unauthorized" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "409": { "$ref": "#/components/responses/Conflict" },
-          "500": { "$ref": "#/components/responses/InternalError" }
-        }
-      }
-    },
-    "/api/v1/admin/ota/packages/{packageId}/complete": {
-      "post": {
-        "tags": ["admin"],
-        "operationId": "completeFirmwareUpload",
-        "summary": "上传完成校验：对象/大小/SHA-256/签名/病毒扫描全部通过 → VERIFIED（不可变）；任一不匹配拒绝且保持 UPLOADED",
-        "security": [{ "CognitoJwt": [] }],
-        "parameters": [
-          { "name": "packageId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }
-        ],
-        "responses": {
-          "200": {
-            "description": "校验通过，包进入 VERIFIED（可发布）",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FirmwarePackageSuccess" } } }
-          },
-          "400": { "$ref": "#/components/responses/BadRequest" },
-          "401": { "$ref": "#/components/responses/Unauthorized" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "404": { "$ref": "#/components/responses/NotFound" },
-          "409": { "$ref": "#/components/responses/Conflict" },
-          "500": { "$ref": "#/components/responses/InternalError" }
-        }
-      }
-    },
     "/api/v1/admin/ota/packages": {
       "get": {
         "tags": ["admin"],
         "operationId": "listFirmwarePackages",
-        "summary": "Firmware Package 列表（model/version/packageType/status 筛选 + 键集游标分页；ota:read；可发布列表 = status=VERIFIED）",
-        "security": [{ "CognitoJwt": [] }],
+        "summary": "APP 及历史固件包列表",
+        "security": [
+          {
+            "CognitoJwt": []
+          }
+        ],
         "parameters": [
-          { "name": "model", "in": "query", "required": false, "schema": { "type": "string" } },
-          { "name": "version", "in": "query", "required": false, "schema": { "type": "string" } },
+          {
+            "name": "model",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "name": "packageType",
             "in": "query",
             "required": false,
-            "schema": { "$ref": "#/components/schemas/FirmwarePackageType" }
+            "schema": {
+              "$ref": "#/components/schemas/FirmwarePackageType"
+            }
           },
           {
             "name": "status",
             "in": "query",
             "required": false,
-            "schema": { "$ref": "#/components/schemas/FirmwarePackageStatus" },
-            "description": "可发布列表固定使用 status=VERIFIED；UPLOADED（未完成上传/未完成校验）不进入可发布列表"
+            "schema": {
+              "$ref": "#/components/schemas/FirmwarePackageStatus"
+            },
+            "description": "按包状态筛选，发布任务只允许 publishable 为 true 的 APP"
           },
-          { "$ref": "#/components/parameters/Cursor" },
-          { "$ref": "#/components/parameters/Limit" }
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
         ],
         "responses": {
           "200": {
             "description": "Firmware Package 列表",
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/FirmwarePackageListSuccess" } }
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FirmwarePackageListSuccess"
+                }
+              }
             }
           },
-          "400": { "$ref": "#/components/responses/BadRequest" },
-          "401": { "$ref": "#/components/responses/Unauthorized" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "500": { "$ref": "#/components/responses/InternalError" }
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
         }
       }
     },
@@ -112,79 +104,312 @@
         "tags": ["admin"],
         "operationId": "getFirmwarePackage",
         "summary": "Firmware Package 详情（不含预签名 URL/信任根材料）",
-        "security": [{ "CognitoJwt": [] }],
+        "security": [
+          {
+            "CognitoJwt": []
+          }
+        ],
         "parameters": [
-          { "name": "packageId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }
+          {
+            "name": "packageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         ],
         "responses": {
           "200": {
             "description": "Firmware Package 详情",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FirmwarePackageSuccess" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FirmwarePackageSuccess"
+                }
+              }
+            }
           },
-          "401": { "$ref": "#/components/responses/Unauthorized" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "404": { "$ref": "#/components/responses/NotFound" },
-          "500": { "$ref": "#/components/responses/InternalError" }
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ota/app-uploads": {
+      "post": {
+        "tags": ["admin"],
+        "operationId": "createFirmwareUpload",
+        "summary": "开始单 APK 上传或取回同一请求",
+        "security": [
+          {
+            "CognitoJwt": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FirmwareUploadSessionCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "会话已创建或已存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FirmwareUploadSessionSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "get": {
+        "tags": ["admin"],
+        "operationId": "listAppUploads",
+        "summary": "读取授权型号和本人最近十次上传进度",
+        "security": [
+          {
+            "CognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "sessionId",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "APP 上传状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["data", "meta"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": ["models", "sessions"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "models": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "sessions": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/AppUploadProgress"
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "openapi-base.json#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ota/app-uploads/{sessionId}/complete": {
+      "post": {
+        "tags": ["admin"],
+        "operationId": "completeFirmwareUpload",
+        "summary": "固定上传的对象版本并提交异步校验。路径参数为临时会话编号。",
+        "security": [
+          {
+            "CognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "202": {
+            "description": "校验进度",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["data", "meta"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AppUploadProgress"
+                    },
+                    "meta": {
+                      "$ref": "openapi-base.json#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     }
   },
   "components": {
     "securitySchemes": {
-      "CognitoJwt": { "$ref": "openapi-base.json#/components/securitySchemes/CognitoJwt" }
+      "CognitoJwt": {
+        "$ref": "openapi-base.json#/components/securitySchemes/CognitoJwt"
+      }
     },
     "responses": {
       "BadRequest": {
-        "description": "校验失败（VALIDATION_FAILED：元数据非法/对象缺失/大小或 SHA-256 不匹配/签名无效/病毒扫描拒绝）",
+        "description": "上传信息非法、发布记录无效或对象缺失。异步校验错误通过会话状态和 failure 返回。",
         "content": {
-          "application/json": { "schema": { "$ref": "openapi-base.json#/components/schemas/ErrorResponse" } }
+          "application/json": {
+            "schema": {
+              "$ref": "openapi-base.json#/components/schemas/ErrorResponse"
+            }
+          }
         }
       },
       "Unauthorized": {
         "description": "未认证",
         "content": {
-          "application/json": { "schema": { "$ref": "openapi-base.json#/components/schemas/ErrorResponse" } }
+          "application/json": {
+            "schema": {
+              "$ref": "openapi-base.json#/components/schemas/ErrorResponse"
+            }
+          }
         }
       },
       "Forbidden": {
         "description": "无权限（写操作缺 ota:write / 查询缺 ota:read）",
         "content": {
-          "application/json": { "schema": { "$ref": "openapi-base.json#/components/schemas/ErrorResponse" } }
+          "application/json": {
+            "schema": {
+              "$ref": "openapi-base.json#/components/schemas/ErrorResponse"
+            }
+          }
         }
       },
       "NotFound": {
         "description": "包不存在（NOT_FOUND）",
         "content": {
-          "application/json": { "schema": { "$ref": "openapi-base.json#/components/schemas/ErrorResponse" } }
+          "application/json": {
+            "schema": {
+              "$ref": "openapi-base.json#/components/schemas/ErrorResponse"
+            }
+          }
         }
       },
       "Conflict": {
-        "description": "同型号+版本+packageType 重复、VERIFIED 包重复完成（不可覆盖）或签名策略未冻结失败关闭（CONFLICT）",
+        "description": "请求标识已用于其他上传、同版本不同内容或与历史包冲突。相同有效 APP 重复提交时返回原包编号。",
         "content": {
-          "application/json": { "schema": { "$ref": "openapi-base.json#/components/schemas/ErrorResponse" } }
+          "application/json": {
+            "schema": {
+              "$ref": "openapi-base.json#/components/schemas/ErrorResponse"
+            }
+          }
         }
       },
       "InternalError": {
         "description": "内部错误（不暴露细节）",
         "content": {
-          "application/json": { "schema": { "$ref": "openapi-base.json#/components/schemas/ErrorResponse" } }
+          "application/json": {
+            "schema": {
+              "$ref": "openapi-base.json#/components/schemas/ErrorResponse"
+            }
+          }
         }
       }
     },
     "schemas": {
       "FirmwarePackageType": {
         "type": "string",
-        "description": "包类型（与 CT-03 contracts/mqtt/schemas/ota.schema.json 枚举一致）",
+        "description": "FIRMWARE 仅限历史查询",
         "enum": ["APP", "FIRMWARE"]
       },
       "FirmwarePackageStatus": {
         "type": "string",
-        "description": "包状态机：UPLOADED（会话已建，未完成校验）→ VERIFIED（可发布，不可变）；RETIRED 由 BE-OTA-02 管理",
+        "description": "历史状态及校验结果。实际发布资格由 publishable 决定。",
         "enum": ["UPLOADED", "VERIFIED", "RETIRED"]
       },
       "FirmwareUploadSessionCreate": {
         "type": "object",
-        "required": ["model", "version", "packageType", "sizeBytes", "sha256", "signature"],
+        "required": ["model", "sizeBytes", "sha256", "requestId"],
         "additionalProperties": false,
         "properties": {
           "model": {
@@ -192,8 +417,6 @@
             "pattern": "^[A-Za-z0-9._-]{1,64}$",
             "description": "目标设备型号（objectKey 组成部分，禁止路径字符）"
           },
-          "version": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
-          "packageType": { "$ref": "#/components/schemas/FirmwarePackageType" },
           "sizeBytes": {
             "type": "integer",
             "minimum": 1,
@@ -202,57 +425,72 @@
           },
           "sha256": {
             "type": "string",
-            "pattern": "^[0-9A-Fa-f]{64}$",
+            "pattern": "^[0-9a-f]{64}$",
             "description": "声明的 SHA-256（hex；complete 时服务端重算比对，不匹配拒绝）"
           },
-          "signature": {
+          "requestId": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 4096,
-            "description": "对规范载荷（model+version+packageType+sha256，签名策略锁定字段）的数字签名；格式由项目冻结值驱动"
+            "pattern": "^[a-zA-Z0-9_-]{8,80}$"
           }
         }
       },
       "FirmwareUploadSessionView": {
         "type": "object",
         "required": [
-          "packageId",
+          "sessionId",
           "status",
           "model",
-          "version",
-          "packageType",
-          "sizeBytes",
           "sha256",
-          "objectKey",
-          "uploadUrl",
-          "uploadUrlExpiresAt",
-          "createdAt"
+          "sizeBytes",
+          "packageId",
+          "failure",
+          "expiresAt",
+          "applicationId",
+          "version",
+          "versionCode",
+          "uploadUrl"
         ],
         "additionalProperties": false,
         "properties": {
-          "packageId": { "type": "string", "minLength": 1 },
+          "sessionId": {
+            "type": "string"
+          },
           "status": {
             "type": "string",
-            "enum": ["UPLOADED"],
-            "description": "会话创建后固定 UPLOADED，待 complete 校验"
+            "enum": ["WAITING", "VERIFYING", "SUCCEEDED", "FAILED", "EXPIRED"]
           },
-          "model": { "type": "string", "minLength": 1 },
-          "version": { "type": "string", "minLength": 1 },
-          "packageType": { "$ref": "#/components/schemas/FirmwarePackageType" },
-          "sizeBytes": { "type": "integer", "minimum": 1 },
-          "sha256": { "type": "string", "pattern": "^[0-9A-Fa-f]{64}$" },
-          "objectKey": {
+          "model": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "integer"
+          },
+          "packageId": {
+            "type": ["string", "null"]
+          },
+          "failure": {
+            "type": ["string", "null"]
+          },
+          "expiresAt": {
             "type": "string",
-            "minLength": 1,
-            "description": "服务端生成的对象 Key（firmware-packages/{model}/{packageType}/{version}/{packageId}），客户端不可指定"
+            "format": "date-time"
+          },
+          "applicationId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "versionCode": {
+            "type": "integer"
           },
           "uploadUrl": {
-            "type": "string",
-            "pattern": "^https://",
-            "description": "短期预签名上传 URL（900s 暂定值，过期后需重建会话）"
-          },
-          "uploadUrlExpiresAt": { "$ref": "openapi-base.json#/components/schemas/UtcTimestamp" },
-          "createdAt": { "$ref": "openapi-base.json#/components/schemas/UtcTimestamp" }
+            "type": ["string", "null"],
+            "pattern": "^https://"
+          }
         }
       },
       "FirmwarePackageView": {
@@ -267,20 +505,60 @@
           "status",
           "objectKey",
           "uploadedBy",
-          "createdAt"
+          "createdAt",
+          "applicationId",
+          "versionCode",
+          "publishable"
         ],
         "additionalProperties": false,
         "properties": {
-          "packageId": { "type": "string", "minLength": 1 },
-          "model": { "type": "string", "minLength": 1 },
-          "version": { "type": "string", "minLength": 1 },
-          "packageType": { "$ref": "#/components/schemas/FirmwarePackageType" },
-          "sizeBytes": { "type": "integer", "minimum": 1 },
-          "sha256": { "type": "string", "pattern": "^[0-9A-Fa-f]{64}$" },
-          "status": { "$ref": "#/components/schemas/FirmwarePackageStatus" },
-          "objectKey": { "type": "string", "minLength": 1 },
-          "uploadedBy": { "type": "string", "minLength": 1, "description": "身份上下文取得（不信任客户端声明）" },
-          "createdAt": { "$ref": "openapi-base.json#/components/schemas/UtcTimestamp" }
+          "packageId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "packageType": {
+            "$ref": "#/components/schemas/FirmwarePackageType"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9A-Fa-f]{64}$"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FirmwarePackageStatus"
+          },
+          "objectKey": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uploadedBy": {
+            "type": "string",
+            "minLength": 1,
+            "description": "身份上下文取得（不信任客户端声明）"
+          },
+          "createdAt": {
+            "$ref": "openapi-base.json#/components/schemas/UtcTimestamp"
+          },
+          "applicationId": {
+            "type": ["string", "null"]
+          },
+          "versionCode": {
+            "type": ["integer", "null"]
+          },
+          "publishable": {
+            "type": "boolean"
+          }
         }
       },
       "FirmwareUploadSessionSuccess": {
@@ -288,8 +566,12 @@
         "required": ["data", "meta"],
         "additionalProperties": false,
         "properties": {
-          "data": { "$ref": "#/components/schemas/FirmwareUploadSessionView" },
-          "meta": { "$ref": "openapi-base.json#/components/schemas/ResponseMeta" }
+          "data": {
+            "$ref": "#/components/schemas/FirmwareUploadSessionView"
+          },
+          "meta": {
+            "$ref": "openapi-base.json#/components/schemas/ResponseMeta"
+          }
         }
       },
       "FirmwarePackageSuccess": {
@@ -297,8 +579,12 @@
         "required": ["data", "meta"],
         "additionalProperties": false,
         "properties": {
-          "data": { "$ref": "#/components/schemas/FirmwarePackageView" },
-          "meta": { "$ref": "openapi-base.json#/components/schemas/ResponseMeta" }
+          "data": {
+            "$ref": "#/components/schemas/FirmwarePackageView"
+          },
+          "meta": {
+            "$ref": "openapi-base.json#/components/schemas/ResponseMeta"
+          }
         }
       },
       "FirmwarePackageListSuccess": {
@@ -306,14 +592,58 @@
         "required": ["data", "meta"],
         "additionalProperties": false,
         "properties": {
-          "data": { "type": "array", "items": { "$ref": "#/components/schemas/FirmwarePackageView" } },
-          "meta": { "$ref": "openapi-base.json#/components/schemas/PageMeta" }
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FirmwarePackageView"
+            }
+          },
+          "meta": {
+            "$ref": "openapi-base.json#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "AppUploadProgress": {
+        "type": "object",
+        "required": ["sessionId", "status", "model", "sha256", "sizeBytes", "packageId", "failure", "expiresAt"],
+        "additionalProperties": false,
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["WAITING", "VERIFYING", "SUCCEEDED", "FAILED", "EXPIRED"]
+          },
+          "model": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "integer"
+          },
+          "packageId": {
+            "type": ["string", "null"]
+          },
+          "failure": {
+            "type": ["string", "null"]
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       }
     },
     "parameters": {
-      "Cursor": { "$ref": "openapi-base.json#/components/parameters/Cursor" },
-      "Limit": { "$ref": "openapi-base.json#/components/parameters/Limit" }
+      "Cursor": {
+        "$ref": "openapi-base.json#/components/parameters/Cursor"
+      },
+      "Limit": {
+        "$ref": "openapi-base.json#/components/parameters/Limit"
+      }
     }
   }
 }

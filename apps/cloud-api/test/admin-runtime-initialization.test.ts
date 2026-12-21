@@ -33,7 +33,6 @@ const env = {
   EXPORT_BUCKET_NAME: 'export-bucket',
   OTA_BUCKET_NAME: 'ota-bucket',
   MEDIA_BUCKET_NAME: 'media-bucket',
-  OTA_SIGNING_KEY_ARN: 'signing-reference',
   USER_POOL_ID: 'ap-southeast-1_test',
   USER_POOL_CLIENT_ID: 'client',
   FDP_DB_POOL_MAX: '1',

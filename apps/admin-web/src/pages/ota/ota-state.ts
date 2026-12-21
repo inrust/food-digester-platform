@@ -5,7 +5,7 @@ import { translate } from '../../i18n/i18n.js';
  * - Campaign 状态机（BE-OTA-02）：创建即 RUNNING；RUNNING⇄PAUSED；RUNNING/PAUSED→CANCELLED；
  *   最终全量审批存在且全部 target SUCCEEDED → COMPLETED；DRAFT 枚举存在但本 API 不产出；
  * - 灰度纪律：创建首批强制恰好 1 台；普通扩批最多 500 台；最终全量须 SuperAdmin 显式审批；
- * - 包纪律（BE-OTA-01）：可发布 = status VERIFIED；UPLOADED（未完成校验）不可建 Campaign；
+ * - 包纪律（BE-OTA-01）：仅已验证且授权有效的 APP 可以创建任务；
  * - 写操作门控 ota:write（PlatformSuperAdmin/PlatformOperator），后端 403 兜底。
  */
 import { hasPermission } from '@fdp/auth/browser';
@@ -33,47 +33,9 @@ export const PACKAGE_STATUS_LABELS: Readonly<Record<FirmwarePackageStatus, strin
     return translate('ui.0c9e069eb0b6');
   },
 };
-// ---------- 上传元数据校验（契约字段约束镜像） ----------
-export const MODEL_VERSION_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
-export const SHA256_PATTERN = /^[0-9A-Fa-f]{64}$/;
-/** 包大小上限 512MiB（暂定值，与契约 maximum 一致）。 */
 export const MAX_PACKAGE_SIZE_BYTES = 536870912;
-export const MAX_SIGNATURE_LENGTH = 4096;
 export const MAX_CAMPAIGN_NAME_LENGTH = 128;
 export const MAX_BATCH_SIZE = 500;
-export interface UploadMetadataDraft {
-  readonly model: string;
-  readonly version: string;
-  readonly sizeBytes: string;
-  readonly sha256: string;
-  readonly signature: string;
-}
-export type UploadFieldErrors = Partial<Record<keyof UploadMetadataDraft, string>>;
-/** 上传会话元数据字段级校验（与契约 pattern/minimum/maximum 一致；服务端 VALIDATION_FAILED 兜底）。 */
-export function validateUploadMetadata(draft: UploadMetadataDraft): UploadFieldErrors {
-  const errors: UploadFieldErrors = {};
-  if (!MODEL_VERSION_PATTERN.test(draft.model.trim())) {
-    errors.model = translate('ui.0fef9686408c');
-  }
-  if (!MODEL_VERSION_PATTERN.test(draft.version.trim())) {
-    errors.version = translate('ui.6c97fd19f059');
-  }
-  const size = Number(draft.sizeBytes);
-  if (!Number.isInteger(size) || size < 1 || size > MAX_PACKAGE_SIZE_BYTES) {
-    errors.sizeBytes = translate('ui.47ca0c558fa5') + MAX_PACKAGE_SIZE_BYTES + (' ' + translate('ui.6e6541e21b8e'));
-  }
-  if (!SHA256_PATTERN.test(draft.sha256.trim())) {
-    errors.sha256 = translate('ui.8969dae61522');
-  }
-  const signature = draft.signature.trim();
-  if (signature.length === 0 || signature.length > MAX_SIGNATURE_LENGTH) {
-    errors.signature = translate('ui.47049bc2a705');
-  }
-  return errors;
-}
-export function hasUploadErrors(errors: UploadFieldErrors): boolean {
-  return Object.keys(errors).length > 0;
-}
 // ---------- Campaign 状态机与门控（BE-OTA-02） ----------
 export const CAMPAIGN_STATUS_OPTIONS: readonly OtaCampaignStatus[] = [
   'DRAFT',
@@ -224,7 +186,7 @@ export function validateBatchExpand(deviceIds: readonly string[]): string | null
 export const OTA_COVERAGE: Readonly<Record<string, string>> = {
   // dashboard 设备卡片“升级”：跳转 /ota/campaigns（FE-03 预埋入口，testid 动态含 deviceId）
   'dashboard.button.upgrade': 'action-upgrade-<deviceId>',
-  // 设备管理“选择固件文件”：跳转固件包页上传（预签名 URL + Hash/签名校验）
+  // 设备管理选择 APP 升级包，跳转上传页并预填设备型号
   'device-manage.button.selectFirmware': 'goto-ota-packages',
   // 设备管理“同步更新”：跳转创建受控 Campaign（禁止直接推送单设备）
   'device-manage.button.syncUpdate': 'goto-ota-campaigns',

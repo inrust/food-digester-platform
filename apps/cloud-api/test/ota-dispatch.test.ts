@@ -1,3 +1,5 @@
+import { configureTestTrust, seedPackage } from './app-release-fixture.js';
+import { vi } from 'vitest';
 import { contractHandler, deviceContract } from '../../../contracts/testing/device-contract.js';
 import { certificateFingerprintFromPem } from '@fdp/auth';
 import { createDeviceOtaDownloadHandler } from '../src/ota/download.js';
@@ -20,7 +22,7 @@ import { createDeviceApiLambdaHandler } from '../src/runtime/device-lambda.js';
  *   未通知过的 PENDING 设备不发取消通知）；
  * - 不存在第二条未登记回传通道（topic-catalog：ota 仅下行，无 ota/status 上行 Topic）。
  */
-import { createHash, generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +36,7 @@ import {
   createAdminOtaCampaignHandlers,
   createAdminOtaPackageHandlers,
   createAdminDeviceHandlers,
-  buildSignaturePayload,
+  verifyNextAppUpload,
   dispatchOtaCampaign,
   handleOtaAck,
   otaMessageIdOf,
@@ -43,7 +45,7 @@ import {
 } from '../src/index.js';
 import type { AdminHttpRequest, OtaPublisherDeps } from '../src/index.js';
 import type { SecurePackageService } from '@fdp/auth';
-import policy from '@fdp/contracts/security/ota-package-signature-policy.json' with { type: 'json' };
+import { seedRelease } from './app-release-fixture.js';
 import { createIngestionHandler } from '../../ingestion-worker/src/ingest/handler.js';
 import { createBusinessDispatcher } from '../../ingestion-worker/src/ingest/dispatcher.js';
 import { assertOpenApiResponse } from './openapi-response.js';
@@ -74,10 +76,12 @@ const operator: ActorContext = {
 };
 
 beforeAll(async () => {
+  configureTestTrust(MODEL);
   ({ pg, prisma } = await createTestDb());
 }, 60_000);
 
 afterAll(async () => {
+  vi.unstubAllEnvs();
   await prisma.$disconnect();
   await pg.close();
 });
@@ -115,19 +119,7 @@ async function plantDevice(options: { lifecycleStatus?: string; scheduledModel?:
 }
 
 async function plantPackage(options: { status?: string } = {}) {
-  return prisma.firmwarePackage.create({
-    data: {
-      model: MODEL,
-      version: `3.0.${seq}-${randomUUID().slice(0, 8)}`,
-      packageType: 'FIRMWARE',
-      sha256: createHash('sha256').update(randomUUID()).digest('hex'),
-      sizeBytes: 2048,
-      s3Key: `firmware-packages/${MODEL}/FIRMWARE/v/${randomUUID()}`,
-      signature: 'sig:test',
-      status: options.status ?? 'VERIFIED',
-      uploadedBy: 'test',
-    },
-  });
+  return seedPackage(prisma, MODEL, options.status);
 }
 
 function req(actor: ActorContext, options: Partial<AdminHttpRequest> = {}): AdminHttpRequest {
@@ -205,7 +197,7 @@ describe('BE-OTA-03 OTA 下发（Publisher）', () => {
     // meta.id 由 otaTargetId 派生；URL 是 mTLS Device API 一次性 grant，不暴露 S3 key
     assert.equal(payload.meta.id, otaMessageIdOf(target!.id));
     assert.equal(payload.data.version, pkg!.version);
-    assert.equal(payload.data.packageType, 'FIRMWARE');
+    assert.equal(payload.data.packageType, 'APP');
     assert.equal(payload.data.sha256, pkg!.sha256);
     assert.equal(payload.data.mandatory, false);
     assert.ok(payload.data.downloadUrl.startsWith('https://'));
@@ -391,6 +383,45 @@ describe('BE-OTA-03 OTA 下发（Publisher）', () => {
     assert.equal(recovered.published.length, 1);
   });
 
+  test('历史固件不能建任务、继续发布或下发，仍允许暂停和取消', async () => {
+    const { campaignId, deviceId, packageId } = await plantCampaign();
+    await prisma.firmwarePackage.update({ where: { id: packageId }, data: { packageType: 'FIRMWARE' } });
+    const h = createAdminOtaCampaignHandlers({ client: prisma, now: () => NOW });
+    const params = { campaignId };
+    assert.equal(
+      (await h.createCampaign(req(operator, { body: { name: 'old', packageId, deviceIds: [deviceId] } }))).status,
+      400,
+    );
+    assert.equal(
+      (await h.expandBatch(req(operator, { params, body: { deviceIds: [await plantDevice()] } }))).status,
+      409,
+    );
+    assert.equal((await h.retryCampaign(req(operator, { params, body: {} }))).status, 409);
+    const ports = fakePorts();
+    assert.equal((await dispatchOtaCampaign(ports.deps, campaignId)).publishedCount, 0);
+    assert.equal(ports.published.length, 0);
+    assert.equal((await h.pauseCampaign(req(operator, { params }))).status, 200);
+    assert.equal((await h.resumeCampaign(req(operator, { params }))).status, 409);
+    assert.equal((await h.cancelCampaign(req(operator, { params }))).status, 200);
+  });
+
+  test('领取任务后授权撤销，阻止 MQTT 下发', async () => {
+    const { campaignId, packageId } = await plantCampaign();
+    const pkg = await prisma.firmwarePackage.findUniqueOrThrow({ where: { id: packageId } });
+    const ports = fakePorts();
+    const result = await dispatchOtaCampaign(
+      {
+        ...ports.deps,
+        afterClaim: async () => {
+          await prisma.otaAppRelease.update({ where: { id: pkg.releaseId! }, data: { revokedAt: NOW } });
+        },
+      },
+      campaignId,
+    );
+    assert.equal(result.publishedCount, 0);
+    assert.equal(ports.published.length, 0);
+  });
+
   test('claim 后暂停会撤销 grant/lease，发布前重校验阻止 MQTT', async () => {
     const { campaignId } = await plantCampaign();
     const ports = fakePorts();
@@ -480,6 +511,45 @@ describe('BE-OTA-03 OTA 下发（Publisher）', () => {
     await rejectsWithCode(() => redeemOtaDownloadGrant(deps, auth, { targetId: target.id, token }), 'CONFLICT');
   });
 
+  test('准备下载地址时撤销发布授权，不返回地址且不消费凭证', async () => {
+    const { campaignId, deviceId, packageId } = await plantCampaign();
+    const ports = fakePorts();
+    await dispatchOtaCampaign(ports.deps, campaignId);
+    const target = await prisma.otaTarget.findFirstOrThrow({ where: { campaignId } });
+    const pkg = await prisma.firmwarePackage.findUniqueOrThrow({ where: { id: packageId } });
+    const payload = JSON.parse(ports.published[0]!.payload);
+    const token = new URL(payload.data.downloadUrl).searchParams.get('token')!;
+    const auth = {
+      deviceId,
+      certificateId: 'cert-target',
+      certificateFingerprint: 'fp-target',
+      customerId: null,
+      siteId: null,
+      deviceLifecycleStatus: 'Active',
+    };
+    await rejectsWithCode(
+      () =>
+        redeemOtaDownloadGrant(
+          {
+            client: prisma,
+            now: () => NOW,
+            objectUrlSigner: {
+              async signDownload(input) {
+                assert.equal(input.objectVersion, pkg.objectVersion);
+                await prisma.otaAppRelease.update({ where: { id: pkg.releaseId! }, data: { revokedAt: NOW } });
+                return 'https://s3.test/not-returned';
+              },
+            },
+          },
+          auth,
+          { targetId: target.id, token },
+        ),
+      'FORBIDDEN',
+    );
+    const grant = await prisma.otaDownloadGrant.findFirstOrThrow({ where: { targetId: target.id } });
+    assert.isNull(grant.usedAt);
+  });
+
   test('过期或被暂停撤销的下载 grant 均失败关闭且不签发 S3 URL', async () => {
     const signerCalls: unknown[] = [];
     const objectUrlSigner = {
@@ -488,13 +558,19 @@ describe('BE-OTA-03 OTA 下发（Publisher）', () => {
         return 'https://s3.test/must-not-be-returned';
       },
     };
-    for (const mode of ['EXPIRED', 'REVOKED'] as const) {
-      const { campaignId, deviceId } = await plantCampaign();
+    for (const mode of ['EXPIRED', 'REVOKED', 'APP_REVOKED', 'FIRMWARE'] as const) {
+      const { campaignId, deviceId, packageId } = await plantCampaign();
       const ports = fakePorts();
       await dispatchOtaCampaign(ports.deps, campaignId);
       const target = await prisma.otaTarget.findFirstOrThrow({ where: { campaignId } });
       const payload = JSON.parse(ports.published[0]!.payload) as { data: { downloadUrl: string } };
       const token = new URL(payload.data.downloadUrl).searchParams.get('token')!;
+      if (mode === 'APP_REVOKED') {
+        const pkg = await prisma.firmwarePackage.findUniqueOrThrow({ where: { id: packageId } });
+        await prisma.otaAppRelease.update({ where: { id: pkg.releaseId! }, data: { revokedAt: NOW } });
+      }
+      if (mode === 'FIRMWARE')
+        await prisma.firmwarePackage.update({ where: { id: packageId }, data: { packageType: mode } });
       if (mode === 'REVOKED') {
         const handlers = createAdminOtaCampaignHandlers({ client: prisma, now: () => NOW });
         await handlers.pauseCampaign(req(operator, { params: { campaignId } }));
@@ -517,7 +593,7 @@ describe('BE-OTA-03 OTA 下发（Publisher）', () => {
             },
             { targetId: target.id, token },
           ),
-        'CONFLICT',
+        mode === 'APP_REVOKED' || mode === 'FIRMWARE' ? 'FORBIDDEN' : 'CONFLICT',
       );
     }
     assert.equal(signerCalls.length, 0);
@@ -816,12 +892,12 @@ test('OTA 工厂联调：签名包、灰度下发、下载中断重试、MQTT AC
   const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex');
   const sha256 = digest(bytes);
   const objects = new Map<string, Buffer>();
-  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+
   const now = () => NOW;
   const storage = {
     async statObject(key: string) {
       const obj = objects.get(key);
-      return obj ? { sizeBytes: obj.length } : null;
+      return obj ? { sizeBytes: obj.length, objectVersion: 'v1' } : null;
     },
     async computeSha256(key: string) {
       const obj = objects.get(key);
@@ -833,36 +909,29 @@ test('OTA 工厂联调：签名包、灰度下发、下载中断重试、MQTT AC
     now,
     storage,
     uploadUrlSigner: { signUpload: ({ key }) => 'https://local.test/' + key },
-    signaturePolicy: {
-      getSignatureAlgorithm: () => policy.signature.algorithm,
-      getSignatureEncoding: () => policy.signature.encoding,
-      getSignaturePayloadFields: () => policy.payload.fields,
-      getSignatureTrustRoot: () => policy.signature.trustRoot,
-    },
-    signatureVerifier: {
-      algorithmId: policy.signature.algorithm,
-      verify: ({ payload, signature }) =>
-        verify('sha256', Buffer.from(payload), publicKey, Buffer.from(signature, 'base64')),
-    },
   });
   const campaigns = createAdminOtaCampaignHandlers({ client: prisma, now });
   const deviceId = await plantDevice(),
     peer = await plantDevice();
   const upload = async (v: string, content: Buffer, expected: number) => {
     const original = sample(v);
-    const input = { model: MODEL, packageType: 'FIRMWARE', version: v, sha256: digest(original) };
-    const payload = buildSignaturePayload(policy.payload.fields, input);
-    const signature = sign('sha256', Buffer.from(payload), privateKey).toString('base64');
+    await seedRelease(prisma, MODEL, v, original);
     const session = await packages.createUploadSession(
-      req(operator, { body: { ...input, signature, sizeBytes: original.length } }),
+      req(operator, {
+        body: { model: MODEL, requestId: randomUUID(), sizeBytes: original.length, sha256: digest(original) },
+      }),
     );
     assert.equal(session.status, 201);
     assertOpenApiResponse('createFirmwareUpload', session.status, session.body);
-    const { packageId, objectKey } = (session.body as { data: { packageId: string; objectKey: string } }).data;
-    objects.set(objectKey, content);
-    const completed = await packages.completeUpload(req(operator, { params: { packageId } }));
-    assert.equal(completed.status, expected);
+    const { sessionId: packageId, uploadUrl } = (session.body as { data: { sessionId: string; uploadUrl: string } })
+      .data;
+    objects.set(new URL(uploadUrl).pathname.slice(1), content);
+    const completed = await packages.completeUpload(req(operator, { params: { sessionId: packageId } }));
+    assert.equal(completed.status, 202);
     assertOpenApiResponse('completeFirmwareUpload', completed.status, completed.body);
+    await verifyNextAppUpload({ client: prisma, storage, now });
+    const row = await prisma.otaAppUpload.findUniqueOrThrow({ where: { id: packageId } });
+    assert.equal(row.status, expected === 200 ? 'SUCCEEDED' : 'FAILED');
     return packageId;
   };
   const start = (packageId: string) =>
@@ -870,7 +939,7 @@ test('OTA 工厂联调：签名包、灰度下发、下载中断重试、MQTT AC
   const corrupt = sample('3.1.2');
   corrupt[0] = 0;
   const rejected = await upload('3.1.2', corrupt, 400);
-  assert.equal((await start(rejected)).status, 400);
+  assert.equal((await start(rejected)).status, 404);
   assert.equal(await prisma.otaCampaign.count({ where: { packageId: rejected } }), 0);
   const packageId = await upload(version, bytes, 200);
   const created = await start(packageId);
@@ -988,6 +1057,7 @@ test('OTA 工厂联调：签名包、灰度下发、下载中断重试、MQTT AC
     const { meta, data } = JSON.parse(packet.payload);
     assert.equal(meta.id, otaMessageIdOf(targetId));
     assert.equal(data.mandatory, false);
+    assert.equal(data.packageType, 'APP');
     assert.equal(data.version, version);
     assert.equal(data.sha256, sha256);
     const url = new URL(data.downloadUrl);
@@ -1034,8 +1104,8 @@ test('OTA 工厂联调：签名包、灰度下发、下载中断重试、MQTT AC
   assert.lengthOf(published, 2);
   // ACK 本身不包含已安装版本。必须独立读到下一次心跳，不能从目标版本推断。
   assert.equal((await readFirmware()).version, before);
-  await heartbeat(7, version, 15);
-  assert.deepEqual(await readFirmware(), { version, source: 'HEARTBEAT' });
+  await heartbeat(7, before, 15);
+  assert.deepEqual(await readFirmware(), { version: before, source: 'HEARTBEAT' });
   const campaign = await campaigns.getCampaign(req(operator, { params }));
   assert.equal((campaign.body as { data: { status: string } }).data.status, 'RUNNING');
   if (process.env['FDP_OTA_LOCAL_RECEIPT'] === '1') {

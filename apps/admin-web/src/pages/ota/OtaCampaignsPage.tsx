@@ -8,7 +8,7 @@ import { translate } from '../../i18n/i18n.js';
  *
  * - 原型“升级”（dashboard）/“同步更新”（设备管理）均跳转本页创建受控 Campaign，
  *   禁止直接向单设备推送未校验文件；
- * - 包必须 VERIFIED（坏包/未校验包不在可选列表；装配层与服务端双重拒绝）；
+ * - 仅已验证且当前授权有效的 APP 进入候选列表；
  * - 首批强制恰好 1 台（UI 单选 + 校验 + API 装配守卫，服务端 400 兜底）；
  * - pause/resume/cancel 幂等回放；暂停/取消后不得产生新下发（提示文案）；
  * - 失败重试：缺省重试全部 FAILED，可勾选子集（targetIds）；
@@ -109,7 +109,7 @@ export function OtaCampaignsPage({
   onCloseDetail,
   onLoadMoreTargets,
   onApplyTargetFilter,
-  verifiedPackages,
+  verifiedPackages: allPackages,
   eligibleDevices,
   onCreateCampaign,
   onExpandBatch,
@@ -166,6 +166,9 @@ export function OtaCampaignsPage({
       setBusy(false);
     }
   };
+  const verifiedPackages = allPackages.filter(
+    (p) => p.status === 'VERIFIED' && p.packageType === 'APP' && p.publishable,
+  );
   const verifiedPackageIds = verifiedPackages.map((p) => p.packageId);
   const createError = validateCampaignCreate(
     { name, packageId, deviceIds: deviceId === '' ? [] : [deviceId] },
@@ -261,7 +264,10 @@ export function OtaCampaignsPage({
     });
   const actionButton = (action: CampaignAction, onClick: () => void, testid: string) => {
     if (campaign === null) return null;
-    const gate = gateCampaignAction(action, campaign.status, role);
+    const gate =
+      !verifiedPackageIds.includes(campaign.packageId) && ['resume', 'retry', 'expand'].includes(action)
+        ? { allowed: false, reason: translate('ota.unavailable') }
+        : gateCampaignAction(action, campaign.status, role);
     return (
       <span key={action} className="action-item">
         <Button

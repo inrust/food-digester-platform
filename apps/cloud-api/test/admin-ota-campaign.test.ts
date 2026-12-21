@@ -1,3 +1,5 @@
+import { configureTestTrust, seedPackage } from './app-release-fixture.js';
+import { vi } from 'vitest';
 /**
  * BE-OTA-02 OTA Campaign API 与状态机验收（PGlite 真实 PostgreSQL + 全部 migration）。
  *
@@ -16,7 +18,7 @@
  *   通道，BE-OTA-03 复用）合法链推进 + 全部 SUCCEEDED 自动 COMPLETED；
  * - 鉴权：无 actor → 401；Customer/Auditor 无 ota:write → 403；Customer 无 ota:read → 403。
  */
-import { createHash, randomUUID } from 'node:crypto';
+
 import { afterAll, beforeAll, describe, test } from 'vitest';
 import { assert } from 'vitest';
 import type { PrismaClient } from '@fdp/database';
@@ -51,10 +53,12 @@ const customerAdmin: ActorContext = {
 };
 
 beforeAll(async () => {
+  configureTestTrust(MODEL);
   ({ pg, prisma } = await createTestDb());
 }, 60_000);
 
 afterAll(async () => {
+  vi.unstubAllEnvs();
   await prisma.$disconnect();
   await pg.close();
 });
@@ -119,20 +123,7 @@ async function plantDevice(
 }
 
 async function plantPackage(options: { model?: string; status?: string } = {}): Promise<string> {
-  const pkg = await prisma.firmwarePackage.create({
-    data: {
-      model: options.model ?? MODEL,
-      version: `2.0.${seq}-${randomUUID().slice(0, 8)}`,
-      packageType: 'FIRMWARE',
-      sha256: createHash('sha256').update(randomUUID()).digest('hex'),
-      sizeBytes: 1024,
-      s3Key: `firmware-packages/test/${randomUUID()}`,
-      signature: 'sig:test',
-      status: options.status ?? 'VERIFIED',
-      uploadedBy: 'test',
-    },
-  });
-  return pkg.id;
+  return (await seedPackage(prisma, options.model ?? MODEL, options.status)).id;
 }
 
 /** 创建 RUNNING Campaign（首批 1 台），返回 {campaignId, targetId}。 */
@@ -322,6 +313,7 @@ describe('BE-OTA-02 扩大批次', () => {
   test('最终全量扩批：灰度成功后仅 SuperAdmin 可显式批准；无审批/过早/越权均失败关闭', async () => {
     // 型号独占：该型号恰好 2 台合格设备
     const model = `BNX-FULL-${seq}`;
+    configureTestTrust(MODEL, model);
     const d1 = await plantDevice({ model });
     const d2 = await plantDevice({ model });
     // 一台不合格（Suspended）不计入合格集合

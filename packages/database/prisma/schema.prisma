@@ -971,18 +971,69 @@ model CommandAck {
 
 // ---------- OTA ----------
 
+// 发布作业独立登记。上传接口只能读取，授权由固定环境的受信任公钥验证。
+model OtaAppRelease {
+  id                String    @id
+  environment       String
+  model             String
+  version           String
+  versionCode       Int       @map("version_code")
+  applicationId     String    @map("application_id")
+  certificateSha256 String    @map("certificate_sha256")
+  sha256            String
+  sizeBytes         Int       @map("size_bytes")
+  keyId             String    @map("key_id")
+  signature         String
+  revokedAt         DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([environment, sha256])
+  @@map("ota_app_releases")
+}
+
+// 验证完成前不占用正式包的版本号和摘要。
+model OtaAppUpload {
+  id            String    @id
+  requestId     String    @map("request_id")
+  actorId       String    @map("actor_id")
+  actorRole     String    @map("actor_role")
+  releaseId     String    @map("release_id")
+  model         String
+  sha256        String
+  sizeBytes     Int       @map("size_bytes")
+  s3Key         String    @unique @map("s3_key")
+  objectVersion String?   @map("object_version")
+  status        String
+  failure       String?
+  leaseToken    String?   @map("lease_token")
+  leaseUntil    DateTime? @map("lease_until") @db.Timestamptz
+  packageId     String?   @map("package_id")
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([actorId, requestId])
+  @@index([status, leaseUntil, createdAt])
+  @@map("ota_app_uploads")
+}
+
 model FirmwarePackage {
-  id          String   @id @default(uuid())
-  version     String
-  model       String
-  packageType String   @map("package_type")
-  sha256      String   @unique
-  sizeBytes   BigInt   @map("size_bytes")
-  s3Key       String   @map("s3_key")
-  signature   String?
-  status      String   @default("UPLOADED") // UPLOADED | VERIFIED | RETIRED
-  uploadedBy  String   @map("uploaded_by")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  applicationId String?  @map("application_id")
+  versionCode   Int?     @map("version_code")
+  releaseId     String?  @map("release_id")
+  signingKeyId  String?  @map("signing_key_id")
+  policyVersion String?  @map("policy_version")
+  objectVersion String?  @map("object_version")
+  id            String   @id @default(uuid())
+  version       String
+  model         String
+  packageType   String   @map("package_type")
+  sha256        String   @unique
+  sizeBytes     BigInt   @map("size_bytes")
+  s3Key         String   @map("s3_key")
+  signature     String?
+  status        String   @default("UPLOADED") // UPLOADED | VERIFIED | RETIRED
+  uploadedBy    String   @map("uploaded_by")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   campaigns      OtaCampaign[]
   downloadGrants OtaDownloadGrant[]

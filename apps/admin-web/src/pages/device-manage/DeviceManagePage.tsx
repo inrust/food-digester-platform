@@ -17,7 +17,7 @@ import { translate } from '../../i18n/i18n.js';
  *   DEC-014：72 小时窗口内证书保持 ACTIVE 且仅允许 Sync/Deactivate）；
  * - 不直接修改状态字段（无本地状态伪造，操作成功一律经 onRefresh 回源）；
  * - 证书区仅显示 ID/指纹/状态摘要，不展示/下载私钥；轮换按钮表达为“请求轮换”；
- * - FE-13：固件上传/同步更新跳转受控 OTA（/ota/packages、/ota/campaigns），不直接推送单设备。
+ * - FE-13：APP 上传/同步更新跳转受控 OTA（/ota/packages、/ota/campaigns），不直接推送单设备。
  */
 import { useRef, useState } from 'react';
 import type { Role } from '@fdp/auth/browser';
@@ -447,7 +447,11 @@ export function DeviceManagePage({
           <p className="field-hint">{translate('page.cee3cff2e854')}</p>
           {hasPermission(role, 'ota:read') ? (
             <div className="action-row">
-              <Button type="button" data-testid="goto-ota-packages" onClick={() => onNavigate('/ota/packages')}>
+              <Button
+                type="button"
+                data-testid="goto-ota-packages"
+                onClick={() => onNavigate('/ota/packages?model=' + encodeURIComponent(device.model))}
+              >
                 {translate('page.35ae8f161851')}
               </Button>
               <Button type="button" data-testid="goto-ota-campaigns" onClick={() => onNavigate('/ota/campaigns')}>

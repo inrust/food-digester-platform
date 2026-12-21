@@ -15,6 +15,7 @@ export const DATABASE_FUNCTION_CONCURRENCY = Object.freeze({
   'command-publisher': 1,
   'command-timeout': 1,
   'ota-dispatcher': 1,
+  'app-verifier': 1,
   'onboarding-provisioning': 1,
   'onboarding-api-handler': 2,
   'device-api-handler': 6,
@@ -27,7 +28,11 @@ export function databaseCapacity(enabled: boolean, immediate: boolean) {
     name,
     reservedConcurrency:
       enabled && name === 'api' ? 12 : immediate && name === 'command-publisher' ? 3 : reservedConcurrency,
-    poolMax: enabled && !['device-api-handler', 'onboarding-api-handler'].includes(name) ? 1 : 2,
+    poolMax:
+      ['app-verifier', 'ota-dispatcher'].includes(name) ||
+      (enabled && !['device-api-handler', 'onboarding-api-handler'].includes(name))
+        ? 1
+        : 2,
   }));
   const steadyConnections = functions.reduce((n, f) => n + f.reservedConcurrency * f.poolMax, 0);
   const ordinarySlots = 70,

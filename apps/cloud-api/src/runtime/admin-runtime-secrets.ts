@@ -15,7 +15,6 @@ export function readAdminRuntimeConfig(env: Readonly<Record<string, string | und
     exportBucket: required('EXPORT_BUCKET_NAME'),
     otaBucket: required('OTA_BUCKET_NAME'),
     mediaBucket: required('MEDIA_BUCKET_NAME'),
-    otaSigningKeyArn: required('OTA_SIGNING_KEY_ARN'),
     userPoolId: required('USER_POOL_ID'),
     clientId: required('USER_POOL_CLIENT_ID'),
   };

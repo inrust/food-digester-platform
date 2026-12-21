@@ -2,8 +2,8 @@
 import type { MqttMessageSender } from '@fdp/aws-clients';
 import { isKnownNotification, NOTIFICATION_CATALOG } from '@fdp/contracts/mqtt/catalogs.js';
 import { parseTopic } from '@fdp/contracts/mqtt/topics.js';
-import type { DbClient } from '@fdp/database';
-import { createLeasedOutboxPublisher } from './leased-publisher.js';
+import { approvedApp, type DbClient } from '@fdp/database';
+import { createLeasedOutboxPublisher, ObsoleteOutboxEvent } from './leased-publisher.js';
 import type { OutboxRow, PublishBatchResult } from './leased-publisher.js';
 
 export interface NotificationPublisherDeps {
@@ -46,6 +46,20 @@ export function createNotificationPublisher(deps: NotificationPublisherDeps): {
     eventTypes: Object.keys(NOTIFICATION_CATALOG),
     send: async (row) => {
       const notification = notificationPayloadOf(row);
+      if (row.eventType === 'OTA_AVAILABLE') {
+        const target = await deps.client.otaTarget.findUnique({
+          where: { id: row.aggregateId },
+          include: { campaign: true },
+        });
+        if (
+          !target ||
+          target.campaign.status !== 'RUNNING' ||
+          target.status !== 'NOTIFIED' ||
+          parseTopic(notification.topic).deviceId !== target.deviceId ||
+          !(await approvedApp(deps.client, target.campaign.packageId))
+        )
+          throw new ObsoleteOutboxEvent('OTA_NOTIFICATION_INELIGIBLE');
+      }
       await deps.sender.publish({
         topic: notification.topic,
         qos: 1,

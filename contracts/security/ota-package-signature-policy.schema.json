@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://hiddenjoya.local/contracts/security/ota-package-signature-policy.schema.json",
   "title": "OTA Package Signature Policy",
-  "description": "DEC-022 OTA 固件包签名策略结构契约。本 Schema 使用 contracts/mqtt/validator.mjs 支持的关键字子集。",
+  "description": "DEC-022 OTA APP 发布签名策略结构契约。本 Schema 使用 contracts/mqtt/validator.mjs 支持的关键字子集。",
   "type": "object",
   "required": [
     "policyVersion",
@@ -65,7 +65,7 @@
       "properties": {
         "fields": {
           "type": "array",
-          "description": "签名覆盖的规范载荷字段与顺序：model、version、packageType、sha256。"
+          "description": "APP v2 发布记录字段顺序。"
         },
         "consumers": { "type": "array" },
         "note": { "type": "string", "minLength": 1 }
@@ -82,7 +82,7 @@
         },
         "trustRoot": {
           "type": "string",
-          "enum": ["AWS_KMS_ASYMMETRIC_SIGNING_KEY"]
+          "enum": ["PROJECT_RSA_PUBLIC_KEY"]
         },
         "encoding": {
           "type": "string",

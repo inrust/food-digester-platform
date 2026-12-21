@@ -7,35 +7,40 @@
 
 export type FirmwarePackageType = 'APP' | 'FIRMWARE';
 
-/** 包状态机：UPLOADED（会话已建，未完成校验）→ VERIFIED（可发布，不可变）；RETIRED 由 BE-OTA-02 管理。 */
+/** 保留历史 UPLOADED。新包入库即 VERIFIED，发布还需通过授权检查。 */
 export type FirmwarePackageStatus = 'UPLOADED' | 'VERIFIED' | 'RETIRED';
 
-/** 创建上传会话请求（声明元数据 + 签名；同型号+版本+packageType 唯一，重复 409）。 */
 export interface FirmwareUploadSessionCreate {
-  readonly model: string;
-  readonly version: string;
-  readonly packageType: FirmwarePackageType;
-  readonly sizeBytes: number;
-  readonly sha256: string;
-  readonly signature: string;
+  model: string;
+  sizeBytes: number;
+  sha256: string;
+  requestId: string;
 }
-
-/** 上传会话响应（含短期预签名上传 URL，900s 暂定；objectKey 服务端生成）。 */
-export interface FirmwareUploadSessionView {
-  readonly packageId: string;
-  readonly status: 'UPLOADED';
-  readonly model: string;
-  readonly version: string;
-  readonly packageType: FirmwarePackageType;
-  readonly sizeBytes: number;
-  readonly sha256: string;
-  readonly objectKey: string;
-  readonly uploadUrl: string;
-  readonly uploadUrlExpiresAt: string;
-  readonly createdAt: string;
+export interface UploadProgress {
+  sessionId: string;
+  status: 'WAITING' | 'VERIFYING' | 'FAILED' | 'EXPIRED' | 'SUCCEEDED';
+  packageId: string | null;
+  model: string;
+  sizeBytes: number;
+  sha256: string;
+  failure: string | null;
+  expiresAt: string;
+}
+export interface AppUploadList {
+  models: string[];
+  sessions: UploadProgress[];
+}
+export interface FirmwareUploadSessionView extends UploadProgress {
+  applicationId: string;
+  version: string;
+  versionCode: number;
+  uploadUrl: string | null;
 }
 
 export interface FirmwarePackageView {
+  readonly publishable: boolean;
+  readonly applicationId: string | null;
+  readonly versionCode: number | null;
   readonly packageId: string;
   readonly model: string;
   readonly version: string;

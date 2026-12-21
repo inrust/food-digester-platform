@@ -433,46 +433,54 @@ export async function routeFe11To15Apis(page: Page) {
   await page.route('**/api/v1/admin/devices/dev-p0/activities**', (route) =>
     json(route, { data: [], meta: { nextCursor: null } }),
   );
-  await page.route('**/api/v1/admin/ota/packages**', (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith('/upload-sessions'))
+  let checking = false;
+  await page.route('**/api/v1/admin/ota/app-uploads**', (route) => {
+    const state = {
+      sessionId: 'apk-1',
+      packageId: null,
+      status: 'WAITING',
+      model: 'FD-100',
+      sizeBytes: 4,
+      sha256: 'a'.repeat(64),
+      failure: null,
+      expiresAt: '2099-09-10T00:15:00Z',
+    };
+    if (route.request().method() === 'GET')
       return json(route, {
         data: {
-          packageId: 'pkg-fe13',
-          status: 'UPLOADED',
-          model: 'FD-100',
+          models: ['FD-100'],
+          sessions: checking ? [{ ...state, packageId: 'pkg-fe13', status: 'SUCCEEDED' }] : [],
+        },
+      });
+    if (route.request().url().endsWith('/complete')) {
+      checking = true;
+      return json(route, { data: { ...state, status: 'VERIFYING' } }, 202);
+    }
+    return json(
+      route,
+      {
+        data: {
+          ...state,
           version: '2.0.0',
-          packageType: 'FIRMWARE',
-          sizeBytes: 4,
-          sha256: 'a'.repeat(64),
-          objectKey: 'firmware/pkg-fe13.bin',
+          versionCode: 2,
+          applicationId: 'com.test.app',
           uploadUrl: 'https://uploads.example.test/pkg-fe13',
-          uploadUrlExpiresAt: '2099-09-10T00:15:00Z',
-          createdAt: '2026-09-10T00:00:00Z',
         },
-      });
-    if (path.endsWith('/pkg-fe13/complete'))
-      return json(route, {
-        data: {
-          packageId: 'pkg-fe13',
-          model: 'FD-100',
-          version: '2.0.0',
-          packageType: 'FIRMWARE',
-          sizeBytes: 4,
-          sha256: 'a'.repeat(64),
-          status: 'VERIFIED',
-          objectKey: 'firmware/pkg-fe13.bin',
-          uploadedBy: 'e2e-PlatformSuperAdmin',
-          createdAt: '2026-09-10T00:00:00Z',
-        },
-      });
+      },
+      201,
+    );
+  });
+  await page.route('**/api/v1/admin/ota/packages**', (route) => {
     return json(route, {
       data: [
         {
           packageId: 'pkg-verified',
           model: 'FD-100',
           version: '1.9.0',
-          packageType: 'FIRMWARE',
+          packageType: 'APP',
+          publishable: true,
+          applicationId: 'com.test.app',
+          versionCode: 1,
           sizeBytes: 4,
           sha256: 'b'.repeat(64),
           status: 'VERIFIED',

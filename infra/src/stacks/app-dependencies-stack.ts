@@ -558,12 +558,6 @@ export class AppDependenciesStack extends Stack {
       resource: 'role',
       resourceName: this.naming.name(CERT_SWEEPER_ROLE_SUFFIX),
     });
-    const apiRoleArn = this.formatArn({
-      service: 'iam',
-      region: '',
-      resource: 'role',
-      resourceName: this.naming.name(API_ROLE_SUFFIX),
-    });
     const certPackageDataPlane = new iam.PolicyStatement({
       sid: 'CertificatePackageRuntimeDataPlaneOnly',
       effect: iam.Effect.ALLOW,
@@ -588,20 +582,12 @@ export class AppDependenciesStack extends Stack {
       policy: new iam.PolicyDocument({ statements: [certPackageAdmin, certPackageDataPlane] }),
       removalPolicy: RemovalPolicy.DESTROY,
     });
-    const otaVerifyDataPlane = new iam.PolicyStatement({
-      sid: 'OtaFirmwareVerifyOnly',
-      effect: iam.Effect.ALLOW,
-      principals: [new iam.AccountRootPrincipal()],
-      actions: ['kms:Verify', 'kms:DescribeKey'],
-      resources: ['*'],
-      conditions: { ArnEquals: { 'aws:PrincipalArn': apiRoleArn } },
-    });
     const otaSigningKey = new kms.Key(this, 'OtaSigningKey', {
       alias: `alias/${this.naming.name('ota-signing')}`,
-      description: 'DEC-022 RSA-2048 OTA firmware signing trust root; Admin API verifies only',
+      description: 'Retained historical OTA key, unused by APP uploads',
       keySpec: kms.KeySpec.RSA_2048,
       keyUsage: kms.KeyUsage.SIGN_VERIFY,
-      policy: new iam.PolicyDocument({ statements: [certPackageAdmin, otaVerifyDataPlane] }),
+      policy: new iam.PolicyDocument({ statements: [certPackageAdmin] }),
       removalPolicy: RemovalPolicy.RETAIN,
     });
 
@@ -619,6 +605,14 @@ export class AppDependenciesStack extends Stack {
         autoDeleteObjects: false,
       });
 
+    const ota = bucket('OtaBucket', 'ota');
+    if (this.config.adminWebOrigin)
+      ota.addCorsRule({
+        allowedOrigins: [this.config.adminWebOrigin],
+        allowedMethods: [s3.HttpMethods.PUT],
+        allowedHeaders: ['content-type', 'x-amz-checksum-sha256'],
+        maxAge: 300,
+      });
     const exportBucket = bucket('ExportBucket', 'export');
     exportBucket.addLifecycleRule({
       id: 'ExpireActivityExports',
@@ -644,7 +638,7 @@ export class AppDependenciesStack extends Stack {
       certPackageKey,
       otaSigningKey,
       raw: bucket('RawBucket', 'raw'),
-      ota: bucket('OtaBucket', 'ota'),
+      ota,
       media: bucket('MediaBucket', 'media'),
       exportBucket,
       truststore,
@@ -1417,6 +1411,16 @@ export class AppDependenciesStack extends Stack {
       events.RuleTargetInput.fromObject({ task: 'license-expiry' }),
     );
 
+    const verifier = mkFunction('AppVerifierFn', 'app-verifier', {
+      timeout: Duration.seconds(300),
+      memorySize: 512,
+      environment: { DB_SECRET_ARN: dbSecret, OTA_BUCKET_NAME: storage.ota.bucketName },
+      entry: resolve(WORKSPACE_ROOT, 'apps/cloud-api/src/runtime/app-verifier-entry.ts'),
+    });
+    dbSecretGrant(verifier);
+    storage.ota.grantRead(verifier, 'firmware-packages/*');
+    scheduleWithDlq('AppVerifier', 'app-verifier', verifier);
+
     const otaDispatcher = mkFunction('OtaDispatcherFn', 'ota-dispatcher', {
       timeout: Duration.seconds(300),
       environment: { DB_SECRET_ARN: dbSecret },
@@ -1590,7 +1594,7 @@ export class AppDependenciesStack extends Stack {
         USER_POOL_CLIENT_ID: identity.userPoolClient.userPoolClientId,
         RAW_BUCKET_NAME: storage.raw.bucketName,
         OTA_BUCKET_NAME: storage.ota.bucketName,
-        OTA_SIGNING_KEY_ARN: storage.otaSigningKey.keyArn,
+
         MEDIA_BUCKET_NAME: storage.media.bucketName,
         EXPORT_BUCKET_NAME: storage.exportBucket.bucketName,
         LICENSE_SIGNING_KEY_SECRET_ARN: licenseSigningKey.secretArn,
@@ -1615,14 +1619,12 @@ export class AppDependenciesStack extends Stack {
     );
     // Media 管理端只签发下载 URL；上传由 mTLS Device API 独立承担。
     storage.media.grantRead(api, 'media/*');
-    storage.ota.grantReadWrite(api);
-    apiRole.addToPrincipalPolicy(
-      new iam.PolicyStatement({
-        sid: 'OtaFirmwareSignatureVerify',
-        actions: ['kms:Verify'],
-        resources: [storage.otaSigningKey.keyArn],
-      }),
-    );
+    storage.ota.grantRead(api, 'firmware-packages/*');
+    storage.ota.grantPut(api, 'firmware-packages/*');
+    const trust = this.node.tryGetContext('otaAppTrust')?.[this.config.envName] ?? [];
+    for (const consumer of [api, deviceApi, verifier, otaDispatcher, notificationPublisher]) {
+      consumer.addEnvironment('OTA_APP_TRUST_JSON', JSON.stringify(trust));
+    }
     storage.exportBucket.grantRead(api, 'activity-exports/*');
     storage.raw.grantRead(api);
     api.addToRolePolicy(
@@ -1948,6 +1950,6 @@ export class AppDependenciesStack extends Stack {
     output('TruststoreBucketName', storage.truststore.bucketName, 'S3 mTLS truststore');
     output('DataKeyArn', storage.dataKey.keyArn, 'KMS application data key');
     output('CertPackageKeyArn', storage.certPackageKey.keyArn, 'KMS certificate package envelope key');
-    output('OtaSigningKeyArn', storage.otaSigningKey.keyArn, 'DEC-022 OTA firmware signing trust root key');
+    output('OtaSigningKeyArn', storage.otaSigningKey.keyArn, 'Historical OTA signing key (retained only)');
   }
 }

@@ -36,11 +36,3 @@ export function otaPackageNotFound(): AdminOtaPackageError {
 export function otaPackageConflict(message: string): AdminOtaPackageError {
   return new AdminOtaPackageError('CONFLICT', message);
 }
-
-/** 签名策略未冻结（provisional）：验签失败关闭，任何包不得进入 VERIFIED。 */
-export function otaSignaturePolicyPending(): AdminOtaPackageError {
-  return new AdminOtaPackageError(
-    'CONFLICT',
-    'The firmware signature policy is not frozen; signature verification is fail-closed',
-  );
-}

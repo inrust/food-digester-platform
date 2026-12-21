@@ -53,7 +53,7 @@ test('CMD/OTA 生产接线 Gate 对 Worker/调度任一缺失均失败关闭', (
   }
 });
 
-test('CMD/OTA 生产接线 Gate 对 IoT/S3/KMS 权限缺失失败关闭', () => {
+test('CMD/OTA 生产接线 Gate 对 IoT/S3/APP 权限缺失失败关闭', () => {
   const fn = (name, role, variables = {}) => ({
     Type: 'AWS::Lambda::Function',
     Properties: {
@@ -93,7 +93,7 @@ test('CMD/OTA 生产接线 Gate 对 IoT/S3/KMS 权限缺失失败关闭', () => 
     'Command Publisher',
     'OTA Dispatcher',
     'Admin API OTA S3',
-    'Admin API KMS',
+    'appVerifier',
     'Device API OTA S3',
   ]) {
     assert.ok(

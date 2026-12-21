@@ -532,7 +532,7 @@ export const EN: Readonly<Record<string, string>> = {
   'menu.contract-new': 'New Contract',
   'menu.contract-detail': 'Contract Detail',
   'menu.ota-campaigns': 'OTA Campaigns',
-  'menu.ota-packages': 'Firmware Packages',
+  'menu.ota-packages': 'App updates',
   'menu.login': 'Sign In',
   'menu.forbidden': 'Access Denied',
 

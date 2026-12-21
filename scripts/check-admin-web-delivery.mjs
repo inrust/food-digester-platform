@@ -101,6 +101,7 @@ const REQUIRED_P0_OPERATIONS = [
   'getEsgExport',
   'listCommands',
   'getCommand',
+  'listAppUploads',
   'createFirmwareUpload',
   'completeFirmwareUpload',
   'listFirmwarePackages',

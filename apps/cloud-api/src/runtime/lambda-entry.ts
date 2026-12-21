@@ -13,7 +13,6 @@ import {
   createAwsIotProvisioningClient,
   createCognitoAdminPort,
   createSqsJsonSender,
-  createKmsFirmwareSignatureVerifier,
   createOtaFirmwareS3Ports,
   createS3ActivityExportPorts,
   createS3MediaObjectStorage,
@@ -58,7 +57,6 @@ import {
   getMediaTypes,
   getUploadUrlTtlSeconds,
 } from '@fdp/contracts/media/media-upload-policy.js';
-import otaSignaturePolicy from '@fdp/contracts/security/ota-package-signature-policy.json' with { type: 'json' };
 import {
   createAdminLambdaRouter,
   createAdminRoute,
@@ -193,13 +191,6 @@ async function initialize() {
           client,
           storage: ota.storage,
           uploadUrlSigner: ota.uploadUrlSigner,
-          signaturePolicy: {
-            getSignatureAlgorithm: () => otaSignaturePolicy.signature.algorithm,
-            getSignatureEncoding: () => otaSignaturePolicy.signature.encoding,
-            getSignaturePayloadFields: () => otaSignaturePolicy.payload.fields,
-            getSignatureTrustRoot: () => otaSignaturePolicy.signature.trustRoot,
-          },
-          signatureVerifier: createKmsFirmwareSignatureVerifier({ keyId: config.otaSigningKeyArn, region }),
         }),
         otaCampaigns: createAdminOtaCampaignHandlers({ client }),
         media: createAdminMediaHandlers(mediaDeps),

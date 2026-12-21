@@ -3,23 +3,42 @@
   "$id": "ota.schema.json",
   "title": "OTA",
   "x-typescript-name": "Ota",
-  "x-decision-versions": ["DEC-002@1.0.0", "DEC-006@1.0.0", "DEC-013@1.0.0"],
+  "x-decision-versions": ["DEC-022@2.0.0", "DEC-002@1.0.0", "DEC-006@1.0.0", "DEC-013@1.0.0"],
   "type": "object",
   "required": ["meta", "data"],
   "additionalProperties": false,
   "properties": {
-    "meta": { "$ref": "common.schema.json#/$defs/metaBase" },
+    "meta": {
+      "$ref": "common.schema.json#/$defs/metaBase"
+    },
     "data": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "version": { "type": "string", "minLength": 1 },
-        "packageType": { "type": "string", "enum": ["APP", "FIRMWARE"] },
-        "downloadUrl": { "type": "string", "pattern": "^https://" },
-        "sha256": { "type": "string", "pattern": "^[0-9A-Fa-f]{64}$" },
-        "mandatory": { "type": "boolean" },
-        "scheduledTime": { "$ref": "common.schema.json#/$defs/utcDateTime" }
-      }
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "packageType": {
+          "type": "string",
+          "enum": ["APP"]
+        },
+        "downloadUrl": {
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9A-Fa-f]{64}$"
+        },
+        "mandatory": {
+          "type": "boolean"
+        },
+        "scheduledTime": {
+          "$ref": "common.schema.json#/$defs/utcDateTime"
+        }
+      },
+      "required": ["packageType"]
     }
   }
 }

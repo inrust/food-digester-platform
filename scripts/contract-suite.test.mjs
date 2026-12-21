@@ -132,10 +132,19 @@ test('all device operations and declared response JSON Schemas compile; stable e
   assert.equal(new Set(codes.map((code) => code.code)).size, codes.length);
 });
 test('cloud activation patch preserves the existing wire contract', async () => {
+  assert.deepEqual(
+    compareBaselines(json('contracts/testing/baselines/0.16.0.json'), json('contracts/testing/baselines/0.16.1.json')),
+    [],
+  );
+});
+test('only APP is allowed in new OTA commands', async () => {
   const receipt = await checkBaselines();
-  assert.equal(receipt.currentContractVersion, '0.16.1');
-  assert.equal(receipt.status, 'COMPATIBLE');
-  assert.deepEqual(receipt.approvedBreakingChanges, []);
+  assert.equal(receipt.currentContractVersion, '0.17.0');
+  assert.equal(receipt.status, 'APPROVED_BREAKING_UPGRADE');
+  assert.deepEqual(receipt.approvedBreakingChanges, [
+    { path: '/mqtt/ota/properties/data/properties/packageType/enum', kind: 'constraint-changed' },
+    { path: '/mqtt/ota/properties/data/required/packageType', kind: 'request-required-added' },
+  ]);
 });
 test('historical image upgrade retains its exact approved differences', () => {
   const approvals = json('contracts/testing/baselines/compatibility-approvals-0.16.0.json');

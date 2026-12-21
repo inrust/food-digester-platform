@@ -32,7 +32,6 @@ test(`actual Lambda JSON/redaction/account/contract entry observer=${enabled} pr
     EXPORT_BUCKET_NAME: 'exports',
     OTA_BUCKET_NAME: 'ota',
     MEDIA_BUCKET_NAME: 'media',
-    OTA_SIGNING_KEY_ARN: 'signing-reference',
     USER_POOL_ID: 'ap-southeast-1_TestPool',
     USER_POOL_CLIENT_ID: 'test-client-id',
     FDP_DB_POOL_MAX: '1',

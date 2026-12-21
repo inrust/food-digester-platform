@@ -89,16 +89,29 @@ test('暂定值定性规则可执行：服务端验签强制、失败关闭、�
   assert.equal(isSignatureVerificationFailClosed(), true);
   assert.equal(isEmbeddedTrustRootAllowed(), false);
   assert.equal(OTA_PACKAGE_SIGNATURE_POLICY.trust.rootDistribution, 'out-of-band');
-  assert.deepEqual(getOtaSignaturePayloadFields(), ['model', 'version', 'packageType', 'sha256']);
+  assert.deepEqual(getOtaSignaturePayloadFields(), [
+    'format',
+    'id',
+    'environment',
+    'keyId',
+    'model',
+    'packageType',
+    'applicationId',
+    'version',
+    'versionCode',
+    'sizeBytes',
+    'sha256',
+    'certificateSha256',
+  ]);
 });
 
 test('DEC-022 冻结算法、信任根类型、编码且无待定参数', () => {
   const sig = OTA_PACKAGE_SIGNATURE_POLICY.signature;
   assert.equal(getOtaSignatureAlgorithm(), 'RSASSA_PKCS1_V1_5_SHA_256');
-  assert.equal(getOtaSignatureTrustRoot(), 'AWS_KMS_ASYMMETRIC_SIGNING_KEY');
+  assert.equal(getOtaSignatureTrustRoot(), 'PROJECT_RSA_PUBLIC_KEY');
   assert.equal(getOtaSignatureEncoding(), 'base64');
   assert.deepEqual(OTA_PACKAGE_SIGNATURE_POLICY.pendingParameters, []);
-  assert.deepEqual(policyJson['x-decision-versions'], ['DEC-022@1.0.0']);
+  assert.deepEqual(policyJson['x-decision-versions'], ['DEC-022@2.0.0']);
   assert.equal(sig.algorithm, vector.algorithm);
   assert.equal(sig.encoding, vector.encoding);
 });

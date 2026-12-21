@@ -1,5 +1,7 @@
 # BE-OTA-01 Firmware Package API
 
+> **版本说明**　以下为历史实现记录。单文件上传、发布授权、对象版本绑定和仅支持 APP 的现行说明见 [OTA APP 开发与联调](OTA-APP.md)。
+
 实现：[apps/cloud-api/src/admin/ota-package](../apps/cloud-api/src/admin/ota-package)（errors/storage/signature/service/handler）；REST 契约 [contracts/rest/admin-ota-package-api.json](../contracts/rest/admin-ota-package-api.json)；签名策略扩展点 [contracts/security/ota-package-signature-policy.json](../contracts/security/ota-package-signature-policy.json)；验收测试 [admin-ota-package.test.ts](../apps/cloud-api/test/admin-ota-package.test.ts)（13 项）+ 契约测试（4 + 6 项）。
 
 ## 1. 范围与事实源

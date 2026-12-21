@@ -9,7 +9,6 @@ const environment = {
   EXPORT_BUCKET_NAME: 'export',
   OTA_BUCKET_NAME: 'ota',
   MEDIA_BUCKET_NAME: 'media',
-  OTA_SIGNING_KEY_ARN: 'signing-reference',
   USER_POOL_ID: 'pool',
   USER_POOL_CLIENT_ID: 'client',
   FDP_DB_POOL_MAX: '1',

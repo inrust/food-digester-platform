@@ -1,3 +1,4 @@
+import { approvedApp } from '@fdp/database';
 /**
  * BE-OTA-03 OTA MQTT 下发发布器（框架无关；注入式端口，无 AWS 依赖——部署层接 IoT Data Plane 与 S3 presign）。
  *
@@ -82,15 +83,6 @@ interface CampaignRow {
   readonly status: string;
 }
 
-interface PackageRow {
-  readonly id: string;
-  readonly version: string;
-  readonly packageType: string;
-  readonly sha256: string;
-  readonly s3Key: string;
-  readonly status: string;
-}
-
 interface TargetRow {
   readonly id: string;
   readonly campaignId: string;
@@ -108,7 +100,7 @@ function table(client: DbClient, name: string) {
 }
 
 const campaigns = (c: DbClient) => table(c, 'otaCampaign');
-const packages = (c: DbClient) => table(c, 'firmwarePackage');
+
 const targetsOf = (c: DbClient) => table(c, 'otaTarget');
 
 // ---------- Payload 序列化（ota.schema.json：meta+data） ----------
@@ -134,6 +126,7 @@ export function otaMessageIdOf(targetId: string): string {
 
 /** 构造 OTA 下发 Payload（CT-03 ota.schema.json；meta.id 由 otaTargetId 派生幂等键）。 */
 export function buildOtaPayload(input: OtaPayloadInput): string {
+  if (input.packageType !== 'APP') throw Error('APP_ONLY');
   return JSON.stringify({
     meta: { id: otaMessageIdOf(input.targetId), ts: input.at.toISOString() },
     data: {
@@ -223,10 +216,8 @@ export async function dispatchOtaCampaign(deps: OtaPublisherDeps, campaignId: st
     return { campaignId, publishedCount: 0, failedCount: 0, skippedCount: 0, results: [] };
   }
   // 包必须仍为 VERIFIED（RETIRED 包不再下发）
-  const pkg = (await packages(deps.client).findFirst({
-    where: { id: campaign.packageId },
-  })) as unknown as PackageRow | null;
-  if (!pkg || pkg.status !== 'VERIFIED') {
+  const pkg = await approvedApp(deps.client, campaign.packageId);
+  if (!pkg || pkg.model !== campaign.targetModel) {
     return { campaignId, publishedCount: 0, failedCount: 0, skippedCount: 0, results: [] };
   }
   const pending = (await targetsOf(deps.client).findMany({

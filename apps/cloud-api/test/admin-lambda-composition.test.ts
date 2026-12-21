@@ -127,6 +127,7 @@ const routeSet = (): AdminOnboardingRouteSet => ({
   },
   commands: { createCommand: handler(), listCommands: handler(), getCommand: handler() },
   otaPackages: {
+    listUploads: handler(),
     createUploadSession: handler(),
     completeUpload: handler(),
     listPackages: handler(),
@@ -175,7 +176,7 @@ describe('AUTH-01 管理 API Lambda 组合根', () => {
     const operations = DELIVERED_OPERATIONS.slice(firstTargetIndex).filter(
       (operation) => operation.runtime === 'admin-api',
     );
-    assert.equal(operations.length, 93);
+    assert.equal(operations.length, 94);
     for (const operation of operations) {
       const path = operation.path.replaceAll(/\{[^}]+\}/gu, 'encoded%2Fid');
       const response = await createAdminRoute(
@@ -374,6 +375,15 @@ describe('AUTH-01 管理 API Lambda 组合根', () => {
     }
   });
 
+  test('旧包上传和完成路由不再接收写操作', async () => {
+    for (const path of ['/api/v1/admin/ota/packages/upload-sessions', '/api/v1/admin/ota/packages/legacy/complete']) {
+      const route = createAdminRoute({ httpMethod: 'POST', path }, routeSet());
+      await expect(route({ headers: {}, requestId: 'legacy' })).resolves.toMatchObject({
+        status: 410,
+        body: { error: { message: expect.stringContaining('app-uploads') } },
+      });
+    }
+  });
   test('未知路径失败关闭为 404', async () => {
     const route = createAdminRoute({ httpMethod: 'GET', path: '/api/v1/admin/unknown' }, routeSet());
     await expect(route({ headers: {}, requestId: 'trace-2' })).resolves.toMatchObject({ status: 404 });
