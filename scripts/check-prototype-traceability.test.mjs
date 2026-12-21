@@ -29,7 +29,7 @@ test('真实矩阵通过完整性检查', () => {
   assert.deepEqual(checkMatrix(realMatrix(), REAL_REFERENCES), []);
 });
 
-test('真实引用集合：41 个矩阵 API 与 13 个 routeId 全部可解析', () => {
+test('真实引用集合：39 个矩阵 API 与 13 个 routeId 全部可解析', () => {
   const m = realMatrix();
   const apiRefs = new Set(m.pages.flatMap((p) => p.elements.map((e) => e.source?.api).filter(Boolean)));
   const routeRefs = new Set([
@@ -37,10 +37,20 @@ test('真实引用集合：41 个矩阵 API 与 13 个 routeId 全部可解析',
     ...m.pages.map((page) => page.routeId),
     ...m.pages.flatMap((page) => page.elements.map((e) => e.source?.routeId).filter(Boolean)),
   ]);
-  assert.equal(apiRefs.size, 41);
+  assert.equal(apiRefs.size, 39);
   assert.equal(routeRefs.size, 13);
   for (const operationId of apiRefs) assert.ok(REAL_REFERENCES.operations.has(operationId), operationId);
   for (const routeId of routeRefs) assert.ok(REAL_REFERENCES.routes.has(routeId), routeId);
+});
+
+test('CP-08 固定账户规则取自账户列表，不再提供新建和停用操作', () => {
+  const elements = realMatrix().pages.find((page) => page.pageState === 'settings').elements;
+  for (const id of ['settings.button.addDeviceUser', 'settings.button.deleteDeviceUser']) {
+    const element = elements.find((entry) => entry.id === id);
+    assert.equal(element.disposition, 'Adapt');
+    assert.equal(element.source.api, 'listDeviceUsers');
+  }
+  assert.ok(elements.every((entry) => !['createDeviceUser', 'disableDeviceUser'].includes(entry.source?.api)));
 });
 
 test('index19.html 源清单：9 个菜单、12 个页面、128 个元素与矩阵双向覆盖', () => {
@@ -332,7 +342,7 @@ test('CLI：真实矩阵退出码 0，违规矩阵退出码 1', () => {
     0,
   );
   assert.ok(lines.some((l) => l.includes('9/9') && l.includes('12/12')));
-  assert.ok(lines.some((l) => l.includes('API 引用 41') && l.includes('路由 13')));
+  assert.ok(lines.some((l) => l.includes('API 引用 39') && l.includes('路由 13')));
 
   const root = mkdtempSync(join(tmpdir(), 'fdp-prototype-cli-'));
   const invalidMatrix = realMatrix();
