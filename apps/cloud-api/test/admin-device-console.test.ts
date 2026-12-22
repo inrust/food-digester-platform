@@ -161,6 +161,7 @@ beforeAll(async () => {
         chamberWeightKg: { avg: 42, min: 40, max: 45, count: 12 },
         heatTemperatureC: { avg: 65, min: 60, max: 70, count: 12 },
         o2Pct: { avg: 20.5, min: 20, max: 21, count: 12 },
+        n2oPpm: { avg: 0.4, min: 0.3, max: 0.5, count: 12 },
       },
     },
   });
@@ -432,6 +433,8 @@ describe('BE-DEV-05 控制台组合查询', () => {
     assert.deepEqual(view.metrics.metrics.currentAmp, { avg: 3.2, min: 3, max: 3.5, unit: 'A' });
     assert.equal(view.metrics.metrics.chamberWeightKg.avg, 42);
     assert.equal(view.metrics.metrics.co2Ppm, null); // 未上报指标明确空值
+    // CP-06 仅限制监控页展示，控制台仍按原单位返回最新整点桶的 N₂O。
+    assert.deepEqual(view.metrics.metrics.n2oPpm, { avg: 0.4, min: 0.3, max: 0.5, unit: 'ppm' });
 
     // 网络质量
     assert.equal(view.network.signalStrength, -65);

@@ -248,6 +248,17 @@ test('原始上报、重复投递和计算方法可核对，遥测与报告分�
   assert.equal(summary[1]!.calculationVersionId, version?.versionId);
 });
 
+test('CP-06 监控页隐藏 N₂O 后，小时与日历史仍可查到两次上报的聚合值', async () => {
+  const h = api();
+  for (const list of [h.listHourly, h.listDaily]) {
+    const result = await list({ ...request, query: { deviceId, from, to } });
+    assert.equal(result.status, 200);
+    const { data } = result.body as { data: { metrics: Record<string, unknown> }[] };
+    assert.lengthOf(data, 1);
+    assert.deepEqual(data[0]!.metrics.n2oPpm, { avg: 1.5, min: 1, max: 2, count: 2 });
+  }
+});
+
 test('按上海起点归日，跨日不拆分，字段缺省与显式零分开，周和月由相同输入重算', async () => {
   const { summary, reports } = await read();
   assert.lengthOf(reports, 3);

@@ -220,6 +220,7 @@ export const REQUIRED_TITLES = [
   '五页设备读数一致：离线历史固件及无上报授权',
   '五页设备读数一致：固件仅有台账记录',
   '五页设备读数一致：没有授权和固件记录',
+  'CP-06 监控页中英文仅展示九项读数，隐藏 N₂O 不留空位',
   '客户只读账号无法借直达页面读取其他租户的授权和固件',
   '设备群按硬件 ID 搜索，保留已应用条件并从首页刷新或重置',
   'CP-05 activity failure does not hide either preview on the view page',

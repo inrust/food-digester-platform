@@ -1,15 +1,14 @@
 import { translate } from '../../i18n/i18n.js';
 /**
- * FE-06 设备页纯逻辑：10 类传感器展示目录、部件状态文案、筛选选项、CT-06 字段覆盖表。
+ * FE-06 设备页纯逻辑：传感器展示目录、部件状态文案、筛选选项、CT-06 字段覆盖表。
  *
  * 事实源：
- * - 10 类传感器读数：原型 index19.html sensor-grid（功耗/湿度/筒仓温度/热泵温度/厨余重量/马达电流/氧气/二氧化碳/甲烷/一氧化二氮）
- *   × admin-device-console-api.json MetricsBlock 键集（契约测试锁定键名与单位）；
+ * - CP-06 监控页仅展示下列九项。控制台 MetricsBlock、遥测历史及 ESG 保留 N₂O；
  * - 部件状态：ComponentStatus 五键（overall/temperature/humidity/weight/gas，传感器健康，非执行器状态——原型
  *   “设备当前运作状态”（搅拌器/热泵/舱门）无 API 来源，不展示）；
  * - 筛选枚举：admin-device-api.json listDevices 参数枚举（契约测试锁定）。
  */
-// ---------- 10 类传感器读数（固定顺序） ----------
+// ---------- 查看设备的传感器读数（固定顺序） ----------
 export interface MetricDisplay {
   readonly key: string;
   readonly label: string;
@@ -67,12 +66,6 @@ export const SENSOR_METRICS: readonly MetricDisplay[] = [
     key: 'ch4Ppm',
     get label() {
       return translate('ui.f154679c36c7');
-    },
-  },
-  {
-    key: 'n2oPpm',
-    get label() {
-      return translate('ui.f276493c8d91');
     },
   },
 ];

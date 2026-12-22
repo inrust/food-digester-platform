@@ -28,7 +28,7 @@
 ### 原型偏差（无 API 来源不伪造）
 
 - 原型“设备当前运作状态”（搅拌器/热泵/排气扇/舱门启停）无 API 来源 → 不展示；部件状态区展示契约 `ComponentStatus` 五键（overall/temperature/humidity/weight/gas 传感器健康）。
-- 原型“传感器实时数值”改为“最新传感器读数”（BE-DEV-05 整点桶均值 + observedAt/stale），10 类槽位与原型 sensor-grid 一一对应（功耗/湿度/筒仓温度/热泵温度/厨余重量/马达电流/氧气/二氧化碳/甲烷/一氧化二氮）。
+- 原型“传感器实时数值”改为“最新传感器读数”，取 BE-DEV-05 最新整点桶的均值、最小值和最大值，显示观测时间与过期状态。2026-12-22 按 [CP-06](../厨余机云平台工厂测试问题核查与开发验收方案-20261211.md) 仅在监控页隐藏 N₂O。其余九项依次为功耗、湿度、筒仓温度、热泵温度、厨余重量、马达电流、氧气、二氧化碳、甲烷。控制台响应、历史查询、ESG 图表和导出继续保留 N₂O。
 - “录入人”列 CT-06 Defer → 不展示（契约测试锁定 Defer 清单）。
 
 ## 2. 交付物
@@ -36,8 +36,8 @@
 | 模块 | 内容 |
 |---|---|
 | `DeviceGroupsPage`（/devices/groups） | 关键字 + Region/Subregion/Site（ScopeFilter）+ 四轴/授权筛选（搜索应用/重置）；列表 11 列（序号/区域/子区域/唯一ID/别名/合约名称/租期/固件/四轴徽标/管理）；嵌入 FE-04 `OnboardingReviewPanel` |
-| `DeviceViewPage`（/devices/view） | Region→Subregion→Site→Device 权威选项联动；控制台含 10 类读数、网络、耗材、告警、ESG、静态信息、合约、最新授权媒体对象与活动历史 |
-| `device-state.ts` | 10 类传感器目录、部件五键文案、筛选枚举（与契约 enum 一致）、CT-06 覆盖表 |
+| `DeviceViewPage`（/devices/view） | Region→Subregion→Site→Device 权威选项联动。控制台含 9 类读数、网络、耗材、告警、ESG、静态信息、合约、最新授权媒体对象与活动历史 |
+| `device-state.ts` | 9 类传感器展示目录、部件五键文案、筛选枚举（与契约 enum 一致）、CT-06 覆盖表 |
 | `devices-api.ts` | `fetchDevices`、`fetchDevice`、`fetchDeviceConsole`、`fetchDeviceActivities`、`fetchMediaDownloadUrl` |
 
 ## 3. 验收基准与仓库内证据
@@ -50,6 +50,7 @@
 | 媒体与历史闭环 | 短期 URL 渲染真实对象；activities 支持游标 | **LOCAL PASS** |
 | 不同设备切换无数据残留 | 设备切换后旧内容消失 | **LOCAL PASS** |
 | stale/unknown 与 403 明确 | 过期、未知和无权均有独立状态 | **LOCAL PASS** |
+| CP-06 监控页隐藏 N₂O | [中英文浏览器用例](../../apps/admin-web/e2e/cmp-device-readouts.spec.ts)核对 375px、1440px 的九项布局、单位与缺失状态。[ESG 回归](../../apps/admin-web/test/esg-factory.test.tsx)核对小时与日历史、报表和 CSV | **LOCAL PASS** |
 
 仓库内证据命令：`pnpm exec vitest run apps/admin-web/test/device-groups.test.tsx apps/admin-web/test/device-view.test.tsx`、`pnpm check:admin-web-delivery`、`pnpm check:admin-web-e2e`、`pnpm verify`。这些命令不替代目标环境 Gate。
 

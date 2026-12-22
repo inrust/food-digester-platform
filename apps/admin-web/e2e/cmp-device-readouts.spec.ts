@@ -1,6 +1,14 @@
 import { expect } from '@playwright/test';
 import { test } from './qa05-fixture.js';
-import { dashboard, json, p0Console, p0Device, routeP0Apis, seedSession } from './qa05-api-fixtures.js';
+import {
+  dashboard,
+  json,
+  layoutViolations,
+  p0Console,
+  p0Device,
+  routeP0Apis,
+  seedSession,
+} from './qa05-api-fixtures.js';
 
 const scenarios = [
   {
@@ -124,6 +132,86 @@ for (const scenario of scenarios) {
     }
   });
 }
+
+test('CP-06 监控页中英文仅展示九项读数，隐藏 N₂O 不留空位', async ({ page }, info) => {
+  await seedSession(page, 'PlatformSuperAdmin');
+  await routeP0Apis(page);
+  const reading = (avg: number, unit: string) => ({ avg, min: avg - 0.1, max: avg + 0.1, unit });
+  let reported = true;
+  await page.route('**/api/v1/admin/devices/dev-p0/console', (route) =>
+    json(route, {
+      data: {
+        ...p0Console,
+        latestMedia: null,
+        metrics: {
+          ...p0Console.metrics,
+          metrics: {
+            powerConsumptionKw: reading(1.8, 'kW'),
+            humidityPct: reading(65, '%'),
+            siloTemperatureC: reading(30, '°C'),
+            heatTemperatureC: reading(75, '°C'),
+            chamberWeightKg: reading(12.5, 'kg'),
+            currentAmp: reading(8.2, 'A'),
+            o2Pct: reading(20.5, '%'),
+            co2Ppm: reading(900, 'ppm'),
+            ch4Ppm: reported ? reading(12, 'ppm') : null,
+            ...(reported ? { n2oPpm: reading(7.125, 'ppm') } : {}),
+          },
+        },
+      },
+    }),
+  );
+  await page.goto('/devices/view?deviceId=dev-p0');
+  const panel = page.getByTestId('console-sensors');
+  const tiles = panel.locator('.sensor-item');
+  const assertVisibleReadings = async () => {
+    await expect(tiles).toHaveCount(9);
+    await expect(panel.getByTestId('sensor-n2oPpm')).toHaveCount(0);
+    await expect(panel).not.toContainText(/N₂O|N2O|一氧化二氮|Nitrous oxide|7\.125/i);
+    await expect(panel.getByTestId('sensor-o2Pct').locator('.value')).toHaveText('20.5 %');
+    await expect(panel.getByTestId('sensor-co2Ppm').locator('.value')).toHaveText('900 ppm');
+    await expect(panel.getByTestId('sensor-ch4Ppm').locator('.value')).toHaveText(reported ? '12 ppm' : '—');
+    for (const tile of await tiles.all()) await expect(tile).toBeVisible();
+    expect(await layoutViolations(page)).toEqual([]);
+  };
+  for (const width of [1440, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const language of ['zh-CN', 'en']) {
+      await page.getByTestId('language-select').selectOption(language);
+      const zh = language === 'zh-CN';
+      await expect(panel.getByRole('heading')).toHaveText(zh ? '最新传感器读数（9 类）' : 'Latest sensor readings (9)');
+      await expect(tiles.locator('.label')).toHaveText(
+        zh
+          ? ['功耗', '湿度', '筒仓温度', '热泵温度', '厨余重量', '马达电流', '氧气', '二氧化碳', '甲烷']
+          : [
+              'Power consumption',
+              'Humidity',
+              'Silo temperature',
+              'Heat pump temperature',
+              'Food waste weight',
+              'Motor current',
+              'Oxygen',
+              'Carbon dioxide',
+              'Methane',
+            ],
+      );
+      await assertVisibleReadings();
+      const rowSizes = await tiles.evaluateAll((items) => {
+        const rows = new Map<number, number>();
+        for (const item of items) {
+          const top = item.getBoundingClientRect().top;
+          rows.set(top, (rows.get(top) ?? 0) + 1);
+        }
+        return [...rows.values()];
+      });
+      expect(rowSizes).toEqual(width === 1440 ? [3, 3, 3] : Array(9).fill(1));
+      await panel.screenshot({ path: info.outputPath(`sensors-${language}-${width}.png`), animations: 'disabled' });
+    }
+  }
+  reported = false;
+  await page.reload();
+  await assertVisibleReadings();
+});
 
 test('客户只读账号无法借直达页面读取其他租户的授权和固件', async ({ page }) => {
   await seedSession(page, 'CustomerViewer', { customerId: 'cust-a' });

@@ -625,7 +625,7 @@ test('FE-18：耗材类型/申请状态枚举与 BE-CNS-01/02 契约一致；dev
   assert.deepEqual(Object.keys(CONSUMABLE_COVERAGE).sort(), owned.map((e) => e.id).sort());
 });
 
-test('FE-06：10 类传感器键属于契约 MetricsBlock 键集；部件五键与 ComponentStatus 一致', () => {
+test('FE-06 / CP-06：九项监控读数均来自 MetricsBlock，接口保留 N₂O，部件五键与契约一致', () => {
   const api = readJson('contracts/rest/admin-device-console-api.json') as {
     components: {
       schemas: {
@@ -635,6 +635,21 @@ test('FE-06：10 类传感器键属于契约 MetricsBlock 键集；部件五键�
     };
   };
   const description = api.components.schemas.MetricsBlock.properties.metrics.description;
+  assert.ok(description.includes('n2oPpm'));
+  assert.deepEqual(
+    SENSOR_METRICS.map((metric) => metric.key),
+    [
+      'powerConsumptionKw',
+      'humidityPct',
+      'siloTemperatureC',
+      'heatTemperatureC',
+      'chamberWeightKg',
+      'currentAmp',
+      'o2Pct',
+      'co2Ppm',
+      'ch4Ppm',
+    ],
+  );
   for (const metric of SENSOR_METRICS) {
     assert.ok(description.includes(metric.key), `契约 MetricsBlock 未声明键 ${metric.key}`);
   }

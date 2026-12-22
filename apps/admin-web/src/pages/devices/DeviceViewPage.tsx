@@ -183,7 +183,7 @@ function ConsoleTelemetry({ console: view, device }: { console: DeviceConsoleVie
       <section className="device-panel" data-testid="console-sensors">
         <h4>
           <Icon name="chip" />
-          {translate('page.6884d266470b')}
+          {translate('page.6884d266470b', { count: SENSOR_METRICS.length })}
         </h4>
         <StaleTag block={view.metrics} />
         <ObservedAt block={view.metrics} />
@@ -202,10 +202,14 @@ function ConsoleTelemetry({ console: view, device }: { console: DeviceConsoleVie
                 </div>
                 {metric !== null && metric !== undefined ? (
                   <div className="sub">
-                    {translate('page.31793b6729a3') + ' '}
-                    <UnitValueText value={metric.min} unit={metric.unit} />
-                    {' ' + translate('page.ec5bc3d58c50') + ' '}
-                    <UnitValueText value={metric.max} unit={metric.unit} />
+                    <span>
+                      {translate('page.31793b6729a3') + ' '}
+                      <UnitValueText value={metric.min} unit={metric.unit} />
+                    </span>
+                    <span>
+                      {translate('page.ec5bc3d58c50') + ' '}
+                      <UnitValueText value={metric.max} unit={metric.unit} />
+                    </span>
                   </div>
                 ) : null}
               </div>

@@ -1,6 +1,6 @@
 {
   "matrixVersion": "1.0.0",
-  "updatedAt": "2026-12-22T11:03:41Z",
+  "updatedAt": "2026-12-22T11:14:59Z",
   "x-decision-versions": ["PRI-001@1.0.0", "DEC-007@1.0.0", "DEC-008@1.1.0", "DEC-009@2.1.0", "DEC-010@1.0.0", "DEC-011@1.0.0", "DEC-012@1.0.0"],
   "format": "YAML 1.2（JSON 语法子集），保证零依赖机器校验；QA-08 消费本文件",
   "source": {
@@ -55,7 +55,7 @@
         { "id": "device-view.filter.device", "kind": "filter", "name": "设备选择", "disposition": "Adopt", "source": { "taskId": "BE-DEV-01", "api": "listDevices" } },
         { "id": "device-view.button.apply", "kind": "button", "name": "应用", "disposition": "Adopt", "source": { "taskId": "FE-06" }, "clientSide": true },
         { "id": "device-view.field.componentStates", "kind": "field", "name": "五类部件运行状态", "disposition": "Adopt", "source": { "taskId": "BE-DEV-05", "api": "getDeviceConsole", "field": "components" } },
-        { "id": "device-view.field.sensorReadings", "kind": "field", "name": "10 类最新传感器读数", "disposition": "Adapt", "basis": "BE-DEV-05：每个数值显示单位、observedAt 和 stale 标记", "source": { "taskId": "BE-DEV-05", "api": "getDeviceConsole", "field": "metrics" } },
+        { "id": "device-view.field.sensorReadings", "kind": "field", "name": "9 类最新传感器读数", "disposition": "Adapt", "basis": "CP-06 仅在设备监控页隐藏 N₂O。其余读数保留 BE-DEV-05 的单位、observedAt 和 stale 标记。", "source": { "taskId": "BE-DEV-05", "api": "getDeviceConsole", "field": "metrics" } },
         { "id": "device-view.field.consumables", "kind": "field", "name": "耗材需求", "disposition": "Adapt", "basis": "CP-03 按当前客户的未结申请展示两种耗材需求", "source": { "taskId": "BE-DEV-05", "api": "getDeviceConsole", "field": "consumableDemand" } },
         { "id": "device-view.field.recentAlarms", "kind": "field", "name": "最近告警", "disposition": "Adopt", "source": { "taskId": "BE-DEV-05", "api": "getDeviceConsole", "field": "recentAlarms" } },
         { "id": "device-view.field.esg7d", "kind": "field", "name": "近7日 ESG", "disposition": "Adopt", "source": { "taskId": "BE-DEV-05", "api": "getDeviceConsole", "field": "esgLast7Days" } },

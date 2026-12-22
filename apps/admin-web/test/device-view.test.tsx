@@ -154,10 +154,52 @@ test('CMP-05 无站点设备可以通过授权列表直接选择', async () => {
   assert.deepEqual(calls.applied, ['unassigned']);
 });
 
+test.each([
+  ['有值', { n2oPpm: { avg: 7.125, min: 7.123, max: 7.127, unit: 'ppm' } }],
+  ['空值', { n2oPpm: null }],
+  ['未上报', {}],
+] as const)('CP-06 N₂O %s时仅显示其余九项，保留零值、单位和缺失状态', (_, hidden) => {
+  const view = makeConsole(DEVICE.id);
+  const metrics = {
+    ...view.metrics.metrics,
+    siloTemperatureC: { avg: 32, min: 29, max: 35, unit: '°C' },
+    heatTemperatureC: { avg: 65, min: 60, max: 70, unit: '°C' },
+    currentAmp: null,
+    o2Pct: { avg: 20.5, min: 20, max: 21, unit: '%' },
+    co2Ppm: { avg: 900, min: 870, max: 930, unit: 'ppm' },
+    ch4Ppm: { avg: 0, min: 0, max: 0, unit: 'ppm' },
+    ...hidden,
+  } as const;
+  renderPage({ consoleState: { status: 'ready', console: { ...view, metrics: { ...view.metrics, metrics } } } });
+  const panel = screen.getByTestId('console-sensors');
+  assert.ok(within(panel).getByRole('heading', { name: '最新传感器读数（9 类）' }));
+  const items = [...panel.querySelectorAll('.sensor-item')];
+  assert.deepEqual(
+    items.map((item) => [item.querySelector('.label')?.textContent, item.querySelector('.value')?.textContent]),
+    [
+      ['功耗', '0.342 kW'],
+      ['湿度', '68 %'],
+      ['筒仓温度', '32摄氏度'],
+      ['热泵温度', '65摄氏度'],
+      ['厨余重量', '12.4千克'],
+      ['马达电流', '—'],
+      ['氧气', '20.5 %'],
+      ['二氧化碳', '900 ppm'],
+      ['甲烷', '0 ppm'],
+    ],
+  );
+  assert.deepEqual(
+    [...screen.getByTestId('sensor-co2Ppm').querySelectorAll('.sub span')].map((s) => s.textContent),
+    ['最小 870 ppm', '最大 930 ppm'],
+  );
+  assert.equal(screen.getByTestId('sensor-currentAmp').querySelector('.sub'), null);
+  assert.isNull(screen.queryByTestId('sensor-n2oPpm'));
+  assert.notMatch(panel.textContent ?? '', /一氧化二氮|N₂O|N2O|7\.12[357]/i);
+});
+
 test('控制台六区块 + 静态信息 + 合约；单位/observedAt/stale 可见', () => {
   renderPage();
-  // 10 类传感器槽位全部渲染（值缺失为 —）
-  assert.equal(SENSOR_METRICS.length, 10);
+  assert.equal(SENSOR_METRICS.length, 9);
   for (const { key } of SENSOR_METRICS) {
     assert.ok(screen.getByTestId(`sensor-${key}`), `缺少传感器槽位 ${key}`);
   }

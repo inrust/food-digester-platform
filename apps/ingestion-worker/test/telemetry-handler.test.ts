@@ -162,6 +162,7 @@ describe('createTelemetryHandler（BE-IOT-05）', () => {
     const metrics = hourly.metrics as Record<string, { avg: number; min: number; max: number; count: number }>;
     assert.deepEqual(metrics.feedingWeightKg, { avg: 12.5, min: 12.5, max: 12.5, count: 1 });
     assert.deepEqual(metrics.humidityPct, { avg: 65, min: 65, max: 65, count: 1 });
+    assert.deepEqual(metrics.n2oPpm, { avg: 0.4, min: 0.4, max: 0.4, count: 1 });
     assert.equal(Object.keys(metrics).length, 13, '13 项指标全量入聚合');
 
     // 恰好一个归档事件，载荷含原始 Payload 与 audit.hash（S3 归档链路输入）

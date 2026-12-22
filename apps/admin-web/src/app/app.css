@@ -1750,8 +1750,14 @@ button[aria-pressed='true'],
 }
 .device-panel :is(.status-grid, .sensor-grid) {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 88px), 1fr));
   margin-top: 8px;
+}
+.device-panel .status-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 88px), 1fr));
+}
+.device-panel .sensor-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  container-type: inline-size;
 }
 .device-panel :is(.status-item, .sensor-item) {
   min-width: 0;
@@ -1769,7 +1775,26 @@ button[aria-pressed='true'],
   font-variant-numeric: tabular-nums;
 }
 .device-panel .sensor-item .sub {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
   font-size: 11px;
+  color: var(--color-muted);
+}
+@container (max-width: 420px) {
+  .sensor-grid .sensor-item {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: center;
+    column-gap: 8px;
+  }
+  .sensor-item .value {
+    text-align: right;
+  }
+  .sensor-item .sub {
+    grid-column: 1 / -1;
+  }
 }
 .device-panel-readouts > section + section {
   margin-top: 10px;
