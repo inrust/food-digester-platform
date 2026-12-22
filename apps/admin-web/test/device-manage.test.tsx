@@ -62,6 +62,7 @@ function makeDevice(overrides: Partial<DeviceView> = {}): DeviceView {
 
 const ASSIGNMENT: DeviceAssignmentView = {
   assignmentId: 'asg-1',
+  customerType: null,
   deviceId: 'dev-001',
   customerId: 'cust-1',
   siteId: 'site-1',
@@ -762,4 +763,67 @@ test('FE-13：选择固件文件/同步更新跳转受控 OTA 页；无 ota:read
   assert.equal(screen.queryByTestId('goto-ota-packages'), null);
   assert.equal(screen.queryByTestId('goto-ota-campaigns'), null);
   assert.ok(screen.getByTestId('ota-entry-deny').textContent?.includes('ota:read'));
+});
+
+test('CP-11: transfer starts unclassified and selecting another customer resets the choice', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderPage({
+    device: makeDevice({ lifecycleStatus: 'Assigned' }),
+    assignments: [{ ...ASSIGNMENT, customerType: 'Purchased' }],
+  });
+  assert.equal(screen.getByTestId('current-customer-type').textContent, '购买（Purchased）');
+  await user.click(screen.getByTestId('action-assign'));
+  assert.isNull(screen.queryByTestId('assign-customer-type'));
+  const customer = screen.getByTestId('assign-customer');
+  const site = screen.getByTestId('assign-site');
+  await user.selectOptions(customer, 'cust-2');
+  await user.selectOptions(site, 'site-2');
+  const type = screen.getByTestId('assign-customer-type') as HTMLSelectElement;
+  assert.equal(type.value, '');
+  await user.selectOptions(type, 'Leased');
+  await user.selectOptions(customer, 'cust-1');
+  assert.equal(type.value, '');
+  await user.selectOptions(customer, 'cust-2');
+  await user.selectOptions(site, 'site-2');
+  await user.selectOptions(type, 'Leased');
+  await user.click(screen.getByTestId('assign-submit'));
+  assert.deepEqual(calls.assigned, [{ customerId: 'cust-2', siteId: 'site-2', customerType: 'Leased' }]);
+});
+
+test('CP-11: active devices allow metadata edits only, conflict retains the draft', async () => {
+  const user = userEvent.setup();
+  const requests: DeviceAssignmentInput[] = [];
+  const { calls } = renderPage({
+    role: 'PlatformOperator',
+    onAssign: async (input) => {
+      requests.push(input);
+      throw new ApiClientError(409, 'CONFLICT', 'refresh assignment', 'cp11-conflict');
+    },
+  });
+  assert.ok(disabled('action-assign'));
+  assert.equal(screen.getByTestId('current-customer-type').textContent, '未设置');
+  await user.click(screen.getByTestId('edit-customer-type'));
+  assert.ok(disabled('save-customer-type'));
+  const select = screen.getByTestId('edit-assignment-type') as HTMLSelectElement;
+  await user.selectOptions(select, 'Purchased');
+  await user.click(screen.getByTestId('save-customer-type'));
+  assert.deepEqual(requests, [{ assignmentId: 'asg-1', expectedCustomerType: null, customerType: 'Purchased' }]);
+  assert.ok(await screen.findByText(/refresh assignment/));
+  assert.equal(select.value, 'Purchased');
+  assert.equal(calls.refreshed, 0);
+});
+
+test('CP-11: read-only roles, retired devices and old assignments cannot edit purchase or lease', () => {
+  for (const role of ['Auditor', 'CustomerAdmin', 'CustomerViewer'] as const) {
+    const { unmount } = renderPage({ role, assignments: [{ ...ASSIGNMENT, customerType: 'Leased' }] });
+    assert.equal(screen.getByTestId('current-customer-type').textContent, '租赁（Leased）');
+    assert.isNull(screen.queryByTestId('edit-customer-type'));
+    unmount();
+  }
+  const retired = renderPage({ device: makeDevice({ lifecycleStatus: 'Retired' }) });
+  assert.isNull(screen.queryByTestId('edit-customer-type'));
+  retired.unmount();
+  renderPage({ assignments: [{ ...ASSIGNMENT, customerType: 'Purchased', status: 'ENDED' }] });
+  assert.isNull(screen.queryByTestId('current-customer-type'));
+  assert.include(screen.getByTestId('assignment-asg-1').textContent, '购买（Purchased）');
 });

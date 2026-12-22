@@ -9,6 +9,7 @@
  */
 import type { ApiClient } from '../../api/http-client.js';
 import type {
+  CustomerType,
   DeviceAssignmentView,
   DeviceMetadataView,
   DeviceStatusResultView,
@@ -20,10 +21,17 @@ function devicePath(deviceId: string): string {
   return `/admin/devices/${encodeURIComponent(deviceId)}`;
 }
 
-export type DeviceAssignmentInput = { customerId: string; reason?: string } & (
-  | { siteId: string; newSite?: never }
-  | { siteId?: never; newSite: { name: string; region: string | null; subregion: string | null } }
-);
+export type DeviceAssignmentInput =
+  | {
+      assignmentId: string;
+      expectedCustomerType: CustomerType | null;
+      customerType: CustomerType | null;
+      reason?: never;
+    }
+  | ({ customerId: string; customerType?: CustomerType | null; reason?: string } & (
+      | { siteId: string; newSite?: never }
+      | { siteId?: never; newSite: { name: string; region: string | null; subregion: string | null } }
+    ));
 
 export async function assignDevice(
   api: ApiClient,

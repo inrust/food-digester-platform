@@ -49,6 +49,7 @@ test('DeviceAssignment 视图封闭：授权窗口（assignedAt/endedAt）+ 幂�
   const a = doc.components.schemas.DeviceAssignment;
   for (const field of [
     'assignmentId',
+    'customerType',
     'deviceId',
     'customerId',
     'siteId',
@@ -67,6 +68,13 @@ test('DeviceAssignment 视图封闭：授权窗口（assignedAt/endedAt）+ 幂�
   assert.deepEqual(a.properties.status.enum, ['ACTIVE', 'ENDED']);
   assert.deepEqual(a.properties.notification.enum, ['ASSIGNMENT_CHANGED', null]);
   const req = doc.components.schemas.AssignmentRequest;
+  const { AssignmentTypeChange, AssignmentCustomerType } = doc.components.schemas;
+  assert.deepEqual(AssignmentCustomerType.enum, ['Purchased', 'Leased', null]);
+  assert.deepEqual(AssignmentTypeChange.required, ['assignmentId', 'expectedCustomerType', 'customerType']);
+  assert.equal(AssignmentTypeChange.additionalProperties, false);
+  for (const schema of [req, a, AssignmentTypeChange])
+    assert.equal(schema.properties.customerType.$ref, '#/components/schemas/AssignmentCustomerType');
+  assert.equal(AssignmentTypeChange.properties.expectedCustomerType.$ref, a.properties.customerType.$ref);
   assert.deepEqual(req.required, ['customerId']);
   assert.deepEqual(req.oneOf, [{ required: ['siteId'] }, { required: ['newSite'] }]);
   assert.deepEqual(req.properties.newSite.required, ['name']);

@@ -115,6 +115,7 @@ test('C/T10 R02 R16 onboarding waits for the device and retries site creation wi
   await name.fill('新接入站');
   await page.getByTestId('assign-new-site-region').fill('华东');
   await page.getByTestId('assign-new-site-subregion').fill('T12');
+  await page.getByTestId('assign-customer-type').selectOption('Leased');
   const submit = page.getByTestId('assign-submit');
   await submit.click();
   const form = page.getByTestId('assign-dialog');
@@ -125,7 +126,11 @@ test('C/T10 R02 R16 onboarding waits for the device and retries site creation wi
   await submit.click();
   await expect(form).toHaveCount(0);
   await expect(page.getByTestId('manage-site-subregion')).toHaveText('T12');
-  const body = { customerId: customer.id, newSite: { name: '新接入站', region: '华东', subregion: 'T12' } };
+  const body = {
+    customerId: customer.id,
+    customerType: 'Leased',
+    newSite: { name: '新接入站', region: '华东', subregion: 'T12' },
+  };
   expect(posts).toEqual([body, body]);
 });
 
@@ -229,4 +234,54 @@ test('C/T10 R02 R09 R16 contextual site maintenance restores and removes old sit
   await expect(viewer.getByTestId('sites-page')).toBeVisible();
   await expect(viewer.getByTestId('create-site')).toHaveCount(0);
   await viewer.close();
+});
+
+test('CP-11 current assignment updates and clears its type, including mobile and English', async ({ page }) => {
+  await seedSession(page, 'PlatformOperator');
+  await routeP0Apis(page);
+  const writes: unknown[] = [];
+  const row = {
+    assignmentId: 'cp11',
+    deviceId: p0Device.id,
+    customerId: p0Device.customer.id,
+    siteId: p0Device.site.id,
+    customerType: null as string | null,
+    status: 'ACTIVE',
+    assignedAt: at,
+    endedAt: null,
+    reason: null,
+    assignedBy: 'operator',
+    lifecycleStatus: 'Active',
+    notification: null,
+    replayed: false,
+  };
+  await page.route('**/api/v1/admin/devices/dev-p0/assignments', (route) => json(route, { data: [row] }));
+  await page.route('**/api/v1/admin/devices/dev-p0/assignment', (route) => {
+    const body = route.request().postDataJSON();
+    writes.push(body);
+    row.customerType = body.customerType;
+    return json(route, { data: row, meta: {} });
+  });
+  await page.setViewportSize({ width: 375, height: 900 });
+  await page.goto('/devices/manage?deviceId=dev-p0');
+  await expect(page.getByTestId('current-customer-type')).toHaveText('未设置');
+  const change = async (value: string, label: string) => {
+    await page.getByTestId('edit-customer-type').click();
+    await page.getByTestId('edit-assignment-type').selectOption(value);
+    expect(await layoutViolations(page)).toEqual([]);
+    await page.getByTestId('save-customer-type').click();
+    await expect(page.getByTestId('current-customer-type')).toHaveText(label);
+    await expect(page.getByTestId('assignment-cp11')).toContainText(label);
+  };
+  await change('Purchased', '购买（Purchased）');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByTestId('language-select').selectOption('en');
+  await expect(page.getByTestId('current-customer-type')).toHaveText('Purchased');
+  await change('Leased', 'Leased');
+  await change('', 'Not set');
+  expect(writes).toEqual([
+    { assignmentId: 'cp11', expectedCustomerType: null, customerType: 'Purchased' },
+    { assignmentId: 'cp11', expectedCustomerType: 'Purchased', customerType: 'Leased' },
+    { assignmentId: 'cp11', expectedCustomerType: 'Leased', customerType: null },
+  ]);
 });

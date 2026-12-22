@@ -134,6 +134,23 @@ curl --cert device-cert.pem --key device-private-key.pem \
 
 首次同步也可使用 `{ "lastSyncTime": null }`。受控配置交付的候选客户端可按 Schema 提供 `configurationProtocol` 和 `configurationReceipt`，详见 [D/T11 配置交付](../dev/CMP-T11-上位机配置交付.md)。设备身份、客户和站点均由服务器确认。
 
+**CP-11 客户类型（本地契约 0.22.0，目标环境与实机待验）**
+
+目标环境支持后，需要显示购买或租赁信息的上位机在每次 Sync 请求中声明 `customerTypeVersion` 为整数 `1`。该能力可独立使用，也可与热线一起请求。首次同步示例如下。
+
+```json
+{ "lastSyncTime": null, "customerTypeVersion": 1, "serviceHotlineVersion": 1 }
+```
+
+| 顶层字段 | “关于”页和缓存处理 |
+| --- | --- |
+| `"customerType": "Purchased"` | 本台设备在当前分配下为购买。 |
+| `"customerType": "Leased"` | 本台设备在当前分配下为租赁。 |
+| `"customerType": null` | 当前分配未设置、无有效分配或设备已退役。清除旧值，可显示“未设置”。 |
+| 无 `customerType` | 本次没有交付该字段。旧版请求保持原快照结构及 ETag。不得把历史类型沿用到其他分配。 |
+
+按设备和分配记录隔离缓存。同一客户的两台设备可能分别为购买和租赁。收到 `ASSIGNMENT_CHANGED` 后重新 Sync，离线重连时主动拉取并以完整快照为准。声明能力时类型计入 ETag。上位机不能自行写入类型，禁止据此判断 License、合同、计费或运行权限。能力版本错误、上送类型或 A/B/C 均返回 400。
+
 **CP-10 服务热线（本地契约 0.21.0，目标环境与实机待验）**
 
 待目标环境支持该版本后，需要在“关于”页展示热线的上位机应在每次 Sync 请求体中增加 `"serviceHotlineVersion": 1`，首次可发送 `{ "serviceHotlineVersion": 1 }`。该字段可与 `lastSyncTime` 同时使用，独立于配置交付协议。传入其他版本或字符串 `"1"` 会返回 400。不要在请求中传客户 ID 或电话号码。

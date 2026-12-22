@@ -17,7 +17,9 @@
 
 `POST /api/v1/device/sync`（DeviceMtls，AUTH-03 `verifyDeviceCertificate` 白名单校验）。Retired 默认拒绝；DEC-014 仅允许存在 `PENDING_CONFIRMATION` 记录且尚未到 `initiatedAt+72h` 的 Retired 设备调用 Sync。到达精确边界即 fail closed，即使超时调度延迟也不扩大认证窗口。Suspended 放行。
 
-**请求体封闭。** 首次同步可省略请求体。`lastSyncTime` 接受 UTC ISO 8601 时间或 null。兼容字段 `licenseConfirmation`、受控配置交付及可选热线能力见[设备 API 说明](../api/device-api.bio-nexa.com.md)。未知字段或非法时间戳返回 400 VALIDATION_FAILED。
+**请求体封闭。** 首次同步可省略请求体。`lastSyncTime` 接受 UTC ISO 8601 时间或 null。兼容字段 `licenseConfirmation`、受控配置交付、可选客户类型及热线能力见[设备 API 说明](../api/device-api.bio-nexa.com.md)。未知字段或非法时间戳返回 400 VALIDATION_FAILED。
+
+**2026-12-22 CP-11 本地扩展。** 设备契约 0.22.0 为显式声明 `customerTypeVersion: 1` 的请求增加顶层 `customerType`，取值为 `Purchased`、`Leased` 或 `null`，并纳入 ETag。仅从当前设备、客户、站点及时间窗口均一致的有效分配读取。未设置、缺少有效分配或退役时返回 `null`。未声明能力时沿用旧结构。类型修改复用 `ASSIGNMENT_CHANGED`，不触发授权或用户变更。见[设备分配接口](./BE-DEV-02-Device-Assignment-API.md)。
 
 **2026-12-22 CP-10 本地扩展。** 每次请求声明 `serviceHotlineVersion: 1` 后，云端在下列基础域之外返回顶层 `serviceHotline`，并将该值计入 ETag。有效分配客户的专属热线优先，无覆盖时回退全局。两者均空或处于退役确认窗口时返回 `null`，上位机应删除缓存并隐藏热线。省略能力字段时响应不增加该属性，热线不参与旧版 ETag。详见[同步契约](../../contracts/rest/device-sync-api.json)及[本地验收方案](../厨余机云平台工厂测试问题核查与开发验收方案-20261211.md)。实机验证待完成。
 

@@ -3,10 +3,10 @@
  *
  * 接线：AUTH-01 withAuthorization（Cognito actor 由适配层注入）→ Service。
  * 路由：
- * - POST /api/v1/admin/devices/{deviceId}/assignment  分配/调整（device:assign，SuperAdmin/Operator；
+ * - POST /api/v1/admin/devices/{deviceId}/assignment  分配、调整归属或更新当前分配的购买/租赁标记（device:assign，SuperAdmin/Operator；
  *   首次分配 Onboarded→Assigned 按 DOM-01 迁移表仅 SuperAdmin）
  * - GET  /api/v1/admin/devices/{deviceId}/assignments Assignment 历史（device:read；
- *   Customer 角色仅本 Customer 设备）
+ *   Customer 角色仅当前设备在本客户名下的历史）
  * 响应契约对齐 CT-05：data + meta{requestId,timestamp}；错误 {error{code,message,requestId}}。
  */
 import { AuthError, assertCustomerScope, withAuthorization } from '@fdp/auth';
@@ -17,7 +17,7 @@ import { mapDbErrorToHttp } from '@fdp/database';
 import type { AdminHttpRequest, AdminHttpResponse } from '../onboarding/handler.js';
 import { AdminAssignmentError, assignmentNotFound, assignmentValidationFailed } from './errors.js';
 import { AdminSiteError } from '../site/errors.js';
-import { assignDevice, listAssignmentHistory, parseAssignInput } from './service.js';
+import { assignDevice, listAssignmentHistory, parseAssignInput, updateAssignmentType } from './service.js';
 
 export interface AdminDeviceAssignmentHandlerDeps {
   readonly client: DbClient;
@@ -79,7 +79,10 @@ export function createAdminDeviceAssignmentHandlers(
     { permission: 'device:assign' },
     async (req) => {
       const input = parseAssignInput(requireDeviceId(req), req.body);
-      const view = await assignDevice(deps.client, req.actor as ActorContext, input, now);
+      const view =
+        'assignmentId' in input
+          ? await updateAssignmentType(deps.client, req.actor as ActorContext, input, now)
+          : await assignDevice(deps.client, req.actor as ActorContext, input, now);
       return { status: 200, body: { data: view, meta: meta(req) } };
     },
   );
@@ -97,7 +100,12 @@ export function createAdminDeviceAssignmentHandlers(
     if (!device) throw assignmentNotFound();
     const actor = req.actor as ActorContext;
     if (actor.actorType === 'customer') assertCustomerScope(actor, device.customerId ?? '');
-    const items = await listAssignmentHistory(deps.client, deviceId, device.lifecycleStatus);
+    const items = await listAssignmentHistory(
+      deps.client,
+      deviceId,
+      device.lifecycleStatus,
+      actor.actorType === 'customer' ? (device.customerId ?? '') : undefined,
+    );
     return { status: 200, body: { data: items, meta: meta(req) } };
   });
 

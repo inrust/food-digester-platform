@@ -2,13 +2,14 @@
  * BE-DEV-02 Device Assignment 领域服务：分配/调整 Customer 和 Site。
  *
  * 规则（技术对接要求）：
- * - 仅 Onboarded/Assigned 生命周期合法；首次分配（Onboarded）经 DOM-01 transitionLifecycle
+ * - 归属变更仅 Onboarded/Assigned 生命周期合法；首次分配（Onboarded）经 DOM-01 transitionLifecycle
  *   迁移到 Assigned（该迁移按 DOM-01 迁移表仅 PlatformSuperAdmin 可执行，Operator 触发 403）；
  *   Assigned 状态下的调整为同状态再分配（无生命周期迁移）；
  * - Site 必须属于目标 Customer（跨 Customer Site → 400）；Customer/Site 不存在或已删除 → 404；
  * - Assignment 历史与 Authorization Window：device_assignments 每行即一段授权窗口
  *   （[assignedAt, endedAt)）；再分配时当前 ACTIVE 行闭合（ENDED + endedAt），新行 ACTIVE；
  * - 每次真实变更恰好生成一个 ASSIGNMENT_CHANGED Notification（经 Outbox，下行分发器投递）；
+ * - CP-11：购买/租赁标记属于分配窗口，存量补录只更新指定的当前有效窗口，不改变归属或生命周期；
  * - 幂等：相同目标重放无写入；设备行锁串行化并发分配，异目标冲突返回 409；
  * - 内联新站点与分配同事务；现有站点必须启用，由行锁保护站点状态和删除约束；
  * - 转客前必须结束原授权，不自动撤销、转移或创建 License。
@@ -38,7 +39,17 @@ export const ASSIGNABLE_LIFECYCLES = ['Onboarded', 'Assigned'] as const;
 
 const notificationTopic = (deviceId: string): string => `bnx/device/${deviceId}/notification`;
 
+export type CustomerType = 'Purchased' | 'Leased';
+
+interface AssignmentTypeChange {
+  readonly deviceId: string;
+  readonly assignmentId: string;
+  readonly expectedCustomerType: CustomerType | null;
+  readonly customerType: CustomerType | null;
+}
+
 export type AssignDeviceInput = {
+  readonly customerType?: CustomerType | null;
   readonly deviceId: string;
   readonly customerId: string;
   readonly reason?: string | undefined;
@@ -51,6 +62,7 @@ export interface AssignmentView {
   readonly deviceId: string;
   readonly customerId: string;
   readonly siteId: string;
+  readonly customerType: CustomerType | null;
   readonly status: string;
   readonly assignedBy: string;
   readonly reason: string | null;
@@ -78,6 +90,7 @@ interface AssignmentRow {
   readonly deviceId: string;
   readonly customerId: string;
   readonly siteId: string;
+  readonly customerType: CustomerType | null;
   readonly status: string;
   readonly assignedBy: string;
   readonly reason: string | null;
@@ -98,10 +111,6 @@ interface AssignmentDelegate {
 }
 
 interface StateHistoryDelegate {
-  create(args: { data: Record<string, unknown> }): Promise<unknown>;
-}
-
-interface OutboxDelegate {
   create(args: { data: Record<string, unknown> }): Promise<unknown>;
 }
 
@@ -128,6 +137,7 @@ function toView(
     deviceId: row.deviceId,
     customerId: row.customerId,
     siteId: row.siteId,
+    customerType: row.customerType,
     status: row.status,
     assignedBy: row.assignedBy,
     reason: row.reason,
@@ -139,9 +149,33 @@ function toView(
   };
 }
 
-/** 解析并校验分配请求体（跨 Customer Site 引用在此拒绝）。 */
-export function parseAssignInput(deviceId: string, body: unknown): AssignDeviceInput {
-  const input = parseStrictObject(body, ['customerId', 'siteId', 'newSite', 'reason'], assignmentValidationFailed);
+function parseCustomerType(value: unknown): CustomerType | null {
+  if (value === 'Purchased' || value === 'Leased' || value === null) return value;
+  throw assignmentValidationFailed('Customer type must be Purchased, Leased or null');
+}
+
+/** Keep metadata-only edits disjoint from operations that can transfer a device. */
+export function parseAssignInput(deviceId: string, body: unknown): AssignDeviceInput | AssignmentTypeChange {
+  if (body && typeof body === 'object' && Object.hasOwn(body, 'assignmentId')) {
+    const input = parseStrictObject(
+      body,
+      ['assignmentId', 'customerType', 'expectedCustomerType'],
+      assignmentValidationFailed,
+    );
+    if (typeof input.assignmentId !== 'string' || !input.assignmentId.trim())
+      throw assignmentValidationFailed('assignmentId is required');
+    return {
+      deviceId,
+      assignmentId: input.assignmentId,
+      customerType: parseCustomerType(input.customerType),
+      expectedCustomerType: parseCustomerType(input.expectedCustomerType),
+    };
+  }
+  const input = parseStrictObject(
+    body,
+    ['customerId', 'siteId', 'newSite', 'reason', 'customerType'],
+    assignmentValidationFailed,
+  );
   const customerId =
     typeof input.customerId === 'string' && input.customerId.trim().length > 0 ? input.customerId.trim() : null;
   if (!customerId) throw assignmentValidationFailed('customerId is required');
@@ -158,7 +192,12 @@ export function parseAssignInput(deviceId: string, body: unknown): AssignDeviceI
         : (() => {
             throw assignmentValidationFailed('reason must be a string');
           })();
-  const scope = { deviceId, customerId, ...(reason !== undefined ? { reason } : {}) };
+  const scope = {
+    deviceId,
+    customerId,
+    ...(input.customerType !== undefined ? { customerType: parseCustomerType(input.customerType) } : {}),
+    ...(reason !== undefined ? { reason } : {}),
+  };
   if (siteId) return { ...scope, siteId };
   const newSite = parseStrictObject(
     input.newSite,
@@ -170,6 +209,72 @@ export function parseAssignInput(deviceId: string, body: unknown): AssignDeviceI
 
 async function loadCurrentAssignment(client: DbClient, deviceId: string): Promise<AssignmentRow | null> {
   return assignments(client).findFirst({ where: { deviceId, status: 'ACTIVE' } });
+}
+
+async function notifyAssignment(tx: DbClient, row: AssignmentRow) {
+  await tx.outboxEvent.create({
+    data: {
+      eventType: ASSIGNMENT_CHANGED_NOTIFICATION,
+      aggregateType: 'device',
+      aggregateId: row.deviceId,
+      payload: {
+        topic: notificationTopic(row.deviceId),
+        data: { type: ASSIGNMENT_CHANGED_NOTIFICATION, action: 'SYNC' },
+        assignmentId: row.id,
+      },
+    },
+  });
+}
+
+/** Same device lock as reassignment. Never close an authorization window to correct a label. */
+export async function updateAssignmentType(
+  client: DbClient,
+  actor: ActorContext,
+  input: AssignmentTypeChange,
+  now: () => Date,
+): Promise<AssignmentView> {
+  const { deviceId, assignmentId, customerType, expectedCustomerType } = input;
+  return audited<AssignmentView>(
+    client,
+    {
+      objectType: 'device',
+      objectId: deviceId,
+      action: 'device.assignment.customer_type',
+      actorId: actor.actorId,
+      actorRole: actor.roles[0],
+      customerId: (result: unknown) => (result as AssignmentView).customerId,
+      auditSuccessWhen: (result) => !result.replayed,
+      beforeValue: { assignmentId, customerType: expectedCustomerType },
+      afterValue: { assignmentId, customerType },
+    },
+    async (tx) => {
+      await tx.$queryRaw`SELECT id FROM devices WHERE id = ${deviceId} FOR UPDATE`;
+      const device = await devices(tx).findFirst({ where: { id: deviceId } });
+      if (!device) throw assignmentNotFound();
+      if (!['Assigned', 'Licensed', 'Active', 'Suspended'].includes(device.lifecycleStatus))
+        throw assignmentStateNotAllowed(device.lifecycleStatus);
+      const current = await loadCurrentAssignment(tx, deviceId);
+      const at = now();
+      if (
+        !current ||
+        current.id !== assignmentId ||
+        current.customerId !== device.customerId ||
+        current.siteId !== device.siteId ||
+        current.assignedAt > at ||
+        (current.endedAt && current.endedAt <= at)
+      )
+        throw assignmentConflict('The assignment is no longer current; refresh and retry');
+      if (current.customerType === customerType) return toView(current, device.lifecycleStatus, null, true);
+      if (current.customerType !== expectedCustomerType)
+        throw assignmentConflict('The customer type has changed; refresh and retry');
+      const updated = await tx.deviceAssignment.update({
+        where: { id: assignmentId },
+        data: { customerType },
+      });
+      await notifyAssignment(tx, updated);
+      return toView(updated, device.lifecycleStatus, ASSIGNMENT_CHANGED_NOTIFICATION, false);
+    },
+  );
 }
 
 export async function assignDevice(
@@ -222,6 +327,8 @@ export async function assignDevice(
         fresh.customerId === current.customerId &&
         fresh.siteId === current.siteId
       ) {
+        if (input.customerType !== undefined && input.customerType !== current.customerType)
+          throw assignmentConflict('Edit the current assignment by ID to change the customer type');
         return toView(current, fresh.lifecycleStatus, null, true);
       }
     }
@@ -310,6 +417,7 @@ export async function assignDevice(
         deviceId: device.id,
         customerId: input.customerId,
         siteId,
+        customerType: input.customerType ?? null,
         status: 'ACTIVE',
         assignedBy: actor.actorId,
         assignedAt,
@@ -317,20 +425,7 @@ export async function assignDevice(
       },
     });
 
-    // CT-04 通知经 Outbox 下发（下行分发器投递 MQTT；本任务不直接发布）
-    const outbox = (tx as unknown as Record<string, unknown>).outboxEvent as OutboxDelegate;
-    await outbox.create({
-      data: {
-        eventType: ASSIGNMENT_CHANGED_NOTIFICATION,
-        aggregateType: 'device',
-        aggregateId: device.id,
-        payload: {
-          topic: notificationTopic(device.id),
-          data: { type: ASSIGNMENT_CHANGED_NOTIFICATION, action: 'SYNC' },
-          assignmentId: row.id,
-        },
-      },
-    });
+    await notifyAssignment(tx, row);
     return toView(row, toLifecycle, ASSIGNMENT_CHANGED_NOTIFICATION, false);
   };
 
@@ -343,10 +438,11 @@ export async function assignDevice(
     actorRole: actor.roles[0],
     customerId: input.customerId,
   };
-  const auditAfter = ({ assignmentId, customerId, siteId, lifecycleStatus }: AssignmentView) => ({
+  const auditAfter = ({ assignmentId, customerId, siteId, customerType, lifecycleStatus }: AssignmentView) => ({
     assignmentId,
     customerId,
     siteId,
+    customerType,
     lifecycleStatus,
   });
   try {
@@ -377,9 +473,10 @@ export async function listAssignmentHistory(
   client: DbClient,
   deviceId: string,
   lifecycleStatus: string,
+  customerId?: string,
 ): Promise<AssignmentView[]> {
   const rows = await assignments(client).findMany({
-    where: { deviceId },
+    where: { deviceId, ...(customerId !== undefined ? { customerId } : {}) },
     orderBy: [{ assignedAt: 'desc' }, { status: 'asc' }, { id: 'desc' }],
     take: 50,
   });

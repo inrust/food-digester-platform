@@ -490,3 +490,119 @@ test('C/T10 R09 site deletion and assignment are mutually exclusive and a suspen
     }
   }
 });
+
+describe('CP-11 assignment-scoped customer type', () => {
+  test('same customer and site can have both types, transfer starts unset and history stays scoped', async () => {
+    const h = handlers();
+    const customer = await plantCustomer();
+    const site = await plantSite(customer.id);
+    const [a, b] = await Promise.all([plantDevice(), plantDevice()]);
+    const target = { customerId: customer.id, siteId: site.id };
+    const save = (deviceId: string, body: unknown) => h.assign(req(superAdmin, { params: { deviceId }, body }));
+    for (const customerType of ['A', 'B', 'C', 'purchased', 'LEASED', false, {}]) {
+      assert.equal((await save(a.id, { ...target, customerType })).status, 400);
+    }
+    const buy = await save(a.id, { ...target, customerType: 'Purchased' });
+    const rent = await save(b.id, { ...target, customerType: 'Leased' });
+    for (const result of [buy, rent]) {
+      assert.equal(result.status, 200);
+      assertOpenApiResponse('assignDevice', 200, result.body);
+    }
+    const original = (buy.body as DataBody).data;
+    assert.equal(original.customerType, 'Purchased');
+    assert.equal((rent.body as DataBody).data.customerType, 'Leased');
+    assert.equal(((await save(a.id, target)).body as DataBody).data.customerType, 'Purchased');
+    assert.equal((await save(a.id, { ...target, customerType: 'Leased' })).status, 409);
+    const other = await plantCustomer();
+    const moved = await save(a.id, { customerId: other.id, newSite: { name: 'CP11 destination' } });
+    assert.equal(moved.status, 200);
+    assert.isNull((moved.body as DataBody).data.customerType);
+    const stale = { assignmentId: original.assignmentId, expectedCustomerType: 'Purchased', customerType: 'Leased' };
+    assert.equal((await save(a.id, stale)).status, 409);
+    assert.equal((await save(b.id, stale)).status, 409);
+    const history = async (actor: ActorContext) => {
+      const result = await h.history(req(actor, { params: { deviceId: a.id } }));
+      assert.equal(result.status, 200);
+      assertOpenApiResponse('listDeviceAssignments', 200, result.body);
+      return (result.body as { data: { customerType: string | null }[] }).data.map((x) => x.customerType);
+    };
+    assert.deepEqual(await history(auditor), [null, 'Purchased']);
+    assert.deepEqual(await history(customerActor(other.id)), [null]);
+    assert.equal(await assignmentOutboxCount(a.id), 2);
+    assert.equal(await assignmentOutboxCount(b.id), 1);
+  });
+
+  test.each(['Assigned', 'Licensed', 'Active', 'Suspended'])(
+    'fill, replay and clear on %s without touching ownership',
+    async (lifecycle) => {
+      const h = handlers();
+      const customer = await plantCustomer();
+      const site = await plantSite(customer.id);
+      const device = await plantDevice(lifecycle, customer.id, site.id);
+      const current = await prisma.deviceAssignment.create({
+        data: {
+          deviceId: device.id,
+          customerId: customer.id,
+          siteId: site.id,
+          assignedBy: 'original',
+          assignedAt: NOW,
+        },
+      });
+      assert.isNull(current.customerType);
+      const request = { assignmentId: current.id, expectedCustomerType: null, customerType: 'Leased' };
+      const save = (body: unknown, actor = operator) => h.assign(req(actor, { params: { deviceId: device.id }, body }));
+      const first = await save(request);
+      assert.equal(first.status, 200);
+      assertOpenApiResponse('assignDevice', 200, first.body);
+      assert.equal((first.body as DataBody).data.notification, 'ASSIGNMENT_CHANGED');
+      assert.equal(((await save(request)).body as DataBody).data.replayed, true);
+      assert.equal((await save({ ...request, customerType: 'Purchased' })).status, 409);
+      assert.equal(await assignmentOutboxCount(device.id), 1);
+      const log = await prisma.auditLog.findMany({
+        where: { objectId: device.id, action: 'device.assignment.customer_type', result: 'SUCCESS' },
+      });
+      assert.lengthOf(log, 1);
+      assert.equal(log[0]?.customerId, customer.id);
+      assert.deepEqual(log[0]?.beforeValue, { assignmentId: current.id, customerType: null });
+      assert.deepEqual(log[0]?.afterValue, { assignmentId: current.id, customerType: 'Leased' });
+      const clear = await save({ ...request, expectedCustomerType: 'Leased', customerType: null }, superAdmin);
+      assert.equal(clear.status, 200);
+      assert.deepEqual(await prisma.deviceAssignment.findMany({ where: { deviceId: device.id } }), [current]);
+      assert.deepEqual(await prisma.device.findUnique({ where: { id: device.id } }), device);
+      assert.equal(await assignmentOutboxCount(device.id), 2);
+    },
+  );
+
+  test('rejects invalid or mixed edits, read-only users, expired windows and retired devices', async () => {
+    const h = handlers();
+    const customer = await plantCustomer();
+    const site = await plantSite(customer.id);
+    const device = await plantDevice('Active', customer.id, site.id);
+    const current = await prisma.deviceAssignment.create({
+      data: {
+        deviceId: device.id,
+        customerId: customer.id,
+        siteId: site.id,
+        assignedBy: 'original',
+        assignedAt: new Date(NOW.getTime() - 1000),
+        endedAt: NOW,
+      },
+    });
+    const save = (body: unknown, actor = operator) => h.assign(req(actor, { params: { deviceId: device.id }, body }));
+    const change = { assignmentId: current.id, expectedCustomerType: null, customerType: 'Purchased' };
+    for (const body of [
+      { ...change, customerType: 'A' },
+      { ...change, siteId: site.id },
+      { ...change, customerId: customer.id },
+      { assignmentId: current.id, customerType: null },
+      { ...change, expectedCustomerType: 0 },
+    ]) {
+      assert.equal((await save(body)).status, 400);
+    }
+    for (const actor of [auditor, customerActor(customer.id)]) assert.equal((await save(change, actor)).status, 403);
+    assert.equal((await save(change)).status, 409);
+    await prisma.device.update({ where: { id: device.id }, data: { lifecycleStatus: 'Retired' } });
+    assert.equal((await save(change)).status, 409);
+    assert.equal(await assignmentOutboxCount(device.id), 0);
+  });
+});

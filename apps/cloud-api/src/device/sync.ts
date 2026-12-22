@@ -15,6 +15,7 @@
  * - Device Users：本 Customer ACTIVE 用户中 ACTIVE 分配到本设备者；含 DEC-004 验证材料
  *   （version+kdf+salt+hash，Sync 域是唯一授权下发通道，查询 API 不返回）；
  * - Configuration：resolveEffectiveConfiguration（设备定向优先，未来生效不下发）；无 → null；
+ * - CP-11：customerTypeVersion=1 时仅读取当前有效分配的购买/租赁标记，无值明确返回 null；
  * - Service Hotline：仅声明 serviceHotlineVersion=1 时返回生效号码或 null，并纳入 ETag；
  * - Operational Status：lifecycleStatus + operationalStatus + connectivity 派生 +
  *   syncIntervalSeconds（Active=300/Suspended=900 为设备契约；Maintenance 经 DEC-001
@@ -32,6 +33,7 @@ import { createHash } from 'node:crypto';
 import { withTransaction, type DbClient } from '@fdp/database';
 import type { DeviceAuthContext } from '@fdp/auth';
 import { normalizeOperationalStatus } from '@fdp/domain';
+import type { CustomerType } from '../admin/device-assignment/service.js';
 import { EFFECTIVE_LICENSE_STATUSES } from '../admin/customer/repository.js';
 import { DEFAULT_CONNECTIVITY_THRESHOLD_MS, deriveConnectivity } from '../admin/device/repository.js';
 import { readHotline } from '../admin/settings/hotline.js';
@@ -98,6 +100,7 @@ export interface SyncRequestInput {
   /** @deprecated 结构兼容字段；设备激活由云端 License 流程完成。 */
   readonly licenseConfirmation?: LicenseConfirmation;
   readonly serviceHotlineVersion?: 1;
+  readonly customerTypeVersion?: 1;
   readonly configurationProtocol?: ConfigurationProtocol;
   readonly configurationReceipt?: ConfigurationReceipt;
 }
@@ -168,6 +171,7 @@ export function parseSyncRequest(body: unknown): SyncRequestInput {
         'configurationProtocol',
         'configurationReceipt',
         'serviceHotlineVersion',
+        'customerTypeVersion',
       ].includes(key),
   );
   if (unknown.length > 0) {
@@ -197,7 +201,10 @@ export function parseSyncRequest(body: unknown): SyncRequestInput {
   const configurationReceipt = parseConfigurationReceipt(values.configurationReceipt, configurationProtocol);
   if (values.serviceHotlineVersion !== undefined && values.serviceHotlineVersion !== 1)
     throw new DeviceSyncError('VALIDATION_FAILED', 'serviceHotlineVersion must be 1');
+  if (values.customerTypeVersion !== undefined && values.customerTypeVersion !== 1)
+    throw new DeviceSyncError('VALIDATION_FAILED', 'customerTypeVersion must be 1');
   const extra = {
+    ...(values.customerTypeVersion === 1 ? { customerTypeVersion: 1 as const } : {}),
     ...(values.serviceHotlineVersion === 1 ? { serviceHotlineVersion: 1 as const } : {}),
     ...(licenseConfirmation ? { licenseConfirmation } : {}),
     ...(configurationProtocol ? { configurationProtocol } : {}),
@@ -314,6 +321,8 @@ export interface DeviceSyncSnapshot {
   readonly configuration: EffectiveConfiguration['payload'] | null;
   /** CP-10: omitted for legacy clients. An explicit null clears the cached number. */
   readonly serviceHotline?: string | null;
+  /** CP-11: only opted-in clients receive a type, or null to clear the previous value. */
+  readonly customerType?: CustomerType | null;
   readonly configurationDelivery?: ConfigurationDeliveryView;
   readonly operationalStatus: SyncOperationalStatusView;
 }
@@ -333,6 +342,7 @@ interface DeviceRow {
 }
 
 interface AssignmentRow {
+  readonly customerType: CustomerType | null;
   readonly id: string;
   readonly customerId: string;
   readonly siteId: string;
@@ -463,6 +473,7 @@ export function computeSnapshotEtag(
   const stable = {
     assignment: snapshot.assignment,
     serviceHotline: snapshot.serviceHotline,
+    customerType: snapshot.customerType,
     configuration: snapshot.configuration,
     ...(snapshot.configurationDelivery ? { configurationDelivery: snapshot.configurationDelivery } : {}),
     device: snapshot.device,
@@ -615,6 +626,12 @@ async function assembleSnapshot(
   const core = {
     deviceId: device.id,
     assignment: assignmentView,
+    ...(input.customerTypeVersion === 1
+      ? {
+          customerType:
+            assignmentView && device.lifecycleStatus !== 'Retired' ? (assignment?.customerType ?? null) : null,
+        }
+      : {}),
     ...(input.serviceHotlineVersion === 1
       ? {
           serviceHotline:

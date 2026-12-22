@@ -9,7 +9,7 @@ const legacy = JSON.parse(readFileSync(new URL('../rest/device-sync-api.json', i
 
 test('R19 the candidate delegates legacy Sync fields to the frozen contract', () => {
   const { SyncRequest, DeviceSyncSnapshot } = doc.components.schemas;
-  for (const name of ['lastSyncTime', 'licenseConfirmation', 'serviceHotlineVersion']) {
+  for (const name of ['lastSyncTime', 'licenseConfirmation', 'customerTypeVersion', 'serviceHotlineVersion']) {
     assert.equal(
       SyncRequest.properties[name].$ref,
       '../rest/device-sync-api.json#/components/schemas/SyncRequest/properties/' + name,

@@ -38,6 +38,12 @@
 
 权限门（AUTH-01 + DOM-01）：assign=`device:assign`；suspend/reactivate/alias=`device:write`；retire/force-complete=仅 PlatformSuperAdmin；轮换=`certificate:rotate`（矩阵唯一持有者 SuperAdmin）。前端仅做体验层门控，授权唯一可信来源是后端。
 
+### CP-11 每次分配的客户类型
+
+在「生命周期操作」中选择新的客户或站点后，可选购买（Purchased）、租赁（Leased）或未设置。切换分配目标会清空表单中的选择。客户与站点均未变化时，使用摘要里的「编辑类型」单独补录、修改或清空。保存后从服务端重读，分配历史逐行显示各自的值。
+
+仅有 `device:assign` 权限的平台超级管理员和平台运营员可修改当前有效分配的类型，适用于 Assigned、Licensed、Active、Suspended。修改类型不会放开这些状态的归属变更限制。历史记录只读。若保存时发生冲突，刷新并核对当前分配后再操作。见[接口约定](./BE-DEV-02-Device-Assignment-API.md)。
+
 ### 边界说明
 
 - `getDevice` 返回退役摘要；页面每次加载和操作后均回源恢复 `PENDING_CONFIRMATION`/`CONFIRMED` 状态，不依赖会话内响应。

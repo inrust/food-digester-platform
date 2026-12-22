@@ -39,12 +39,20 @@ test('sync 端点齐备且 DeviceMtls 认证；响应码齐备', () => {
   }
 });
 
-test('请求体封闭：lastSyncTime、可选许可证确认和热线版本', () => {
+test('请求体封闭：lastSyncTime、可选许可证确认、客户类型及热线版本', () => {
   const req = doc.components.schemas.SyncRequest;
   assert.equal(req.additionalProperties, false);
-  assert.deepEqual(Object.keys(req.properties), ['lastSyncTime', 'licenseConfirmation', 'serviceHotlineVersion']);
+  assert.deepEqual(Object.keys(req.properties), [
+    'lastSyncTime',
+    'licenseConfirmation',
+    'customerTypeVersion',
+    'serviceHotlineVersion',
+  ]);
   assert.equal(req.properties.serviceHotlineVersion.const, 1);
   const snapshot = doc.components.schemas.DeviceSyncSnapshot;
+  assert.equal(req.properties.customerTypeVersion.const, 1);
+  assert.ok(!snapshot.required.includes('customerType'));
+  assert.deepEqual(snapshot.properties.customerType.enum, ['Purchased', 'Leased', null]);
   assert.ok(!snapshot.required.includes('serviceHotline'));
   assert.deepEqual(snapshot.properties.serviceHotline.type, ['string', 'null']);
   assert.ok(!req.required?.includes('lastSyncTime'), '首次同步可省略');

@@ -214,11 +214,17 @@ model DeviceRetirement {
   @@map("device_retirements")
 }
 
+enum CustomerType {
+  Purchased
+  Leased
+}
+
 model DeviceAssignment {
   id         String    @id @default(uuid())
   deviceId   String    @map("device_id")
   customerId String    @map("customer_id")
   siteId     String    @map("site_id")
+  customerType CustomerType? @map("customer_type") // CP-11 每次分配独立维护，未设置为 null
   status     String    @default("ACTIVE") // ACTIVE | ENDED
   assignedBy String    @map("assigned_by")
   reason     String?

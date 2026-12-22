@@ -1583,7 +1583,7 @@ test('QA-09 设备管理长别名和序列号在375px完整换行且不裁切', 
       const history = page.getByTestId('assignment-history-scroll');
       await expect(history).toHaveAttribute('role', 'region');
       await expect(history).toHaveAttribute('aria-label', /.+/);
-      await expect(history.getByTestId('assignment-history-qa09').locator('td')).toHaveCount(7);
+      await expect(history.getByTestId('assignment-history-qa09').locator('td')).toHaveCount(8);
       await expect(history).toContainText('9b837a09-4d41-45d9-949d-10a287e1e075');
       await expect(history).toContainText('qa09-720760a9e9dbca2d');
       if (width === 375) {

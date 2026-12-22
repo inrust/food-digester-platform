@@ -137,12 +137,37 @@ test('cloud activation patch preserves the existing wire contract', async () => 
     [],
   );
 });
-test('CP-10 changes only the opt-in hotline on Sync, keeping legacy responses closed', async () => {
+test('CP-11 changes only the opt-in customer type on Sync, keeping legacy responses closed', async () => {
   const receipt = await checkBaselines();
-  assert.equal(receipt.currentContractVersion, '0.21.0');
+  assert.equal(receipt.currentContractVersion, '0.22.0');
   assert.equal(receipt.status, 'APPROVED_BREAKING_UPGRADE');
+  const before = json('contracts/testing/baselines/0.21.0.json');
+  const after = json('contracts/testing/baselines/0.22.0.json');
+  const sync = after.rest.syncDevice;
+  const response = sync.responses['200'].content['application/json'].schema;
+  assert.deepEqual(compareBaselines(before, after), [
+    {
+      path: '/rest/syncDevice/responses/200/content/application/json/schema/properties/customerType',
+      kind: 'closed-response-field-added',
+    },
+  ]);
+  assert.ok(!response.required.includes('customerType'));
+  delete response.properties.customerType;
+  const request = sync.request.body.content['application/json'].schema;
+  assert.equal(request.properties.customerTypeVersion.const, 1);
+  delete request.properties.customerTypeVersion;
+  assert.deepEqual(
+    { ...after, contractVersion: before.contractVersion, decisionRegisterVersion: before.decisionRegisterVersion },
+    before,
+  );
+});
+
+test('CP-10 changes only the opt-in hotline on Sync, keeping legacy responses closed', () => {
   const before = json('contracts/testing/baselines/0.20.0.json');
   const after = json('contracts/testing/baselines/0.21.0.json');
+  const approvals = json('contracts/testing/baselines/compatibility-approvals-0.21.0.json');
+  assert.equal(wireHash(before), approvals.fromWireSha256);
+  assert.equal(wireHash(after), approvals.toWireSha256);
   const sync = after.rest.syncDevice;
   const response = sync.responses['200'].content['application/json'].schema;
   assert.deepEqual(compareBaselines(before, after), [

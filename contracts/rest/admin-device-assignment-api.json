@@ -2,10 +2,10 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Bio-Nexa CMP Admin Device Assignment API",
-    "version": "0.1.0",
-    "description": "BE-DEV-02 设备分配接口（Cognito 认证）：分配/调整 Customer 和 Site（device:assign，PlatformSuperAdmin/PlatformOperator；首次分配 Onboarded→Assigned 按 DOM-01 迁移表仅 PlatformSuperAdmin），记录 Assignment 历史与授权窗口（assignedAt/endedAt），每次真实变更恰好生成一个 ASSIGNMENT_CHANGED Notification（经 Outbox 下行，deviceAction=SYNC）。仅 Onboarded/Assigned 生命周期合法；Site 必须属于目标 Customer（跨 Customer 拒绝 400）；仅可分配至 ACTIVE 站点；可在同一事务创建站点并分配；目标与当前 ACTIVE 分配一致的重复请求幂等（无写入、无新通知）；不自动创建 License。通用契约继承 openapi-base.json（CT-05）。",
-    "x-decision-versions": ["PRI-001@1.0.0", "ADP-001@1.0.0", "DEC-011@1.0.0"],
-    "x-decision-register-version": "1.45.0"
+    "version": "0.2.0",
+    "description": "BE-DEV-02 设备分配接口（Cognito 认证）：分配/调整 Customer 和 Site（device:assign，PlatformSuperAdmin/PlatformOperator；首次分配 Onboarded→Assigned 按 DOM-01 迁移表仅 PlatformSuperAdmin），记录 Assignment 历史与授权窗口（assignedAt/endedAt），每次真实变更恰好生成一个 ASSIGNMENT_CHANGED Notification（经 Outbox 下行，deviceAction=SYNC）。变更归属仅限 Onboarded/Assigned，补录或清空当前分配的购买/租赁标记不改变归属；Site 必须属于目标 Customer（跨 Customer 拒绝 400）；仅可分配至 ACTIVE 站点；可在同一事务创建站点并分配；目标与当前 ACTIVE 分配一致的重复请求幂等（无写入、无新通知）；不自动创建 License。通用契约继承 openapi-base.json（CT-05）。",
+    "x-decision-versions": ["PRI-001@1.0.0", "ADP-001@1.0.0", "DEC-011@1.0.0", "DEC-030@1.0.0"],
+    "x-decision-register-version": "1.46.0"
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "servers": [{ "url": "/" }],
@@ -22,8 +22,8 @@
       "post": {
         "tags": ["admin"],
         "operationId": "assignDevice",
-        "summary": "分配/调整设备 Customer 和 Site（device:assign + 审计 + ASSIGNMENT_CHANGED 通知）",
-        "description": "首次分配（Onboarded→Assigned）经 DOM-01 生命周期迁移（仅 PlatformSuperAdmin）；Assigned 状态调整为同状态再分配；跨客户转移前应先结束旧授权，存在非终态 License 时返回 409；写审计（device.assignment.assign）；幂等重放返回 replayed=true 且 notification=null。siteId 与 newSite 二选一。内联建站另需 site:write，写入站点、设备归属、分配历史及审计一并提交。同一客户下重名返回 409，可改用明确选中的 siteId 提交。",
+        "summary": "分配设备或维护当前分配的客户类型（device:assign + 审计 + ASSIGNMENT_CHANGED 通知）",
+        "description": "首次分配（Onboarded→Assigned）经 DOM-01 生命周期迁移（仅 PlatformSuperAdmin）；Assigned 状态调整为同状态再分配；跨客户转移前应先结束旧授权，存在非终态 License 时返回 409；写审计（device.assignment.assign）；幂等重放返回 replayed=true 且 notification=null。siteId 与 newSite 二选一。内联建站另需 site:write，写入站点、设备归属、分配历史及审计一并提交。同一客户下重名返回 409，可改用明确选中的 siteId 提交。仅改客户类型时提交 assignmentId、原值和新值，适用于 Assigned、Licensed、Active、Suspended。过期分配或原值冲突返回 409，成功写 device.assignment.customer_type 审计。",
         "security": [{ "CognitoJwt": [] }],
         "parameters": [
           { "name": "deviceId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }
@@ -32,7 +32,12 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/AssignmentRequest" }
+              "schema": {
+                "oneOf": [
+                  { "$ref": "#/components/schemas/AssignmentRequest" },
+                  { "$ref": "#/components/schemas/AssignmentTypeChange" }
+                ]
+              }
             }
           }
         },
@@ -101,7 +106,7 @@
         "tags": ["admin"],
         "operationId": "listDeviceAssignments",
         "summary": "设备 Assignment 历史（含授权窗口，按 assignedAt 倒序，上限 50 条）",
-        "description": "需 device:read；Customer 角色仅可查看本 Customer 设备（跨 Customer/未分配 → 403）。",
+        "description": "需 device:read；Customer 角色仅可查看本 Customer 设备在本客户名下的分配历史（跨 Customer/未分配 → 403）。",
         "security": [{ "CognitoJwt": [] }],
         "parameters": [
           { "name": "deviceId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }
@@ -156,6 +161,21 @@
       "CognitoJwt": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" }
     },
     "schemas": {
+      "AssignmentCustomerType": {
+        "type": ["string", "null"],
+        "enum": ["Purchased", "Leased", null],
+        "description": "只属于本次分配。购买 Purchased、租赁 Leased、未设置 null。"
+      },
+      "AssignmentTypeChange": {
+        "type": "object",
+        "required": ["assignmentId", "expectedCustomerType", "customerType"],
+        "additionalProperties": false,
+        "properties": {
+          "assignmentId": { "type": "string", "minLength": 1 },
+          "expectedCustomerType": { "$ref": "#/components/schemas/AssignmentCustomerType" },
+          "customerType": { "$ref": "#/components/schemas/AssignmentCustomerType" }
+        }
+      },
       "AssignmentRequest": {
         "type": "object",
         "required": ["customerId"],
@@ -163,6 +183,7 @@
         "additionalProperties": false,
         "properties": {
           "customerId": { "type": "string", "minLength": 1 },
+          "customerType": { "$ref": "#/components/schemas/AssignmentCustomerType" },
           "siteId": { "type": "string", "minLength": 1, "description": "必须为 customerId 下已启用的站点" },
           "newSite": {
             "type": "object",
@@ -182,6 +203,7 @@
         "type": "object",
         "required": [
           "assignmentId",
+          "customerType",
           "deviceId",
           "customerId",
           "siteId",
@@ -199,6 +221,7 @@
           "assignmentId": { "type": "string", "minLength": 1 },
           "deviceId": { "type": "string", "minLength": 1 },
           "customerId": { "type": "string", "minLength": 1 },
+          "customerType": { "$ref": "#/components/schemas/AssignmentCustomerType" },
           "siteId": { "type": "string", "minLength": 1 },
           "status": { "type": "string", "enum": ["ACTIVE", "ENDED"] },
           "assignedBy": { "type": "string", "minLength": 1 },
@@ -213,8 +236,18 @@
           },
           "lifecycleStatus": {
             "type": "string",
-            "enum": ["Onboarded", "Assigned"],
-            "description": "操作后的设备生命周期（分配接口只允许这两种源状态）"
+            "enum": [
+              "PendingOnboarding",
+              "Rejected",
+              "OnboardingApproved",
+              "Onboarded",
+              "Assigned",
+              "Licensed",
+              "Active",
+              "Suspended",
+              "Retired"
+            ],
+            "description": "设备当前生命周期。修改标记不触发生命周期迁移。"
           },
           "notification": {
             "type": ["string", "null"],

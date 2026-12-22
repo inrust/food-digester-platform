@@ -1,4 +1,5 @@
 import type { ApiClient } from '../../api/http-client.js';
+import { AssignmentCustomerType, customerTypeLabel, CustomerTypeField } from './AssignmentCustomerType.js';
 import { BoardReusePanel } from './BoardReusePanel.js';
 import { deviceLabel } from '../devices/device-identity.js';
 import { DeviceFirmwareValue } from '../devices/DeviceFirmwareValue.js';
@@ -41,6 +42,7 @@ import {
   gateAction,
 } from './device-manage-state.js';
 import type {
+  CustomerType,
   DeviceAssignmentView,
   DeviceMetadataView,
   DeviceStatusResultView,
@@ -173,6 +175,16 @@ export function DeviceManagePage({
     );
   }
   const gate = (action: Parameters<typeof gateAction>[0]) => gateAction(action, device, role);
+  const currentAssignment =
+    assignmentsError === undefined
+      ? assignments?.find(
+          (row) =>
+            row.status === 'ACTIVE' &&
+            row.deviceId === device.id &&
+            row.customerId === device.customer?.id &&
+            row.siteId === device.site?.id,
+        )
+      : undefined;
   const assignGate = gate('assign');
   const suspendGate = gate('suspend');
   const reactivateGate = gate('reactivate');
@@ -257,6 +269,33 @@ export function DeviceManagePage({
             <dd>{device.model}</dd>
             <dt>{translate('page.467c1137f479')}</dt>
             <dd>{device.customer?.name ?? '—'}</dd>
+            <dt>{translate('assignment.customerType')}</dt>
+            <dd>
+              {currentAssignment && currentAssignment.customerType !== undefined ? (
+                <AssignmentCustomerType
+                  key={currentAssignment.assignmentId + ':' + currentAssignment.customerType}
+                  assignment={currentAssignment}
+                  busy={busy}
+                  editable={
+                    hasPermission(role, 'device:assign') &&
+                    ['Assigned', 'Licensed', 'Active', 'Suspended'].includes(device.lifecycleStatus)
+                  }
+                  onSave={(customerType) =>
+                    runAction(
+                      () =>
+                        onAssign({
+                          assignmentId: currentAssignment.assignmentId,
+                          expectedCustomerType: currentAssignment.customerType,
+                          customerType,
+                        }),
+                      translate('assignment.typeSaved'),
+                    )
+                  }
+                />
+              ) : (
+                '—'
+              )}
+            </dd>
             <dt>{translate('page.619bc67325a4')}</dt>
             <dd>{device.site?.name ?? '—'}</dd>
             <dt>{translate('page.406e0f8c6852')}</dt>
@@ -623,6 +662,7 @@ export function DeviceManagePage({
                 <thead>
                   <tr>
                     <th scope="col">{translate('page.f20687060126')}</th>
+                    <th scope="col">{translate('assignment.customerType')}</th>
                     <th scope="col">{translate('page.619bc67325a4')}</th>
                     <th scope="col">{translate('page.62e951a692ff')}</th>
                     <th scope="col">{translate('page.af2cdb23eed1')}</th>
@@ -635,6 +675,7 @@ export function DeviceManagePage({
                   {assignments.map((a) => (
                     <tr key={a.assignmentId} data-testid={`assignment-${a.assignmentId}`}>
                       <td>{a.customerId}</td>
+                      <td>{a.customerType === undefined ? '—' : customerTypeLabel(a.customerType)}</td>
                       <td>{a.siteId}</td>
                       <td>{ASSIGNMENT_STATUS_LABELS[a.status] ?? a.status}</td>
                       <td>
@@ -755,6 +796,7 @@ function AssignForm({
   readonly busy: boolean;
   readonly onSubmit: (input: DeviceAssignmentInput) => void;
 }) {
+  const [customerType, setCustomerType] = useState<CustomerType | null>(null);
   const [customerId, setCustomerId] = useState(currentCustomerId ?? '');
   const [siteId, setSiteId] = useState(currentSiteId ?? '');
   const [reason, setReason] = useState('');
@@ -769,6 +811,7 @@ function AssignForm({
   const ready = creating
     ? name.trim() !== '' && sameName === undefined
     : Boolean(selected && selected.status !== 'SUSPENDED');
+  const newAssignment = creating || customerId !== currentCustomerId || siteId !== currentSiteId;
   const reasonTrimmed = reason.trim();
   const siteFields = [
     ['name', translate('page.e72ec84bc978'), name, setName],
@@ -785,6 +828,7 @@ function AssignForm({
           value={customerId}
           disabled={busy}
           onChange={(event) => {
+            setCustomerType(null);
             setCustomerId(event.target.value);
             setSiteId('');
           }}
@@ -816,7 +860,10 @@ function AssignForm({
             data-testid="assign-site-mode"
             value={mode}
             disabled={busy || !customerId}
-            onChange={(event) => setMode(event.target.value === 'new' ? 'new' : 'existing')}
+            onChange={(event) => {
+              setCustomerType(null);
+              setMode(event.target.value === 'new' ? 'new' : 'existing');
+            }}
           >
             <option value="existing">{translate('siteFlow.existing')}</option>
             <option value="new">{translate('siteFlow.new')}</option>
@@ -847,6 +894,7 @@ function AssignForm({
                   data-testid="assign-reuse-site"
                   disabled={busy}
                   onClick={() => {
+                    setCustomerType(null);
                     setSiteId(sameName.value);
                     setMode('existing');
                   }}
@@ -865,7 +913,10 @@ function AssignForm({
             data-testid="assign-site"
             value={siteId}
             disabled={busy || customerId === ''}
-            onChange={(event) => setSiteId(event.target.value)}
+            onChange={(event) => {
+              setCustomerType(null);
+              setSiteId(event.target.value);
+            }}
           >
             <option value="">{translate('page.283600ae452c')}</option>
             {siteOptions.map((s) => (
@@ -883,6 +934,14 @@ function AssignForm({
           {siteOptions.some((site) => site.status === 'SUSPENDED') ? <p>{translate('siteFlow.suspended')}</p> : null}
         </div>
       )}
+      {newAssignment ? (
+        <CustomerTypeField
+          id="assign-customer-type"
+          value={customerType}
+          disabled={busy || !customerId || (!creating && !siteId)}
+          onChange={setCustomerType}
+        />
+      ) : null}
       <div className="dialog-field">
         <label htmlFor="assign-reason">{translate('page.f4d149ac018b')}</label>
         <TextArea
@@ -902,6 +961,7 @@ function AssignForm({
           onClick={() =>
             onSubmit({
               customerId,
+              ...(newAssignment && customerType !== null ? { customerType } : {}),
               ...(creating
                 ? { newSite: { name: name.trim(), region: region.trim() || null, subregion: subregion.trim() || null } }
                 : { siteId }),

@@ -7,7 +7,10 @@
 
 // ---------- Assignment（BE-DEV-02） ----------
 
+export type CustomerType = 'Purchased' | 'Leased';
+
 export interface DeviceAssignmentView {
+  readonly customerType: CustomerType | null;
   readonly assignmentId: string;
   readonly deviceId: string;
   readonly customerId: string;
@@ -19,7 +22,7 @@ export interface DeviceAssignmentView {
   readonly assignedAt: string;
   /** 授权窗口终点（ACTIVE 为 null）。 */
   readonly endedAt: string | null;
-  readonly lifecycleStatus: 'Onboarded' | 'Assigned';
+  readonly lifecycleStatus: string;
   readonly notification: 'ASSIGNMENT_CHANGED' | null;
   readonly replayed: boolean;
 }

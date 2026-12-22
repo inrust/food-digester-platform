@@ -1,6 +1,6 @@
 {
-  "registerVersion": "1.45.0",
-  "updatedAt": "2026-12-22T11:03:41Z",
+  "registerVersion": "1.46.0",
+  "updatedAt": "2026-12-22T13:16:43Z",
   "sourceDocuments": [
     {
       "tier": 1,
@@ -937,6 +937,27 @@
           "at": "2026-12-21T23:32:17Z",
           "by": "项目方",
           "note": "确认 CP-10 的全局默认、客户覆盖、清空语义、两种维护角色和国际号码格式。仅登记本地契约。上位机实机兼容性和上线待验。"
+        }
+      ]
+    },
+    {
+      "id": "DEC-030",
+      "version": "1.0.0",
+      "status": "frozen",
+      "title": "CP-11 客户类型与按能力同步",
+      "conflict": "上位机需要区分购买和租赁，原 A/B/C 口径已取消。历史客户没有可推断的类型，旧版响应结构封闭。",
+      "provisionalValue": "按设备分配关系维护 Purchased（购买）或 Leased（租赁）。同客户可同时持有两类设备，新旧记录均可暂未设置，新窗口不继承旧类型。Sync 声明 customerTypeVersion=1 时下发 customerType，空值清除旧类型。旧版省略字段。类型变化以 ASSIGNMENT_CHANGED 通知本设备重新同步，不改变授权。",
+      "approver": "项目方（CP-11 购买与租赁两类，本地实施）",
+      "approvedAt": "2026-12-22T13:16:43Z",
+      "blockingTasks": ["BE-DEV-02", "BE-SYNC-01", "QA-02"],
+      "affectedModules": ["BE-DEV", "BE-SYNC", "FE", "QA"],
+      "sourceRefs": ["factory-review-20261211"],
+      "history": [
+        {
+          "version": "1.0.0",
+          "at": "2026-12-22T13:16:43Z",
+          "by": "项目方",
+          "note": "确认以设备分配为单位，允许未设置，取消客户级标记。协议按本地实现登记，目标环境与上位机兼容性待验。"
         }
       ]
     }

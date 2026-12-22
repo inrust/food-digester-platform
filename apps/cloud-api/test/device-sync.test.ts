@@ -19,6 +19,7 @@ import { certificateFingerprintFromPem } from '@fdp/auth';
 import { createRedactingLogger } from '@fdp/observability';
 import { contractHandler, createAjv } from '../../../contracts/testing/device-contract.js';
 import { createNotificationPublisher } from '../../ingestion-worker/src/outbox/notification-publisher.js';
+import { createAdminDeviceAssignmentHandlers } from '../src/admin/device-assignment/handler.js';
 import { assignDevice } from '../src/admin/device-assignment/service.js';
 import { createAdminSettingsHandlers } from '../src/admin/settings/handler.js';
 import type { DeviceSyncSnapshot } from '../src/device/sync.js';
@@ -515,10 +516,11 @@ describe('认证与请求校验', () => {
     const allowed = await handler()({
       identity: { clientCertPem: retired.pem },
       requestId: 'req-s13a',
-      body: { serviceHotlineVersion: 1 },
+      body: { serviceHotlineVersion: 1, customerTypeVersion: 1 },
     });
     assert.equal(allowed.status, 200);
     assert.isNull(dataOf(allowed).serviceHotline);
+    assert.isNull(dataOf(allowed).customerType);
     assert.equal(dataOf(allowed).operationalStatus.lifecycleStatus, 'Retired');
 
     await prisma.deviceRetirement.update({
@@ -1293,4 +1295,103 @@ test('CP-10 Sync resolves the assigned hotline, clears offline caches and preser
   assert.equal(repeated.etag, reconnected.etag);
   applySnapshot(repeated);
   assert.isNull(about());
+});
+
+test('CP-11 Sync isolates purchase and lease by active assignment and clears stale About values', async () => {
+  const a = await plantDevice({ lifecycleStatus: 'Assigned' });
+  const b = await plantDevice({ customerId: a.customerId! });
+  const unassigned = await plantDevice({ withAssignment: false });
+  const other = await plantDevice();
+  const actor = {
+    actorId: 'cp11',
+    username: 'operator',
+    actorType: 'platform',
+    roles: ['PlatformOperator'],
+    customerId: null,
+    tokenUse: 'access',
+  } as const;
+  const h = createAdminDeviceAssignmentHandlers({ client: prisma, now });
+  const pull = async (d: PlantedDevice, body: Record<string, unknown> = { customerTypeVersion: 1 }) => {
+    const response = await handler()({ identity: { clientCertPem: d.pem }, requestId: 'cp11-sync', body });
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+    return response.body as DeviceSyncSnapshot;
+  };
+  const initial = await pull(a);
+  const legacy = await pull(a, { serviceHotlineVersion: 1 });
+  assert.notProperty(legacy, 'customerType');
+  const acceptsLegacy = createAjv().compile(
+    JSON.parse(readFileSync(new URL('../../../contracts/testing/baselines/0.21.0.json', import.meta.url), 'utf8')).rest
+      .syncDevice.responses['200'].content['application/json'].schema,
+  );
+  assert.isTrue(acceptsLegacy(legacy));
+  assert.isNull(initial.customerType);
+  assert.isNull((await pull(unassigned)).customerType);
+  for (const customerTypeVersion of [0, '1', 2, null]) {
+    assert.equal(
+      (
+        await handler()({
+          identity: { clientCertPem: a.pem },
+          requestId: 'cp11-invalid',
+          body: { customerTypeVersion },
+        })
+      ).status,
+      400,
+    );
+  }
+  const set = async (d: PlantedDevice, snapshot: DeviceSyncSnapshot, customerType: string | null) => {
+    const res = await h.assign({
+      actor,
+      requestId: 'cp11',
+      params: { deviceId: d.deviceId },
+      headers: {},
+      body: {
+        assignmentId: snapshot.assignment!.assignmentId,
+        expectedCustomerType: snapshot.customerType,
+        customerType,
+      },
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+  };
+  const beforeB = await pull(b);
+  const sent: { topic: string; payload: string; qos: number }[] = [];
+  const publisher = createNotificationPublisher({
+    client: prisma,
+    batchSize: 500,
+    sender: {
+      async publish(message) {
+        sent.push(message);
+      },
+    },
+  });
+  await publisher.publishPendingBatch();
+  sent.length = 0;
+  await set(a, initial, 'Purchased');
+  await set(a, initial, 'Purchased');
+  await publisher.publishPendingBatch();
+  assert.lengthOf(sent, 1);
+  assert.equal(sent[0]!.topic, 'bnx/device/' + a.deviceId + '/notification');
+  assert.equal(sent[0]!.qos, 1);
+  assert.deepEqual(JSON.parse(sent[0]!.payload).data, { type: 'ASSIGNMENT_CHANGED', action: 'SYNC' });
+  assert.equal((await pull(b)).etag, beforeB.etag);
+  await set(b, beforeB, 'Leased');
+  const bought = await pull(a, { customerTypeVersion: 1, lastSyncTime: initial.snapshotAt });
+  assert.equal(bought.customerType, 'Purchased');
+  assert.notEqual(bought.etag, initial.etag);
+  assert.equal((await pull(a)).etag, bought.etag);
+  assert.equal((await pull(a, { serviceHotlineVersion: 1 })).etag, legacy.etag);
+  const leased = await pull(b, { serviceHotlineVersion: 1, customerTypeVersion: 1 });
+  assert.equal(leased.customerType, 'Leased');
+  assert.property(leased, 'serviceHotline');
+  await set(b, leased, null);
+  assert.isNull((await pull(b)).customerType);
+  await assignDevice(
+    prisma,
+    actor,
+    { deviceId: a.deviceId, customerId: other.customerId!, siteId: other.siteId! },
+    now,
+  );
+  const reconnected = await pull(a, { customerTypeVersion: 1, lastSyncTime: bought.snapshotAt });
+  assert.equal(reconnected.assignment?.customerId, other.customerId);
+  assert.isNull(reconnected.customerType);
+  assert.notEqual(reconnected.etag, bought.etag);
 });
