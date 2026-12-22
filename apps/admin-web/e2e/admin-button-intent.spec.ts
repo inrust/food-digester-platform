@@ -5,6 +5,7 @@ import {
   dashboard,
   json,
   layoutViolations,
+  p0Console,
   p0Device,
   routeFe11To15Apis,
   routeP0Apis,
@@ -129,6 +130,14 @@ for (const language of ['zh-CN', 'en']) {
       await setup(page, language, width);
       await routeFe11To15Apis(page);
       const card = dashboard.deviceCards[0]!;
+      const consumableDemand = [
+        { consumableType: 'CARBON_FILTER', status: 'PENDING' },
+        { consumableType: 'BIO_ADDITIVE', status: 'PROCESSING' },
+      ];
+      const names = [localized('活性碳包', 'Activated Carbon Bag'), localized('特制活性菌', 'Special Active Bacteria')];
+      await page.route('**/api/v1/admin/devices/dev-p0/console', (route) =>
+        json(route, { data: { ...p0Console, consumableDemand }, meta: {} }),
+      );
       await page.route('**/api/v1/admin/dashboard/overview**', (route) =>
         json(route, {
           data: {
@@ -144,7 +153,7 @@ for (const language of ['zh-CN', 'en']) {
                 firmware: { version: '2.3.1', source: 'HEARTBEAT' },
                 networkType: '4G',
                 signalStrength: -65,
-                consumableDemand: [{ consumableType: 'CARBON_FILTER', status: 'PENDING' }],
+                consumableDemand,
                 consumables: [
                   { consumableType: 'CARBON_FILTER', remainingPercent: 78, stale: false },
                   { consumableType: 'BIO_ADDITIVE', remainingPercent: 34, stale: false },
@@ -209,7 +218,8 @@ for (const language of ['zh-CN', 'en']) {
       const activeCard = page.getByTestId('device-card-dev-p0');
       await expect(activeCard.locator('[data-axis="connectivity"]')).toHaveText(localized('在线', 'Online'));
       await expect(activeCard.getByTestId('consumable-demand')).toContainText(localized('待处理', 'Pending'));
-      await expect(activeCard.getByTestId('consumable-demand')).not.toContainText('%');
+      for (const name of names) await expect(activeCard.getByTestId('consumable-demand')).toContainText(name);
+      await expect(activeCard.getByTestId('consumable-demand')).not.toContainText(/%|CARBON_FILTER|BIO_ADDITIVE/);
       const buttonRows = await activeCard
         .getByRole('button')
         .evaluateAll((buttons) => [...new Set(buttons.map((button) => button.getBoundingClientRect().top))].length);
@@ -265,6 +275,11 @@ for (const language of ['zh-CN', 'en']) {
         ).toBeVisible();
         const refresh = page.getByTestId('media-refresh');
         await expect(refresh).toHaveAccessibleName(localized('刷新归档记录', 'Refresh archived records'));
+        if (path === '/devices/view') {
+          const demand = page.getByTestId('console-consumables');
+          for (const name of names) await expect(demand).toContainText(name);
+          await expect(demand).not.toContainText(/CARBON_FILTER|BIO_ADDITIVE/);
+        }
         if (path === '/devices/view' && width === 375 && !zh) {
           await page.setViewportSize({ width: 320, height: 900 });
           await expect.poll(() => layoutViolations(page)).toEqual([]);

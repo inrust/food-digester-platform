@@ -201,10 +201,12 @@ test('CP-03 汇总采用全部匹配工单，按建单位置展示，历史缺�
   });
   assert.match(
     screen.getByTestId('consumable-demand-summary').textContent ?? '',
-    /当前需求\s*52.*碳包\s*37.*活性菌\s*15/,
+    /当前需求\s*52.*活性碳包\s*37.*特制活性菌\s*15/,
   );
   const list = within(screen.getByTestId('consumable-requests-table'));
   assert.ok(list.getByRole('row', { name: /华南.*深圳.*旧店.*SN-001/ }));
+  assert.ok(list.getByText('活性碳包'));
+  assert.ok(list.getByText('特制活性菌'));
   assert.equal(list.getAllByText('未知').length, 3);
   assert.equal(list.queryByText('总店'), null);
   await user.type(screen.getByTestId('request-filter-region'), ' 华南 ');

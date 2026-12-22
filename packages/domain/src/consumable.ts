@@ -1,20 +1,19 @@
 /**
  * BE-CNS-01 耗材投影领域规则（纯领域，无 IO）。
  *
- * 事实源：DEC-008（contracts/domain/consumables-policy.json，@1.0.0 frozen）。
+ * 事实源：DEC-008（contracts/domain/consumables-policy.json，@1.1.0 frozen）。
  * - 类型代码封闭集合：CARBON_FILTER、BIO_ADDITIVE（与策略 JSON 的一致性由单测强制；
  *   冻结或新增类型必须走 DEC-008 决策变更并整体替换本常量）；
  * - 数据来源 device-reported-only：仅保存设备上报值；云端不得推算百分比/寿命；
  *   未上报维度为 null（查询侧显示 unknown），禁止默认 50% 等臆测值；
- * - 原始名称经字典映射（原型两列："碳包/碳滤网"→CARBON_FILTER、"活性菌/添加剂"→BIO_ADDITIVE，
- *   不混用）；未知名称失败关闭（UNKNOWN_CONSUMABLE_TYPE，不入库）；
+ * - 原始名称经字典映射，兼容新旧名称。未知名称失败关闭（UNKNOWN_CONSUMABLE_TYPE，不入库）；
  * - 百分比限定 0~100 整数；每设备每耗材只维护最新投影，乱序消息不得倒退覆盖。
  */
 
 export const CONSUMABLE_TYPES = ['CARBON_FILTER', 'BIO_ADDITIVE'] as const;
 export type ConsumableType = (typeof CONSUMABLE_TYPES)[number];
 
-/** DEC-008@1.0.0 冻结值：observedAt 距今超过 24h 视为 stale。 */
+/** DEC-008 冻结值：observedAt 距今超过 24h 视为 stale。 */
 export const CONSUMABLE_STALE_AFTER_MS = 24 * 3_600_000;
 
 export class ConsumableError extends Error {
@@ -29,19 +28,27 @@ export class ConsumableError extends Error {
 
 /**
  * 原始上报名称字典（DEC-008 冻结值；key 为 trim + 小写归一后的名称）。
- * 原型两列严格分离："碳包/碳滤网"只映射 CARBON_FILTER，"活性菌/添加剂"只映射 BIO_ADDITIVE。
+ * CP-04 仅在原始上报入口兼容别名，工单接口仍只接收封闭的类型编码。
  */
 export const CONSUMABLE_RAW_NAME_DICTIONARY: Readonly<Record<string, ConsumableType>> = {
   carbon_filter: 'CARBON_FILTER',
   'carbon filter': 'CARBON_FILTER',
   carbonfilter: 'CARBON_FILTER',
   carbon: 'CARBON_FILTER',
+  'activated carbon bag': 'CARBON_FILTER',
+  'carbon bag': 'CARBON_FILTER',
+  活性碳包: 'CARBON_FILTER',
   碳包: 'CARBON_FILTER',
   碳滤网: 'CARBON_FILTER',
   bio_additive: 'BIO_ADDITIVE',
   'bio additive': 'BIO_ADDITIVE',
   bioadditive: 'BIO_ADDITIVE',
   bio: 'BIO_ADDITIVE',
+  'special active bacteria': 'BIO_ADDITIVE',
+  'active bacteria': 'BIO_ADDITIVE',
+  'biological additives': 'BIO_ADDITIVE',
+  特制活性菌: 'BIO_ADDITIVE',
+  生物添加剂: 'BIO_ADDITIVE',
   活性菌: 'BIO_ADDITIVE',
   添加剂: 'BIO_ADDITIVE',
 } as const;
@@ -50,7 +57,7 @@ export const CONSUMABLE_RAW_NAME_DICTIONARY: Readonly<Record<string, ConsumableT
 export function mapConsumableRawName(rawName: string): ConsumableType {
   const normalized = rawName.trim().toLowerCase();
   const type = CONSUMABLE_RAW_NAME_DICTIONARY[normalized];
-  if (type === undefined) {
+  if (type === undefined || !Object.hasOwn(CONSUMABLE_RAW_NAME_DICTIONARY, normalized)) {
     throw new ConsumableError('UNKNOWN_CONSUMABLE_TYPE', `Unknown consumable raw name: ${rawName}`);
   }
   return type;

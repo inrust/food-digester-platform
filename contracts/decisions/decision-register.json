@@ -1,6 +1,6 @@
 {
-  "registerVersion": "1.44.0",
-  "updatedAt": "2026-12-21T23:32:17Z",
+  "registerVersion": "1.45.0",
+  "updatedAt": "2026-12-22T11:03:41Z",
   "sourceDocuments": [
     {
       "tier": 1,
@@ -326,16 +326,16 @@
     },
     {
       "id": "DEC-008",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "status": "frozen",
       "title": "耗材正式名称、数据来源与阈值",
-      "conflict": "原型的“碳包/碳滤网、活性菌/添加剂”为原型新增需求；正式名称、设备上报来源和展示阈值未冻结。",
-      "provisionalValue": "类型代码为 CARBON_FILTER/碳滤网与 BIO_ADDITIVE/生物添加剂；低余量阈值分别为 20%/15%；仅使用设备上报百分比，超过 24 小时未更新标记为过期。",
+      "conflict": "原型、设备展示与耗材申请曾使用不同名称。CP-04 统一两类耗材的中英文名称，保留既有编码和历史数据。",
+      "provisionalValue": "CARBON_FILTER 显示为活性碳包（Activated Carbon Bag），BIO_ADDITIVE 显示为特制活性菌（Special Active Bacteria）。低余量阈值分别为 20% 和 15%，仅使用设备上报百分比，超过 24 小时未更新标记为过期。",
       "approver": "Anray",
-      "approvedAt": "2026-09-04T08:33:33Z",
+      "approvedAt": "2026-12-22T11:03:41Z",
       "blockingTasks": ["DB-01", "BE-IOT-05", "BE-CNS-01", "FE-18"],
       "affectedModules": ["DB", "BE-IOT", "BE-CNS", "FE"],
-      "sourceRefs": ["aws-implementation-plan", "admin-prototype"],
+      "sourceRefs": ["aws-implementation-plan", "admin-prototype", "factory-review-20261211"],
       "history": [
         {
           "version": "0.1.0",
@@ -354,6 +354,12 @@
           "at": "2026-09-04T08:33:33Z",
           "by": "Anray",
           "note": "选择方案 008-A 并冻结：类型代码为 CARBON_FILTER/碳滤网与 BIO_ADDITIVE/生物添加剂；低余量阈值分别为 20%/15%；仅使用设备上报百分比，超过 24 小时未更新标记为过期。"
+        },
+        {
+          "version": "1.1.0",
+          "at": "2026-12-22T11:03:41Z",
+          "by": "Anray",
+          "note": "CP-04 确认活性碳包（Activated Carbon Bag）和特制活性菌（Special Active Bacteria）。类型代码、历史工单、阈值、数据来源与过期规则保持不变。"
         }
       ]
     },

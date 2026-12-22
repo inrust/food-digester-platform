@@ -342,7 +342,8 @@ test('CMP-19 selects eligible devices and recovers when the server invalidates a
   for (const device of [retired, unassigned]) {
     await expect(select.locator(`option[value="${device.id}"]`)).toHaveCount(0);
   }
-  await type.selectOption('CARBON_FILTER');
+  await expect(type.locator('option:not([value=""])')).toHaveText(['活性碳包', '特制活性菌']);
+  await type.selectOption({ label: '活性碳包' });
   await modal.getByLabel('按设备硬件 ID 搜索').fill(valid.id);
   await expect(modal.getByText('没有符合搜索条件的可用设备。')).toBeVisible();
   await expect(submit).toBeDisabled();
@@ -527,6 +528,7 @@ test('E/T12 R20 device and legacy requests remain actionable across admin intake
     {
       ...base,
       requestId: 't12-admin',
+      consumableType: 'BIO_ADDITIVE',
       deviceId: 'fixture-legacy-t12',
       serialNumber: 'SN-LEGACY-T12',
       requestedBy: 'fixture-admin',
@@ -552,7 +554,10 @@ test('E/T12 R20 device and legacy requests remain actionable across admin intake
         meta: {
           legacyCreationOffered: !switched,
           nextCursor: null,
-          openCounts: { CARBON_FILTER: open.length, BIO_ADDITIVE: 0 },
+          openCounts: {
+            CARBON_FILTER: open.filter((row) => row.consumableType === 'CARBON_FILTER').length,
+            BIO_ADDITIVE: open.filter((row) => row.consumableType === 'BIO_ADDITIVE').length,
+          },
         },
       });
     }
@@ -584,6 +589,8 @@ test('E/T12 R20 device and legacy requests remain actionable across admin intake
   const adminRow = list.getByRole('row').filter({ hasText: 'SN-LEGACY-T12' });
   await expect(deviceRow.getByRole('cell', { name: '设备', exact: true })).toBeVisible();
   await expect(adminRow.getByRole('cell', { name: '平台', exact: true })).toBeVisible();
+  await expect(deviceRow.getByText('活性碳包', { exact: true })).toBeVisible();
+  await expect(adminRow.getByText('特制活性菌', { exact: true })).toBeVisible();
   await expect(deviceRow).not.toContainText('fixture-device-t12');
   await expect(trigger).toHaveCount(0);
 
@@ -607,6 +614,18 @@ test('E/T12 R20 device and legacy requests remain actionable across admin intake
   };
   await showHistory();
   await expect(page.getByTestId('consumable-request-notes-t12-admin')).toContainText('存量申请确认取消');
+  // CP-04: both device and legacy admin history retranslate without altering the saved notes.
+  await expect(deviceRow.getByText('活性碳包', { exact: true })).toBeVisible();
+  await expect(adminRow.getByText('特制活性菌', { exact: true })).toBeVisible();
+  const language = page.getByTestId('language-select');
+  await language.selectOption('en');
+  await expect(deviceRow.getByText('Activated Carbon Bag', { exact: true })).toBeVisible();
+  await expect(adminRow.getByText('Special Active Bacteria', { exact: true })).toBeVisible();
+  await expect(adminRow).toContainText('存量申请确认取消');
+  await expect(list).not.toContainText(/CARBON_FILTER|BIO_ADDITIVE|活性碳包|特制活性菌/);
+  expect(await layoutViolations(page)).toEqual([]);
+  await language.selectOption('zh-CN');
+  await expect(adminRow.getByText('特制活性菌', { exact: true })).toBeVisible();
   for (const note of ['设备上报需要更换', '运维已接单', '已完成更换']) {
     await expect(page.getByTestId('consumable-request-notes-t12-device')).toContainText(note);
   }

@@ -66,7 +66,7 @@
     },
     "display": {
       "type": "object",
-      "required": ["names", "thresholds", "consumers", "note"],
+      "required": ["names", "englishNames", "thresholds", "consumers", "note"],
       "additionalProperties": false,
       "properties": {
         "names": {
@@ -74,8 +74,17 @@
           "required": ["CARBON_FILTER", "BIO_ADDITIVE"],
           "additionalProperties": false,
           "properties": {
-            "CARBON_FILTER": { "type": "string", "enum": ["碳滤网"] },
-            "BIO_ADDITIVE": { "type": "string", "enum": ["生物添加剂"] }
+            "CARBON_FILTER": { "type": "string", "enum": ["活性碳包"] },
+            "BIO_ADDITIVE": { "type": "string", "enum": ["特制活性菌"] }
+          }
+        },
+        "englishNames": {
+          "type": "object",
+          "required": ["CARBON_FILTER", "BIO_ADDITIVE"],
+          "additionalProperties": false,
+          "properties": {
+            "CARBON_FILTER": { "type": "string", "enum": ["Activated Carbon Bag"] },
+            "BIO_ADDITIVE": { "type": "string", "enum": ["Special Active Bacteria"] }
           }
         },
         "thresholds": {
@@ -96,7 +105,7 @@
       "required": ["staleAfterHours", "consumers", "note"],
       "additionalProperties": false,
       "properties": {
-        "staleAfterHours": { "type": "integer", "enum": [24], "description": "DEC-008@1.0.0：24 小时后过期。" },
+        "staleAfterHours": { "type": "integer", "enum": [24], "description": "DEC-008@1.1.0：24 小时后过期。" },
         "consumers": { "type": "array" },
         "note": { "type": "string", "minLength": 1 }
       }

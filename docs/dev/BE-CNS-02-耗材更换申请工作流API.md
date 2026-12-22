@@ -9,6 +9,7 @@
 | 项 | 说明 |
 |---|---|
 | 任务 | BE-CNS-02（P2 / 管理后台后端），依赖 BE-CNS-01、AUTH-01、DOM-03、DEC-008（均已交付） |
+| 耗材类型 | CP-04 按[中英文对照表](./DEC-008-耗材名称来源与阈值.md)显示活性碳包和特制活性菌。创建、筛选、详情与汇总均保留 `CARBON_FILTER`、`BIO_ADDITIVE` 编码，历史备注保留原文 |
 | 状态机 | 领域层迁移表：PENDING→PROCESSING→COMPLETED，PENDING/PROCESSING→CANCELLED；跳级/重复处理/终态迁移 → 409 CONFLICT（与 DB CHECK 大写枚举一致） |
 | 幂等 | 同设备同耗材存在开放申请（PENDING/PROCESSING）时重复创建 → 200 返回现有记录 `replayed=true`（无写入/审计）；部分唯一索引 `consumable_requests_one_open_per_device_type`（migration `20260829110000`）并发兜底（P2002 → 重读幂等） |
 | 状态迁移 | If-Match 乐观锁（version 条件更新，漂移 → 409 VERSION_CONFLICT）+ 状态条件（并发漂移 → 409）；complete/cancel 强制备注；DOM-03 审计（create/process/complete/cancel 各一次） |

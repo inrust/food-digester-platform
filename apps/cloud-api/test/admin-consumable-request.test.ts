@@ -270,7 +270,15 @@ describe('幂等与冲突', () => {
   test('非法类型 400；设备不存在 404；未分配 Customer/Retired 409', async () => {
     const h = handlers();
     const { deviceId } = await plantDevice();
-    assert.equal((await h.create(req(superAdmin, { body: { deviceId, consumableType: 'CATALYST' } }))).status, 400);
+    for (const consumableType of [
+      'CATALYST',
+      '活性碳包',
+      '特制活性菌',
+      'Activated Carbon Bag',
+      'Special Active Bacteria',
+    ]) {
+      assert.equal((await h.create(req(superAdmin, { body: { deviceId, consumableType } }))).status, 400);
+    }
     assert.equal(
       (await h.create(req(superAdmin, { body: { deviceId: 'dev-missing', consumableType: 'CARBON_FILTER' } }))).status,
       404,
@@ -530,6 +538,8 @@ test('E/T12 R20 device TLS intake validates published schemas and reads work bac
     { ...initial, deviceId: b.deviceId },
     { ...initial, customerId: b.customerId },
     { ...initial, consumableType: 'TYPE_NOT_IN_DEC_008' },
+    { ...initial, consumableType: '活性碳包' },
+    { ...initial, consumableType: 'Special Active Bacteria' },
     { ...initial, occurredAt: '2026-08-32T12:00:00Z' },
     { ...initial, occurredAt: '2026-08-31T12:00:00Z' },
   ])

@@ -83,6 +83,10 @@ test('CP-03 filters and pages real demand independently of legacy CMP-34 thresho
   const list = page.getByTestId('consumable-requests-table');
   const total = page.getByTestId('consumable-demand-summary').locator('strong').first();
   await expect(list).toContainText('HW-A');
+  await expect(list.getByText('活性碳包', { exact: true })).toBeVisible();
+  const filterType = page.getByTestId('request-filter-type');
+  const options = filterType.locator('option:not([value=""])');
+  await expect(options).toHaveText(['活性碳包', '特制活性菌']);
   await expect(total).toHaveText('2');
   await expect(page.getByTestId('consumable-request-create-open')).toHaveCount(0);
   expect(requests).not.toContain('/api/v1/admin/consumables');
@@ -94,7 +98,16 @@ test('CP-03 filters and pages real demand independently of legacy CMP-34 thresho
   await expect(list).toContainText('一店');
   await list.getByRole('button', { name: '下一页' }).click();
   await expect(list).toContainText('二店');
-  await page.getByTestId('request-filter-type').selectOption('BIO_ADDITIVE');
+  await page.getByTestId('language-select').selectOption('en');
+  await expect(options).toHaveText(['Activated Carbon Bag', 'Special Active Bacteria']);
+  await expect(page.getByTestId('consumable-demand-CARBON_FILTER')).toContainText('Activated Carbon Bag');
+  await expect(page.getByTestId('consumable-demand-BIO_ADDITIVE')).toContainText('Special Active Bacteria');
+  await expect(list.getByText('Special Active Bacteria', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('consumables-page')).not.toContainText(/CARBON_FILTER|BIO_ADDITIVE/);
+  await filterType.selectOption({ label: 'Special Active Bacteria' });
+  await page.getByTestId('language-select').selectOption('zh-CN');
+  await expect(filterType).toHaveValue('BIO_ADDITIVE');
+  await expect(filterType.locator('option:checked')).toHaveText('特制活性菌');
   await page.getByTestId('request-filter-region').fill('华南');
   await page.getByTestId('request-filter-device').fill('HW-B');
   await page.getByTestId('request-filter-search').click();

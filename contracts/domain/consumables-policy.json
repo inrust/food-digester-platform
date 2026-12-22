@@ -1,9 +1,9 @@
 {
-  "policyVersion": "1.0.0",
-  "updatedAt": "2026-09-04T08:33:33Z",
-  "x-decision-versions": ["DEC-008@1.0.0"],
+  "policyVersion": "1.1.0",
+  "updatedAt": "2026-12-22T11:03:41Z",
+  "x-decision-versions": ["DEC-008@1.1.0"],
   "status": "frozen",
-  "description": "DEC-008@1.0.0 耗材冻结策略：CARBON_FILTER/碳滤网阈值 20%，BIO_ADDITIVE/生物添加剂阈值 15%；仅使用设备上报百分比，超过 24 小时未更新标记为过期。",
+  "description": "DEC-008@1.1.0 耗材冻结策略：CARBON_FILTER/活性碳包阈值 20%，BIO_ADDITIVE/特制活性菌阈值 15%；仅使用设备上报百分比，超过 24 小时未更新标记为过期。",
   "types": {
     "codes": ["CARBON_FILTER", "BIO_ADDITIVE"],
     "consumers": ["DB-01", "BE-IOT-05", "BE-CNS-01", "FE-18"],
@@ -16,10 +16,11 @@
     "note": "仅保存设备已定义上报值（原始值原样入库）；云端不得由上报值推算/臆测剩余百分比或寿命。设备未上报的维度在 API 与 UI 中显示为未知，不得填充估算值。"
   },
   "display": {
-    "names": { "CARBON_FILTER": "碳滤网", "BIO_ADDITIVE": "生物添加剂" },
+    "names": { "CARBON_FILTER": "活性碳包", "BIO_ADDITIVE": "特制活性菌" },
+    "englishNames": { "CARBON_FILTER": "Activated Carbon Bag", "BIO_ADDITIVE": "Special Active Bacteria" },
     "thresholds": { "CARBON_FILTER": 20, "BIO_ADDITIVE": 15 },
     "consumers": ["FE-18", "BE-CNS-01"],
-    "note": "正式名称与低余量阈值：碳滤网 20%，生物添加剂 15%。百分比必须来自设备上报，云端不推算。"
+    "note": "正式名称与低余量阈值：活性碳包 20%，特制活性菌 15%。百分比必须来自设备上报，云端不推算。"
   },
   "freshness": {
     "staleAfterHours": 24,

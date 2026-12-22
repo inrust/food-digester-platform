@@ -3,13 +3,13 @@ import { hasPermission } from '@fdp/auth/browser';
 import type { Role } from '@fdp/auth/browser';
 import type { ConsumableRequestStatus, ConsumableType } from './types.js';
 export const CONSUMABLE_TYPES: readonly ConsumableType[] = ['CARBON_FILTER', 'BIO_ADDITIVE'];
-/** DEC-008 标准耗材名称（冻结）。 */
+/** CP-04 所有耗材展示共用，读取时按当前语言解析。 */
 export const CONSUMABLE_TYPE_LABELS: Readonly<Record<ConsumableType, string>> = {
   get CARBON_FILTER() {
-    return translate('ui.f5f4b16dae41');
+    return translate('consumables.carbonFilter');
   },
   get BIO_ADDITIVE() {
-    return translate('ui.c12b5f0f91df');
+    return translate('consumables.bioAdditive');
   },
 };
 export const REQUEST_STATUS_OPTIONS: readonly ConsumableRequestStatus[] = [

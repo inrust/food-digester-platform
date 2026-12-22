@@ -433,6 +433,8 @@ export const EN: Readonly<Record<string, string>> = {
   'hotline.inherit': 'Restore default',
   'hotline.saved': 'Hotline saved. Supported devices will update at their next sync.',
   'consumables.demand': 'Consumable demand',
+  'consumables.carbonFilter': 'Activated Carbon Bag',
+  'consumables.bioAdditive': 'Special Active Bacteria',
   'consumables.none': 'No open requests',
   'consumables.unavailable': 'Demand unavailable',
   'consumables.current': 'Current demand',

@@ -3,10 +3,10 @@
  *
  * 事实源：contracts/domain/consumables-policy.json
  * （本文件常量必须与之一致，由单元测试强制）。
- * 决策追溯：DEC-008@1.0.0（status=frozen，本策略为冻结实现）。
+ * 决策追溯：DEC-008@1.1.0（status=frozen，本策略为冻结实现）。
  *
  * 消费方：DB-01（Schema 基线）、BE-IOT-05（耗材上报接入）、BE-CNS-01（耗材查询）、FE-18（耗材展示）。
- * DEC-008@1.0.0 已冻结正式名称、低余量阈值和 24 小时数据过期规则。
+ * DEC-008@1.1.0 已冻结正式名称、低余量阈值和 24 小时数据过期规则。
  */
 
 import { PolicyParameterPendingError } from '../security/certificate-package-policy.ts';
@@ -43,6 +43,7 @@ export interface ConsumablesPolicy {
   readonly display: {
     /** 冻结的正式名称与低余量阈值；类型保留 null 供未来 provisional 版本失败关闭。 */
     readonly names: Readonly<Record<ConsumableTypeCode, string | null>>;
+    readonly englishNames: Readonly<Record<ConsumableTypeCode, string | null>>;
     readonly thresholds: Readonly<Record<ConsumableTypeCode, number | null>>;
     readonly consumers: readonly string[];
     readonly note: string;
@@ -57,10 +58,10 @@ export interface ConsumablesPolicy {
 }
 
 /**
- * DEC-008@1.0.0 冻结值。
+ * DEC-008@1.1.0 冻结值。
  */
 export const CONSUMABLES_POLICY: ConsumablesPolicy = {
-  policyVersion: '1.0.0',
+  policyVersion: '1.1.0',
   status: 'frozen',
   types: {
     codes: ['CARBON_FILTER', 'BIO_ADDITIVE'],
@@ -74,10 +75,11 @@ export const CONSUMABLES_POLICY: ConsumablesPolicy = {
     note: '仅保存设备已定义上报值（原始值原样入库）；云端不得由上报值推算/臆测剩余百分比或寿命。设备未上报的维度在 API 与 UI 中显示为未知，不得填充估算值。',
   },
   display: {
-    names: { CARBON_FILTER: '碳滤网', BIO_ADDITIVE: '生物添加剂' },
+    names: { CARBON_FILTER: '活性碳包', BIO_ADDITIVE: '特制活性菌' },
+    englishNames: { CARBON_FILTER: 'Activated Carbon Bag', BIO_ADDITIVE: 'Special Active Bacteria' },
     thresholds: { CARBON_FILTER: 20, BIO_ADDITIVE: 15 },
     consumers: ['FE-18', 'BE-CNS-01'],
-    note: '正式名称与低余量阈值：碳滤网 20%，生物添加剂 15%。百分比必须来自设备上报，云端不推算。',
+    note: '正式名称与低余量阈值：活性碳包 20%，特制活性菌 15%。百分比必须来自设备上报，云端不推算。',
   },
   freshness: {
     staleAfterHours: 24,
@@ -115,10 +117,11 @@ export function isCloudPercentageDerivationAllowed(): boolean {
 }
 
 /** 正式展示名称。未知类型失败关闭；参数缺失时抛 PolicyParameterPendingError。 */
-export function getConsumableDisplayName(typeCode: string): string {
+export function getConsumableDisplayName(typeCode: string, language: 'zh-CN' | 'en' = 'zh-CN'): string {
   const code = requireKnownType(typeCode);
-  const name = CONSUMABLES_POLICY.display.names[code];
-  if (name === null) throw new PolicyParameterPendingError(`display.names.${code}`);
+  const key = language === 'en' ? 'englishNames' : 'names';
+  const name = CONSUMABLES_POLICY.display[key][code];
+  if (name === null) throw new PolicyParameterPendingError(`display.${key}.${code}`);
   return name;
 }
 

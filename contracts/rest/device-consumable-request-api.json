@@ -5,8 +5,8 @@
     "title": "Bio-Nexa CMP Device Consumable Request API",
     "version": "1.0.0",
     "description": "CP-02 复用 R20 V1 报文。操作员仅选择耗材类型，客户端自动填充版本、唯一标识和发生时间。默认关闭，仅允许准入的设备和构建组合。",
-    "x-decision-versions": ["DEC-008@1.0.0", "DEC-011@1.0.0"],
-    "x-decision-register-version": "1.44.0"
+    "x-decision-versions": ["DEC-008@1.1.0", "DEC-011@1.0.0"],
+    "x-decision-register-version": "1.45.0"
   },
   "servers": [{ "url": "/" }],
   "tags": [
@@ -18,7 +18,7 @@
         "tags": ["device"],
         "operationId": "submitDeviceConsumableRequest",
         "summary": "设备发起耗材更换申请",
-        "description": "设备由 mTLS 证书确定，客户和站点取当前有效分配。离线补报须保留原始发生时间，仅接收本次分配生效至收件时的事件。同设备同标识原载荷重放返回原单，即使已结案也不新建。不同标识、同客户同设备同类未结工单合并，保留原单来源和位置。",
+        "description": "CARBON_FILTER 显示为活性碳包（Activated Carbon Bag），BIO_ADDITIVE 显示为特制活性菌（Special Active Bacteria）。请求和响应仅使用类型编码。设备由 mTLS 证书确定，客户和站点取当前有效分配。离线补报须保留原始发生时间，仅接收本次分配生效至收件时的事件。同设备同标识原载荷重放返回原单，即使已结案也不新建。不同标识、同客户同设备同类未结工单合并，保留原单来源和位置。",
         "security": [
           {
             "DeviceMtls": []

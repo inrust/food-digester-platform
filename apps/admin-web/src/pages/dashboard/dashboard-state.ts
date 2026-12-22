@@ -71,15 +71,8 @@ export function quickActionsOf(actions: readonly CommandActionView[]): QuickActi
     return { command, label, allowed: found.allowed, denyReason: found.denyReason };
   });
 }
-// ---------- DEC-008 旧投影契约常量，仅供兼容性校验。CP-03 需求来自未结工单 ----------
-export const CONSUMABLE_NAMES: Readonly<Record<ConsumableSummaryView['consumableType'], string>> = {
-  get CARBON_FILTER() {
-    return translate('ui.caaa5d48413a');
-  },
-  get BIO_ADDITIVE() {
-    return translate('ui.e9567777e70d');
-  },
-};
+// 保留既有导出名，避免总览与工单分别维护耗材名称。
+export { CONSUMABLE_TYPE_LABELS as CONSUMABLE_NAMES } from '../consumables/consumable-state.js';
 /** DEC-008 冻结告警阈值（%）：低于该值按 warn 展示。 */
 export const CONSUMABLE_THRESHOLDS: Readonly<Record<ConsumableSummaryView['consumableType'], number>> = {
   CARBON_FILTER: 20,

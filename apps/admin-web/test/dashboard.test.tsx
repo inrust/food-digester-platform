@@ -140,7 +140,7 @@ test('10 设备 Fixture：全部指标与卡片值一致', () => {
   assert.equal(card1.querySelector('[data-axis="license"]')?.getAttribute('data-value'), 'unknown');
   assert.ok(card1.textContent?.includes('4G · 信号 -61'));
   const demand = within(card1).getByTestId('consumable-demand');
-  assert.match(demand.textContent ?? '', /碳包待处理.*活性菌处理中/);
+  assert.equal(demand.textContent, '活性碳包待处理特制活性菌处理中');
   assert.notMatch(demand.textContent ?? '', /%/);
   assert.equal(card1.querySelector('[role="progressbar"]'), null);
 

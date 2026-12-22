@@ -1,7 +1,7 @@
 {
   "matrixVersion": "1.0.0",
-  "updatedAt": "2026-08-26T00:00:00Z",
-  "x-decision-versions": ["PRI-001@1.0.0", "DEC-007@1.0.0", "DEC-008@1.0.0", "DEC-009@2.1.0", "DEC-010@1.0.0", "DEC-011@1.0.0", "DEC-012@1.0.0"],
+  "updatedAt": "2026-12-22T11:03:41Z",
+  "x-decision-versions": ["PRI-001@1.0.0", "DEC-007@1.0.0", "DEC-008@1.1.0", "DEC-009@2.1.0", "DEC-010@1.0.0", "DEC-011@1.0.0", "DEC-012@1.0.0"],
   "format": "YAML 1.2（JSON 语法子集），保证零依赖机器校验；QA-08 消费本文件",
   "source": {
     "prototype": "docs/index19.html",
@@ -152,8 +152,8 @@
         { "id": "device-consumable.column.subregion", "kind": "table-column", "name": "设备子区域", "disposition": "Adapt", "basis": "DEC-011", "source": { "taskId": "BE-CNS-01", "api": "listConsumableStatus", "field": "site.subregion" } },
         { "id": "device-consumable.column.deviceId", "kind": "table-column", "name": "设备硬件 ID", "disposition": "Adapt", "basis": "Part2：使用设备入网序列号", "source": { "taskId": "BE-CNS-01", "api": "listConsumableStatus", "field": "serialNumber" } },
         { "id": "device-consumable.column.alias", "kind": "table-column", "name": "设备别名", "disposition": "Adopt", "source": { "taskId": "BE-CNS-01", "api": "listConsumableStatus", "field": "alias" } },
-        { "id": "device-consumable.column.carbonFilterPct", "kind": "table-column", "name": "碳包未结需求", "disposition": "Adapt", "basis": "CP-03 汇总筛选范围内的 CARBON_FILTER 未结申请", "source": { "taskId": "BE-CNS-02", "api": "listConsumableRequests", "field": "meta.openCounts.CARBON_FILTER" } },
-        { "id": "device-consumable.column.bioAdditivePct", "kind": "table-column", "name": "活性菌未结需求", "disposition": "Adapt", "basis": "CP-03 汇总筛选范围内的 BIO_ADDITIVE 未结申请", "source": { "taskId": "BE-CNS-02", "api": "listConsumableRequests", "field": "meta.openCounts.BIO_ADDITIVE" } },
+        { "id": "device-consumable.column.carbonFilterPct", "kind": "table-column", "name": "活性碳包未结需求", "disposition": "Adapt", "basis": "CP-03 汇总筛选范围内的 CARBON_FILTER 未结申请", "source": { "taskId": "BE-CNS-02", "api": "listConsumableRequests", "field": "meta.openCounts.CARBON_FILTER" } },
+        { "id": "device-consumable.column.bioAdditivePct", "kind": "table-column", "name": "特制活性菌未结需求", "disposition": "Adapt", "basis": "CP-03 汇总筛选范围内的 BIO_ADDITIVE 未结申请", "source": { "taskId": "BE-CNS-02", "api": "listConsumableRequests", "field": "meta.openCounts.BIO_ADDITIVE" } },
         { "id": "device-consumable.button.contact", "kind": "button", "name": "联系方式", "disposition": "Adapt", "basis": "BE-CNS-01：列表无联系人字段，许可角色点击后用独立端点按需读取 Site 联系方式；无权角色显示静态说明，服务端保持 403 与跨客户 404", "source": { "taskId": "BE-CNS-01", "api": "getConsumableContact" } },
         { "id": "device-consumable.req.column.requestTime", "kind": "table-column", "name": "更换申请-用户申请时间", "disposition": "Adopt", "source": { "taskId": "BE-CNS-02", "api": "listConsumableRequests", "field": "requestedAt" } },
         { "id": "device-consumable.req.column.status", "kind": "table-column", "name": "更换申请-处理状态", "disposition": "Adapt", "basis": "BE-CNS-02 / E/T12：ADMIN 与候选 DEVICE 来源复用 Pending→Processing→Completed/Cancelled 状态机", "source": { "taskId": "BE-CNS-02", "api": "listConsumableRequests", "field": "status" } },

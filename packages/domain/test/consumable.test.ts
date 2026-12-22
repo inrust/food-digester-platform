@@ -28,15 +28,39 @@ function codeOf(fn: () => unknown): string {
 
 describe('字典映射（DEC-008）', () => {
   test('原型两种耗材列稳定映射且不混用', () => {
-    for (const raw of ['碳包', '碳滤网', 'carbon_filter', 'Carbon Filter', ' CARBON ']) {
+    for (const raw of [
+      '活性碳包',
+      ' Activated Carbon Bag ',
+      '碳包',
+      '碳滤网',
+      'carbon_filter',
+      'Carbon Filter',
+      'Carbon bag',
+      ' CARBON ',
+    ]) {
       assert.equal(mapConsumableRawName(raw), 'CARBON_FILTER');
     }
-    for (const raw of ['活性菌', '添加剂', 'bio_additive', 'Bio Additive', ' BIO ']) {
+    for (const raw of [
+      '特制活性菌',
+      'Special Active Bacteria',
+      '生物添加剂',
+      '活性菌',
+      '添加剂',
+      'Active bacteria',
+      'Biological additives',
+      'bio_additive',
+      'Bio Additive',
+      ' BIO ',
+    ]) {
       assert.equal(mapConsumableRawName(raw), 'BIO_ADDITIVE');
     }
   });
 
   test('未知名称失败关闭', () => {
+    assert.equal(
+      codeOf(() => mapConsumableRawName('constructor')),
+      'UNKNOWN_CONSUMABLE_TYPE',
+    );
     assert.equal(
       codeOf(() => mapConsumableRawName('催化剂')),
       'UNKNOWN_CONSUMABLE_TYPE',

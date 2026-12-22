@@ -411,6 +411,8 @@ export const ZH_CN: Readonly<Record<string, string>> = {
   'hotline.inherit': '恢复默认',
   'hotline.saved': '服务热线已保存。支持热线的设备将在下次同步时更新。',
   'consumables.demand': '耗材需求',
+  'consumables.carbonFilter': '活性碳包',
+  'consumables.bioAdditive': '特制活性菌',
   'consumables.none': '无待处理需求',
   'consumables.unavailable': '需求暂不可用',
   'consumables.current': '当前需求',

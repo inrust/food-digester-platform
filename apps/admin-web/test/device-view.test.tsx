@@ -175,7 +175,7 @@ test('控制台六区块 + 静态信息 + 合约；单位/observedAt/stale 可�
   // 网络/耗材/告警/ESG/静态/合约/媒体
   assert.ok(screen.getByTestId('network-summary').textContent?.includes('4G'));
   const demand = screen.getByTestId('console-consumables');
-  assert.match(demand.textContent ?? '', /活性菌处理中/);
+  assert.equal(demand.textContent, '耗材需求特制活性菌处理中');
   assert.notMatch(demand.textContent ?? '', /%|碳包/);
   assert.equal(demand.querySelector('[role="progressbar"]'), null);
   assert.ok(screen.getByTestId('alarm-a-1').textContent?.includes('已恢复'));

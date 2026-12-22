@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { assert, test } from 'vitest';
 import { CUSTOMER_ROLES, PLATFORM_DELIVERY_ROLES, ROLES } from '@fdp/auth';
 import { FROZEN_ROLE_DISPLAY_NAMES } from '../src/menu/menu.js';
+import { EN } from '../src/i18n/resources/en.js';
 import { APP_ROUTES } from '../src/router/routes.js';
 import {
   CONSUMABLE_NAMES,
@@ -52,6 +53,7 @@ import {
 } from '../src/pages/contracts/contract-state.js';
 import {
   CONSUMABLE_COVERAGE,
+  CONSUMABLE_TYPE_LABELS,
   CONSUMABLE_TYPES,
   REQUEST_ACTION_MATRIX,
   REQUEST_STATUS_OPTIONS,
@@ -128,10 +130,19 @@ test('CT-05：401/403 稳定错误码存在（UNAUTHENTICATED / FORBIDDEN）', (
 test('DEC-008：耗材名称与阈值与冻结策略一致', () => {
   const policy = readJson('contracts/domain/consumables-policy.json') as {
     status: string;
-    display: { names: Record<string, string>; thresholds: Record<string, number> };
+    display: {
+      names: Record<string, string>;
+      englishNames: Record<string, string>;
+      thresholds: Record<string, number>;
+    };
   };
   assert.equal(policy.status, 'frozen');
+  assert.strictEqual(CONSUMABLE_NAMES, CONSUMABLE_TYPE_LABELS);
   assert.deepEqual({ ...CONSUMABLE_NAMES }, policy.display.names);
+  assert.deepEqual(
+    { CARBON_FILTER: EN['consumables.carbonFilter'], BIO_ADDITIVE: EN['consumables.bioAdditive'] },
+    policy.display.englishNames,
+  );
   assert.deepEqual({ ...CONSUMABLE_THRESHOLDS }, policy.display.thresholds);
 });
 

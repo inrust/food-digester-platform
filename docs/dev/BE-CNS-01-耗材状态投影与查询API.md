@@ -11,9 +11,9 @@
 | 任务 | BE-CNS-01（P2 / 管理后台后端），依赖 DB-02、BE-IOT-05、BE-DEV-01、DEC-008（均已交付） |
 | 类型封闭集合 | `CARBON_FILTER`/`BIO_ADDITIVE`（DEC-008；与 consumables-policy.json 一致性由单测强制；新增类型必须走决策冻结） |
 | 数据来源 | device-reported-only：仅保存设备上报值（原始名经领域字典映射）；云端不推算百分比；未上报为 null，DTO `remainingDisplay='unknown'`（绝不默认 50%） |
-| 字典映射 | 原型两列严格分离：`碳包/碳滤网/carbon*`→CARBON_FILTER，`活性菌/添加剂/bio*`→BIO_ADDITIVE（trim+小写归一）；未知名称失败关闭（`UNKNOWN_CONSUMABLE_TYPE`，不落库） |
+| 字典映射 | CP-04 将活性碳包、特制活性菌及各自英文名映射至原有编码，兼容旧名。按[原始上报字典](../../packages/domain/src/consumable.ts)去除首尾空白并忽略英文大小写，未知名称返回 `UNKNOWN_CONSUMABLE_TYPE`，不落库 |
 | 乱序防护 | 每设备每耗材仅最新投影：领域 `decideProjectionUpdate`（更旧/同时刻异消息 → 拒绝；同消息同时间 → replay 幂等）+ `observedAt` 条件更新并发兜底 |
-| stale | 读取时点派生（observedAt 超过 DEC-008@1.0.0 冻结阈值 24h，或未上报 → stale），不回写 |
+| stale | 读取时点派生（observedAt 超过 DEC-008 冻结阈值 24h，或未上报 → stale），不回写 |
 | 联系人授权摘要 | 列表无联系人字段。PlatformSuperAdmin、PlatformOperator、CustomerAdmin 可按设备请求 Site 联系方式。CustomerAdmin 仅限本客户，Auditor 与 CustomerViewer 请求返回 403。 |
 | 功能边界 | 不预测更换日期、不虚构未上报值、不自动联系客户或创建采购单（BE-CNS-02 才管理工单） |
 
@@ -40,6 +40,6 @@
 
 ## 4. 未决风险
 
-- stale 阈值已按 DEC-008@1.0.0 冻结为 24h，由 `CONSUMABLE_STALE_AFTER_MS` 统一承载；
+- stale 阈值按 DEC-008 保持 24h，由 `CONSUMABLE_STALE_AFTER_MS` 统一承载。
 - 投影写路径目前由本任务 service 提供；BE-IOT-05 冻结的 telemetry 契约不含耗材字段，设备耗材上报消息格式待协议定义后由采集链路调用 `recordConsumableReport`；
-- 正式展示名称与低余量阈值已按 DEC-008@1.0.0 冻结：`CARBON_FILTER`/碳滤网为 20%，`BIO_ADDITIVE`/生物添加剂为 15%；查询 API 的 `maxRemainingPercent` 仍是显式覆盖入参；
+- [DEC-008 1.1.0](./DEC-008-耗材名称来源与阈值.md) 规定活性碳包（`CARBON_FILTER`）阈值为 20%，特制活性菌（`BIO_ADDITIVE`）阈值为 15%。查询 API 的 `maxRemainingPercent` 仍是显式覆盖入参。

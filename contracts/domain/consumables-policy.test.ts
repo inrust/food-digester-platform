@@ -59,13 +59,28 @@ test('负向结构：数据来源篡改与缺失字段被 Schema 拒绝', () => 
   assert.deepEqual(
     run((m) => {
       const d = m.display as Record<string, Record<string, unknown>>;
-      d.names.CARBON_FILTER = '碳滤网';
-      d.names.BIO_ADDITIVE = '生物添加剂';
+      d.names.CARBON_FILTER = '活性碳包';
+      d.names.BIO_ADDITIVE = '特制活性菌';
+      d.englishNames.CARBON_FILTER = 'Activated Carbon Bag';
+      d.englishNames.BIO_ADDITIVE = 'Special Active Bacteria';
       d.thresholds.CARBON_FILTER = 20;
       d.thresholds.BIO_ADDITIVE = 15;
     }),
     [],
   );
+  for (const [field, code, oldName] of [
+    ['names', 'CARBON_FILTER', '碳滤网'],
+    ['names', 'BIO_ADDITIVE', '活性菌'],
+    ['englishNames', 'CARBON_FILTER', 'Carbon bag'],
+    ['englishNames', 'BIO_ADDITIVE', 'Biological additives'],
+  ] as const) {
+    assert.ok(
+      run((m) => {
+        const d = m.display as Record<string, Record<string, unknown>>;
+        d[field][code] = oldName;
+      }).some((e) => e.path === `display.${field}.${code}` && e.keyword === 'enum'),
+    );
+  }
   assert.ok(
     run((m) => {
       const d = m.display as Record<string, Record<string, unknown>>;
@@ -89,6 +104,7 @@ test('x-decision-versions 引用 DEC-008 且版本与决策登记一致；protot
   const refs: string[] = policyJson['x-decision-versions'];
   const dec008 = registerJson.decisions.find((d: { id: string }) => d.id === 'DEC-008');
   assert.ok(dec008, '决策登记必须包含 DEC-008');
+  assert.equal(policyJson.policyVersion, dec008.version);
   assert.ok(refs.includes(`DEC-008@${dec008.version}`), `引用必须包含 DEC-008@${dec008.version}`);
   assert.ok(
     traceabilityYaml.includes(`DEC-008@${dec008.version}`),
@@ -110,8 +126,10 @@ test('冻结值定性规则可执行：封闭类型集合、仅设备上报、�
 });
 
 test('冻结参数可执行：正式名称、阈值和 24 小时过期规则', () => {
-  assert.equal(getConsumableDisplayName('CARBON_FILTER'), '碳滤网');
-  assert.equal(getConsumableDisplayName('BIO_ADDITIVE'), '生物添加剂');
+  assert.equal(getConsumableDisplayName('CARBON_FILTER'), '活性碳包');
+  assert.equal(getConsumableDisplayName('BIO_ADDITIVE'), '特制活性菌');
+  assert.equal(getConsumableDisplayName('CARBON_FILTER', 'en'), 'Activated Carbon Bag');
+  assert.equal(getConsumableDisplayName('BIO_ADDITIVE', 'en'), 'Special Active Bacteria');
   assert.equal(getConsumableThreshold('CARBON_FILTER'), 20);
   assert.equal(getConsumableThreshold('BIO_ADDITIVE'), 15);
   assert.equal(getConsumableStaleAfterHours(), 24);
@@ -159,6 +177,7 @@ test('TS 常量与 consumables-policy.json 完全一致', () => {
   assert.equal(policyJson.dataSource.note, CONSUMABLES_POLICY.dataSource.note);
   assert.deepEqual(policyJson.dataSource.consumers, [...CONSUMABLES_POLICY.dataSource.consumers]);
   assert.deepEqual(policyJson.display.names, CONSUMABLES_POLICY.display.names);
+  assert.deepEqual(policyJson.display.englishNames, CONSUMABLES_POLICY.display.englishNames);
   assert.deepEqual(policyJson.display.thresholds, CONSUMABLES_POLICY.display.thresholds);
   assert.equal(policyJson.display.note, CONSUMABLES_POLICY.display.note);
   assert.deepEqual(policyJson.display.consumers, [...CONSUMABLES_POLICY.display.consumers]);

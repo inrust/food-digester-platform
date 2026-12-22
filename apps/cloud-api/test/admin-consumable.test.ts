@@ -180,13 +180,15 @@ describe('投影保存与字典映射', () => {
     const r2 = await report(deviceId, '活性菌', null, 'msg-bio-1', T1); // 未上报百分比 → unknown
     assert.deepEqual({ applied: r1.applied, type: r1.consumableType }, { applied: true, type: 'CARBON_FILTER' });
     assert.deepEqual({ applied: r2.applied, type: r2.consumableType }, { applied: true, type: 'BIO_ADDITIVE' });
-    // 不混用：碳滤网 → CARBON_FILTER；添加剂 → BIO_ADDITIVE
+    // CP-04 新名称继续更新旧记录，同一设备始终只有两个维度。
+    await report(deviceId, '碳滤网', 41, 'msg-carbon-old', new Date(T1.getTime() + 500));
+    await report(deviceId, '添加剂', 79, 'msg-bio-old', new Date(T1.getTime() + 500));
     assert.equal(
-      (await report(deviceId, '碳滤网', 40, 'msg-carbon-2', new Date(T1.getTime() + 1000))).consumableType,
+      (await report(deviceId, '活性碳包', 40, 'msg-carbon-2', new Date(T1.getTime() + 1000))).consumableType,
       'CARBON_FILTER',
     );
     assert.equal(
-      (await report(deviceId, '添加剂', 80, 'msg-bio-2', new Date(T1.getTime() + 1000))).consumableType,
+      (await report(deviceId, '特制活性菌', 80, 'msg-bio-2', new Date(T1.getTime() + 1000))).consumableType,
       'BIO_ADDITIVE',
     );
 
