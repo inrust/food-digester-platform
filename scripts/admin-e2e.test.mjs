@@ -218,7 +218,7 @@ test('manifest exactly matches independent Playwright discovery', () => {
       env: { ...process.env, QA05_PHASE: 'serial' },
     }),
   );
-  assert.equal(validateDiscovery(report).distinctCases, 132);
+  assert.equal(validateDiscovery(report).distinctCases, 133);
 });
 for (const [name, mutate] of [
   ['missing case', (specs) => specs.pop()],
@@ -260,8 +260,12 @@ test('serial and repeated phases require independent prefixes for every executio
   assert.throws(() => validateCrossPhaseIsolation(phases), /CROSS_PHASE_DATA_COLLISION/);
 });
 test('phase budget accounts for startup, executions and worker slots, with a finite ceiling', () => {
-  assert.equal(browserPhaseTimeoutMs(1, 3), 780000);
-  assert.equal(browserPhaseTimeoutMs(2, 6), 780000);
+  const cases = REQUIRED_TITLES.length;
+  // One worker per case takes one slot. One fewer worker needs a second slot.
+  assert.equal(browserPhaseTimeoutMs(1, cases), 135000);
+  assert.equal(browserPhaseTimeoutMs(1, cases - 1), 150000);
+  assert.equal(browserPhaseTimeoutMs(2, cases), 150000);
+  assert.equal(browserPhaseTimeoutMs(2, cases * 2), 135000);
   assert.equal(browserPhaseTimeoutMs(1, 1), 900000);
   assert.equal(browserPhaseTimeoutMs(2, 2), 900000);
   assert.equal(browserPhaseTimeoutMs(2, 1), 900000);
