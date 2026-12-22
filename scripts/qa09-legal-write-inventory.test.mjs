@@ -18,9 +18,10 @@ test('valid HTTP writes cannot be inflated by malformed, wrong role, wrong metho
     { ...base, method: 'GET' },
     { ...base, result: 'FAIL' },
   ]);
-  assert.equal(rows.length, 71);
+  assert.equal(rows.length, 72);
   for (const [operationId, permission] of [
     ['enableUser', 'user:write'],
+    ['updateServiceHotline', 'customer:write'],
     ['resetOnboardingRequest', 'onboarding:approve'],
     ['releaseDeviceBoard', 'device:write'],
     ['reactivateSite', 'site:write'],

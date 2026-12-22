@@ -17,7 +17,7 @@ export function writePermission(operation) {
   if (p.includes('/settings')) return 'settings:write';
   if (p.includes('/platform-users') || p.includes('/users')) return 'user:write';
   if (p.includes('/sites')) return 'site:write';
-  if (p.includes('/customers')) return 'customer:write';
+  if (p.includes('/customers') || p === '/api/v1/admin/service-hotline') return 'customer:write';
   if (p.endsWith('/assignment')) return 'device:assign';
   if (p.includes('/devices/')) return 'device:write';
   throw Error('UNMAPPED_WRITE_PERMISSION:' + operation.operationId);
