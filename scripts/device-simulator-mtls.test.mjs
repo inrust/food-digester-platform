@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { X509Certificate } from 'node:crypto';
 import { createServer } from 'node:tls';
 import { createRequire } from 'node:module';
 import { connectAsync } from 'mqtt';
@@ -15,41 +16,70 @@ const { parser, generate } = require('mqtt-packet');
 test(
   'local TLS broker: 10 independent certificate sessions, QoS1, downlinks, reconnect and broker ACL rejection',
   { timeout: 30000 },
-  async () => {
+  async (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'qa01-mtls-'));
     const previousGate = process.env.FDP_SIMULATOR_TEST_MQTT;
     const sockets = new Set();
     let peakConnections = 0;
     let server;
     const openssl = (...args) => execFileSync('openssl', args, { cwd: dir, stdio: 'ignore' });
+    // LibreSSL can otherwise emit explicit EC parameters, which Node's TLS verifier rejects.
+    const keyOptions = [
+      '-newkey',
+      'ec',
+      '-pkeyopt',
+      'ec_paramgen_curve:P-256',
+      '-pkeyopt',
+      'ec_param_enc:named_curve',
+      '-nodes',
+    ];
+    const checkCertificate = (name, isCA) => {
+      const certificate = new X509Certificate(readFileSync(join(dir, `${name}.pem`)));
+      assert.equal(certificate.signatureAlgorithmOid, '1.2.840.10045.4.3.2', `${name} must use ECDSA with SHA-256`);
+      assert.equal(certificate.ca, isCA);
+      return certificate.signatureAlgorithm;
+    };
     try {
+      const opensslVersion = execFileSync('openssl', ['version'], { cwd: dir, encoding: 'utf8' }).trim();
+      t.diagnostic(opensslVersion);
+      // Keep the local CA independent of the host's OpenSSL or LibreSSL configuration.
+      writeFileSync(
+        join(dir, 'ca.cnf'),
+        `[req]
+prompt = no
+distinguished_name = dn
+x509_extensions = v3_ca
+[dn]
+CN = QA01-LOCAL-CA
+[v3_ca]
+basicConstraints = critical,CA:TRUE,pathlen:0
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
+`,
+      );
       openssl(
         'req',
         '-x509',
-        '-newkey',
-        'ec',
-        '-pkeyopt',
-        'ec_paramgen_curve:P-256',
-        '-nodes',
+        '-sha256',
+        '-config',
+        'ca.cnf',
+        ...keyOptions,
         '-keyout',
         'ca.key',
         '-out',
         'ca.pem',
-        '-subj',
-        '/CN=QA01-LOCAL-CA',
         '-days',
         '1',
       );
+      const signatureAlgorithm = checkCertificate('ca', true);
+      t.diagnostic(`Certificate signature algorithm: ${signatureAlgorithm}`);
       writeFileSync(join(dir, 'server.ext'), 'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\n');
       const issue = (name, ext) => {
         openssl(
           'req',
           '-new',
-          '-newkey',
-          'ec',
-          '-pkeyopt',
-          'ec_paramgen_curve:P-256',
-          '-nodes',
+          '-sha256',
+          ...keyOptions,
           '-keyout',
           `${name}.key`,
           '-out',
@@ -60,6 +90,7 @@ test(
         openssl(
           'x509',
           '-req',
+          '-sha256',
           '-in',
           `${name}.csr`,
           '-CA',
@@ -73,6 +104,7 @@ test(
           '1',
           ...(ext ? ['-extfile', ext] : []),
         );
+        checkCertificate(name, false);
       };
       issue('localhost', 'server.ext');
       const config = JSON.parse(readFileSync(new URL('../docs/dev/fixtures/qa-01-offline.json', import.meta.url)));
@@ -242,6 +274,8 @@ test(
               task: 'QA-01',
               scope: 'LOCAL_TLS_BROKER',
               status: 'PASS',
+              opensslVersion,
+              signatureAlgorithm,
               independentCertificates: 10,
               connectedDeviceCount: new Set(sessions).size,
               sessionsIncludingReconnect: sessions.length - 1,
