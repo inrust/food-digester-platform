@@ -1,0 +1,79 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Per-client test OTA delivery logging. No account-wide events.",
+  "Parameters": {
+    "OtaLogClientId": {
+      "Type": "String",
+      "NoEcho": true,
+      "Description": "Approved MQTT client from /fdp/test/ota/log-client-id for this independent stack only.",
+      "AllowedPattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+    }
+  },
+  "Resources": {
+    "DeliveryLogRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": "fdp-test-iot-ota-logging",
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "iot.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": "065986019555"
+                }
+              }
+            }
+          ]
+        },
+        "PermissionsBoundary": "arn:aws:iam::065986019555:policy/FDP-ServiceBoundary",
+        "Policies": [
+          {
+            "PolicyName": "IoTDeliveryLogsOnly",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": ["logs:CreateLogGroup", "logs:PutMetricFilter", "logs:PutRetentionPolicy"],
+                  "Resource": "arn:aws:logs:ap-southeast-1:065986019555:log-group:AWSIotLogsV2"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+                  "Resource": "arn:aws:logs:ap-southeast-1:065986019555:log-group:AWSIotLogsV2:log-stream:*"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "IoTLogging": {
+      "Type": "AWS::IoT::Logging",
+      "Properties": {
+        "AccountId": {
+          "Ref": "AWS::AccountId"
+        },
+        "DefaultLogLevel": "DISABLED",
+        "RoleArn": {
+          "Fn::GetAtt": ["DeliveryLogRole", "Arn"]
+        }
+      }
+    },
+    "CanaryClientLogging": {
+      "Type": "AWS::IoT::ResourceSpecificLogging",
+      "DependsOn": "IoTLogging",
+      "Properties": {
+        "LogLevel": "INFO",
+        "TargetType": "CLIENT_ID",
+        "TargetName": { "Ref": "OtaLogClientId" }
+      }
+    }
+  }
+}

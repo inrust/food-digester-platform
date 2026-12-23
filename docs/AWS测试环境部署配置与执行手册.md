@@ -52,6 +52,20 @@ Bootstrap 模板位于 `infra/bootstrap/fdp-test-bootstrap-template.yaml`，Stac
 
 `FDP-InfraSetup` 当前权限只允许管理小写 `policy/fdp-*`，并把角色边界固定为既有 `FDP-PermissionsBoundary`，无法创建上述三份策略或使用新部署边界。IAM Identity Center 管理员须把 `infra/iam/FDP-InfraSetup-bootstrap-additions.json` 合并到该 Permission Set；该补充仅允许三个精确策略 ARN、五个精确角色 ARN及向 CloudFormation 传递 execution role。应用后须重新登录 SSO，再执行 Bootstrap。
 
+### 3.1 OTA 下载与 IoT 投递日志
+
+以下配置仅用于测试账号 `065986019555` 的 `ap-southeast-1`。常规发布只部署 `AppDependencies`，权限边界和独立日志栈分别维护。
+
+| 配置 | 仓库来源 | 变更前后核对 |
+|---|---|---|
+| 设备下载与 APP 校验 | [FDP-ServiceBoundary](../infra/iam/FDP-ServiceBoundary.json) | 比对线上默认版本的全部声明。该边界仅对 `fdp-test-device-api-role` 和 `fdp-test-app-verifier-role` 放行 `s3:GetObjectVersion`，范围为 `arn:aws:s3:::fdp-test-ota-065986019555/firmware-packages/*/APP/uploads/*`。保留已有 QA09 等授权。 |
+| IoT 投递日志 | [fdp-test-ota-iot-logging](../infra/ota/fdp-test-ota-iot-logging.template.json) | 沿用同名 CloudFormation 栈、执行角色 `fdp-test-cloudformation-execution-role` 和标签 `Environment=test`、`Purpose=OTA-DeliveryLogs`。默认级别为 `DISABLED`，全局关停开关 `disableAllLogs` 为 `false`。仅为独立参数 `OtaLogClientId` 指定的单个客户端开启 `INFO`。 |
+| 日志保留期 | [CloudWatch Logs 保留策略输入](../infra/ota/fdp-test-ota-iot-retention.json) | 复用栈外的 `AWSIotLogsV2` 日志组，保留 7 天。该文件是 `logs put-retention-policy` 的 `--cli-input-json` 输入。日志组由同区域的 IoT 日志共享，变更前先核对其他使用方。 |
+
+设备下载服务对校验时固定的 S3 对象版本执行 HEAD，再为同一版本生成预签名 GET 地址，供设备下载。应用栈已通过 `grantRead` 为设备角色配置身份策略，另需上表中的权限边界允许版本读取。只校验普通的 `s3:GetObject` 会漏掉这个条件。
+
+本轮只同步日志模板，保留已部署的独立栈。将来更新时，先核对日志组和保留期，再对独立栈检查变更集。保留 `DeliveryLogRole`、`IoTLogging`、`CanaryClientLogging` 三个逻辑 ID，避免在应用栈重复声明账号级日志配置、角色或日志组。更换 `TargetName` 涉及资源替换，须单独审核。日志级别控制观测范围，不会创建升级任务。
+
 ## 4. CORS 行为与验收
 
 仅 `/api/v1/admin/*`、`/api/v1/customer/*` 开放 `https://admin.bio-nexa.com`。允许 GET/POST/PUT/PATCH/DELETE/OPTIONS，以及 Authorization、Content-Type、If-Match、Idempotency-Key、X-Request-Id；不使用 `*`、不开放 cookie credentials。
