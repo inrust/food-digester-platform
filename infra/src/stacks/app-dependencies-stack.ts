@@ -15,7 +15,18 @@ import { databaseCapacity } from '../database-capacity.js';
  * 功能边界（本 Stack 明确不做）：生产 Multi-AZ、备份、告警、Dashboard、Budget、
  * WAF、扩缩容和发布流水线。
  */
-import { ArnFormat, Aws, CfnOutput, Duration, RemovalPolicy, Size, Stack, Tags } from 'aws-cdk-lib';
+import {
+  ArnFormat,
+  Aws,
+  CfnDynamicReference,
+  CfnDynamicReferenceService,
+  CfnOutput,
+  Duration,
+  RemovalPolicy,
+  Size,
+  Stack,
+  Tags,
+} from 'aws-cdk-lib';
 import type { StackProps } from 'aws-cdk-lib';
 import * as acm from 'aws-cdk-lib/aws-certificatemanager';
 import * as apigw from 'aws-cdk-lib/aws-apigateway';
@@ -1565,12 +1576,18 @@ export class AppDependenciesStack extends Stack {
     });
 
     // Device API：AUTH-03 mTLS 白名单后的证书查询/轮换、同步与退役确认。
+    const admission = this.config.deviceConsumableRequestParameter;
     const deviceApi = mkFunction('DeviceApiFn', 'device-api-handler', {
       timeout: Duration.seconds(30),
       memorySize: 512,
       environment: {
-        ...(this.config.deviceConsumableRequestTargets
-          ? { DEVICE_CONSUMABLE_REQUEST_TARGETS: JSON.stringify(this.config.deviceConsumableRequestTargets) }
+        ...(admission
+          ? {
+              DEVICE_CONSUMABLE_REQUEST_TARGETS: new CfnDynamicReference(
+                CfnDynamicReferenceService.SSM,
+                `${admission.name}:${admission.version}`,
+              ).toString(),
+            }
           : {}),
         DB_SECRET_ARN: dbSecret,
         CERT_PACKAGE_KEY_ARN: storage.certPackageKey.keyArn,

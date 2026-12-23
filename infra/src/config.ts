@@ -6,6 +6,7 @@
  * allowInsecureDeviceEndpointForLocal 时才可为离线开发保留默认入口。
  */
 import type { App } from 'aws-cdk-lib';
+import { consumableParameter, type ConsumableParameter } from './device-parameters.js';
 
 /** Device API mTLS 自定义域名配置（三项必须同时提供）。 */
 export interface DeviceApiDomainConfig {
@@ -32,8 +33,8 @@ export interface InfraConfig {
   readonly enableQa09ContractObserverCost?: boolean;
   readonly enableImmediateCommandPublish?: boolean;
   readonly deviceApiDomain?: DeviceApiDomainConfig;
-  /** 精确匹配设备 ID 与已验证的上位机构建。缺省关闭耗材申请。 */
-  readonly deviceConsumableRequestTargets?: Readonly<Record<string, string>>;
+  /** 仅保留固定版本的 SSM 引用。缺省关闭耗材申请。 */
+  readonly deviceConsumableRequestParameter?: ConsumableParameter;
   /** 仅 local/test 可显式打开的无 mTLS execute-api 开发入口。 */
   readonly allowInsecureDeviceEndpointForLocal?: true;
   readonly adminWebOrigin?: string;
@@ -57,27 +58,6 @@ export function validateEnvName(envName: string): string {
     );
   }
   return envName;
-}
-
-function consumableTargets(value: unknown): Readonly<Record<string, string>> | undefined {
-  if (value === undefined) return undefined;
-  const targets: unknown = typeof value === 'string' ? JSON.parse(value) : value;
-  if (!targets || typeof targets !== 'object' || Array.isArray(targets)) {
-    throw new Error('deviceConsumableRequestTargets 必须是设备 ID 到客户端版本的映射');
-  }
-  const entries = Object.entries(targets);
-  for (const [id, build] of entries) {
-    if (
-      !/^[a-zA-Z0-9_.:-]{1,128}$/.test(id) ||
-      typeof build !== 'string' ||
-      !build ||
-      build.length > 100 ||
-      build !== build.trim()
-    ) {
-      throw new Error('deviceConsumableRequestTargets 含无效设备 ID 或版本');
-    }
-  }
-  return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
 /** 从 CDK App context 解析配置；非法组合立即失败。 */
@@ -177,8 +157,10 @@ export function resolveConfig(app: App): InfraConfig {
   ) {
     throw new Error('公共 API ACM 证书必须属于部署账号与区域');
   }
+  const deviceConsumableRequestParameter = consumableParameter(app.node.getAllContext());
+  if (deviceConsumableRequestParameter && !deploymentAccount) throw new Error('CP02_REQUIRES_MTLS_DEPLOYMENT');
   const deployment = {
-    deviceConsumableRequestTargets: consumableTargets(app.node.tryGetContext('deviceConsumableRequestTargets')),
+    deviceConsumableRequestParameter,
     adminWebOrigin,
     enableMigrationRunner,
     enableAdminBootstrapRunner,

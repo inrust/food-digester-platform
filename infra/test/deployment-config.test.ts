@@ -1,4 +1,5 @@
 import { App } from 'aws-cdk-lib';
+import { readFileSync } from 'node:fs';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { assert, test } from 'vitest';
 import { resolveConfig } from '../src/config.js';
@@ -46,17 +47,45 @@ test('real deployment rejects incomplete/cross-account inputs and wildcard origi
   assert.throws(() => resolveConfig(new App({ context: { ...context, allowInsecureDeviceEndpointForLocal: true } })));
 });
 
-test('CP-02 device consumable intake is opt-in and targets only the mTLS Device API', () => {
-  const targets = { 'device-test-01': 'cp02-test.1' };
-  const configFor = (deviceConsumableRequestTargets: unknown) =>
-    resolveConfig(new App({ context: { ...context, deviceConsumableRequestTargets } }));
-  assert.isUndefined(resolveConfig(new App({ context })).deviceConsumableRequestTargets);
-  assert.isUndefined(configFor('{}').deviceConsumableRequestTargets);
-  assert.deepEqual(configFor(targets).deviceConsumableRequestTargets, targets);
-  for (const invalid of ['{', 'null', [], { '*': 'build' }, { ...targets, invalid: ' bad' }, { bad: 1 }]) {
-    assert.throws(() => configFor(invalid));
+const admission = {
+  enableDeviceConsumableRequests: true,
+  deviceConsumableRequestParameterName: '/fdp/test/cp02/device-ids',
+  deviceConsumableRequestParameterVersion: 7,
+};
+
+test('CP-02 only accepts an explicit, pinned test parameter with mTLS', () => {
+  const parse = (patch: Record<string, unknown>) => resolveConfig(new App({ context: { ...context, ...patch } }));
+  assert.isUndefined(parse({}).deviceConsumableRequestParameter);
+  assert.isUndefined(parse({ enableDeviceConsumableRequests: 'false' }).deviceConsumableRequestParameter);
+  assert.deepEqual(
+    parse({ ...admission, enableDeviceConsumableRequests: 'true', deviceConsumableRequestParameterVersion: '7' })
+      .deviceConsumableRequestParameter,
+    { name: '/fdp/test/cp02/device-ids', version: 7 },
+  );
+  for (const version of [undefined, null, '', 'latest', '01', '1.0', '1:2', ' 1', -1, 0, 1.2, true, [7], 1e21]) {
+    assert.throws(() => parse({ ...admission, deviceConsumableRequestParameterVersion: version }));
   }
-  const config = configFor(JSON.stringify(targets));
+  for (const patch of [
+    { envName: 'prod' },
+    { enableDeviceConsumableRequests: false },
+    { enableDeviceConsumableRequests: '1' },
+    { deviceConsumableRequestParameterName: undefined },
+    { deviceConsumableRequestParameterName: '/fdp/test/ota/log-client-id' },
+    { deviceConsumableRequestParameterName: '*' },
+    { deviceConsumableRequestTargets: ['device-test-01'] },
+    { deploymentAccount: undefined, deploymentRegion: undefined },
+  ])
+    assert.throws(() => parse({ ...admission, ...patch }));
+  assert.throws(() => parse({ deviceConsumableRequestTargets: { 'device-test-01': 'legacy' } }));
+});
+
+test('CP-02 public template contains only a pinned reference on the mTLS Device API', () => {
+  const published = JSON.parse(readFileSync(new URL('../environments/esgiot-test.json', import.meta.url), 'utf8'));
+  const config = resolveConfig(new App({ context: { ...context, ...published } }));
+  const param = config.deviceConsumableRequestParameter;
+  assert.isDefined(param);
+  assert.equal(param.name, '/fdp/test/cp02/device-ids');
+  assert.isTrue(Number.isSafeInteger(param.version) && param.version > 0);
   const template = Template.fromStack(new AppDependenciesStack(new App(), 'ConsumableTest', { config }));
   const enabled = Object.values(template.findResources('AWS::Lambda::Function')).filter(
     ({ Properties }) => Properties.Environment?.Variables?.DEVICE_CONSUMABLE_REQUEST_TARGETS !== undefined,
@@ -65,7 +94,12 @@ test('CP-02 device consumable intake is opt-in and targets only the mTLS Device 
     enabled.map(({ Properties }) => Properties.FunctionName),
     ['fdp-test-device-api-handler'],
   );
-  assert.deepEqual(JSON.parse(enabled[0].Properties.Environment.Variables.DEVICE_CONSUMABLE_REQUEST_TARGETS), targets);
+  const ref = `{{resolve:ssm:/fdp/test/cp02/device-ids:${param.version}}}`;
+  assert.equal(enabled[0].Properties.Environment.Variables.DEVICE_CONSUMABLE_REQUEST_TARGETS, ref);
+  const text = JSON.stringify(template.toJSON());
+  assert.equal(text.split('/fdp/test/cp02/device-ids').length, 2);
+  assert.notInclude(text, '/fdp/test/ota/log-client-id');
+  assert.notInclude(text, 'AWS::IoT::ResourceSpecificLogging');
 }, 120_000);
 
 test('deployment template: unauthed OPTIONS only, fixed origin errors, pinned truststore and private one-shot migration', () => {

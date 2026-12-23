@@ -472,7 +472,10 @@ const closedRoutes = () => {
 };
 
 function deviceIntake(...devices: readonly ReportingDevice[]) {
-  const targets = JSON.stringify(Object.fromEntries(devices.map(({ deviceId }) => [deviceId, T12_CLIENT])));
+  return deviceIntakeForTargets(JSON.stringify(devices.map(({ deviceId }) => deviceId)));
+}
+
+function deviceIntakeForTargets(targets: string) {
   const router = createDeviceApiLambdaHandler({
     ...closedRoutes(),
     ...deviceConsumableRoutes({ client: prisma, now }, targets),
@@ -516,18 +519,54 @@ function deviceRequest(requestKey: string) {
   };
 }
 
+test('CP-02 only the certified device ID controls admission, including with a legacy build map', async () => {
+  const a = await plantReportingDevice();
+  const b = await plantReportingDevice();
+  const original = { ...deviceRequest('upgrade-retry'), clientVersion: '5.0.67' };
+  const upgraded = { ...original, clientVersion: '5.0.68' };
+  const submit = deviceIntakeForTargets(JSON.stringify({ [a.deviceId]: original.clientVersion }));
+  const first = await submit(original, a);
+  assert.equal(first.status, 201);
+  const retry = await submit(upgraded, a);
+  assert.equal(retry.status, 200);
+  assert.deepEqual(retry.body.data, { ...first.body.data, outcome: 'REPLAYED' });
+  assert.equal((await submit({ ...upgraded, consumableType: 'BIO_ADDITIVE' }, a)).status, 409);
+  assert.equal((await submit(original, b, a)).status, 403);
+  assert.equal((await submit(upgraded, b)).status, 403);
+  assert.equal(await prisma.consumableRequest.count({ where: { deviceId: a.deviceId } }), 1);
+  assert.equal(await prisma.consumableRequest.count({ where: { deviceId: b.deviceId } }), 0);
+});
+
 test('E/T12 R20 device TLS intake validates published schemas and reads work back through the admin workflow', async () => {
   const a = await plantReportingDevice();
   const b = await plantReportingDevice();
   const submit = deviceIntake(a, b);
   const initial = deviceRequest('offline-same-key');
-  for (const config of [undefined, '{', JSON.stringify({ [a.deviceId]: T12_CLIENT, '*': T12_CLIENT })])
+  for (const config of [
+    undefined,
+    '{{resolve:ssm:/fdp/test/cp02/device-ids:1}}',
+    '/fdp/test/cp02/device-ids',
+    JSON.stringify(JSON.stringify([a.deviceId])),
+    '{',
+    'null',
+    '{}',
+    '[]',
+    '["*"]',
+    JSON.stringify([a.deviceId, '*']),
+    JSON.stringify([a.deviceId, 1]),
+    JSON.stringify({ [a.deviceId]: T12_CLIENT, '*': T12_CLIENT }),
+    JSON.stringify({ [a.deviceId]: '' }),
+  ])
     assert.deepEqual(deviceConsumableRoutes({ client: prisma, now }, config), {});
 
   assert.equal((await deviceIntake()(initial, a)).status, 404);
   assert.equal((await submit(initial, undefined, a)).status, 401);
   assert.equal((await deviceIntake(b)(initial, a)).status, 403);
-  assert.equal((await submit({ ...initial, clientVersion: 'unverified-build' }, a)).status, 403);
+  for (const clientVersion of [undefined, null, 123, '', ' ', ' leading', 'trailing ', 'x'.repeat(101)]) {
+    const invalidVersion = await submit({ ...initial, clientVersion }, a);
+    assert.equal(invalidVersion.status, 400);
+    assert.equal(invalidVersion.body.error.code, 'VALIDATION_FAILED');
+  }
   for (const invalid of [
     { consumableType: 'CARBON_FILTER' },
     { ...initial, requestKey: '' },
@@ -727,9 +766,7 @@ test('E/T12 R20 concurrent legacy and device intake create one open request', as
   assert.equal(await prisma.consumableDeviceSubmission.count({ where: { deviceId: device.deviceId } }), 1);
 });
 
-test('CP-02 only type is selected; offline queue survives restart, lost response, retries and completion', async ({
-  onTestFinished,
-}) => {
+test('CP-02 offline queue survives APP upgrade, lost response, retries and completion', async ({ onTestFinished }) => {
   const device = await plantReportingDevice();
   const submit = deviceIntake(device);
   const root = mkdtempSync(join(tmpdir(), 'cp02-outbox-'));
@@ -763,15 +800,20 @@ test('CP-02 only type is selected; offline queue survives restart, lost response
   const bio = offline.enqueue('BIO_ADDITIVE');
   assert.deepEqual(openConsumableOutbox(root, { ...transport, deviceId: 'other' }).pending(), []);
   assert.equal(await prisma.consumableRequest.count({ where: { deviceId: device.deviceId } }), 0);
-  const unverified = openConsumableOutbox(root, {
-    ...transport,
-    clientVersion: 'previous.build',
-    post: (_, body) => submit(body, device),
-  });
-  assert.equal((await unverified.deliver(bio)).status, 403);
-  assert.sameMembers(unverified.pending(), [carbon, bio]);
+  const otherOnly = deviceIntake(await plantReportingDevice());
+  const denied = openConsumableOutbox(root, { ...transport, post: (_, body) => otherOnly(body, device) });
+  assert.equal((await denied.deliver(bio)).status, 403);
+  assert.sameMembers(denied.pending(), [carbon, bio]);
   await expect(offline.deliver(carbon)).rejects.toThrow(/lost response/);
-  const client = openConsumableOutbox(root, { ...transport, now });
+  const client = openConsumableOutbox(root, {
+    ...transport,
+    clientVersion: 'upgraded.build',
+    now,
+    post(path, body) {
+      assert.equal(body.clientVersion, 'upgraded.build');
+      return transport.post(path, body);
+    },
+  });
   assert.sameMembers(client.pending(), [carbon, bio]);
   const replay = await client.deliver(carbon);
   assert.equal(replay.status, 200);

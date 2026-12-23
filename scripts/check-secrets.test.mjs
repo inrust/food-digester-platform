@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { scanContent, scanRepository, listRepositoryFiles } from './check-secrets.mjs';
@@ -15,6 +15,32 @@ const pemExample = ['-----BEGIN', 'PRIVATE', 'KEY-----'].join(' ');
 const awsExample = 'AK' + 'IA' + 'ABCDEFGHIJKLMNOP'.slice(0, 16);
 const githubExample = 'ghp_' + 'a'.repeat(36);
 const slackExample = 'xox' + 'b-' + '1234567890-abcdef';
+
+test('设备配置禁止 UUID，中文说明与未跟踪文件均参与检查，结果不回显标识', () => {
+  const root = mkdtempSync(join(tmpdir(), 'fdp-device-privacy-'));
+  try {
+    execFileSync('git', ['init', '--quiet'], { cwd: root });
+    const id = ['a'.repeat(8), 'bbbb', '4ccc', '8ddd', 'e'.repeat(12)].join('-');
+    const files = [
+      'docs/AWS测试环境部署配置与执行手册.md',
+      'infra/environments/esgiot-test.json',
+      'infra/ota/fdp-test-ota-iot-logging.template.json',
+      'infra/test/deployment-governance.test.ts',
+    ];
+    for (const file of files) {
+      mkdirSync(join(root, file, '..'), { recursive: true });
+      writeFileSync(join(root, file), '\n' + id.toUpperCase());
+      assert.deepEqual(scanContent(id.replaceAll('-', ''), file), [{ id: 'inline-device-uuid', line: 1 }]);
+    }
+    assert.deepEqual(
+      scanRepository(root),
+      files.map((file) => ({ file, id: 'inline-device-uuid', line: 2 })),
+    );
+    assert.deepEqual(scanContent(id, 'apps/example/test/fixture.ts'), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test('失败示例：PEM 私钥块被检出', () => {
   const findings = scanContent(`const key = \`\n${pemExample}\nabc\`;`);

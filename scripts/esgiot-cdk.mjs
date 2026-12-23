@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { consumableParameter } from '../infra/src/device-parameters.ts';
 
 export const WORKSPACE_BUILD_ARGS = ['build'];
 
@@ -75,6 +76,14 @@ export function qa09RolloutContext(env = process.env) {
   };
 }
 
+export function deploymentContextArgs(config) {
+  consumableParameter(config);
+  return Object.entries(config).flatMap(([key, value]) => {
+    if (!['string', 'number', 'boolean'].includes(typeof value)) throw new Error('INVALID_CDK_CONTEXT_VALUE');
+    return ['-c', `${key}=${value}`];
+  });
+}
+
 export function main(argv = process.argv.slice(2)) {
   const { operation, stacks } = parseOperationArgs(argv);
   const config = JSON.parse(readFileSync(new URL('../infra/environments/esgiot-test.json', import.meta.url), 'utf8'));
@@ -90,6 +99,7 @@ export function main(argv = process.argv.slice(2)) {
   }
 
   Object.assign(config, qa09RolloutContext());
+  const contextArgs = deploymentContextArgs(config);
 
   // Lambda bundle 会解析工作区 package exports 到 dist；只构建 infra 会打入陈旧运行时代码。
   runWorkspaceBuild();
@@ -107,7 +117,7 @@ export function main(argv = process.argv.slice(2)) {
   const args = ['--filter', '@fdp/infra', 'exec', 'cdk', operation, ...stacks, ...authArgs];
   if (operation === 'diff') args.push('--no-change-set');
   if (operation === 'deploy') args.push('--require-approval', authArgs.length ? 'broadening' : 'never');
-  for (const [key, value] of Object.entries(config)) args.push('-c', `${key}=${value}`);
+  args.push(...contextArgs);
   const result = spawnSync('pnpm', args, {
     stdio: 'inherit',
     env: { ...process.env, AWS_REGION: config.deploymentRegion },

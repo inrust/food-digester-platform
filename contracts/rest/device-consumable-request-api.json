@@ -4,7 +4,7 @@
   "info": {
     "title": "Bio-Nexa CMP Device Consumable Request API",
     "version": "1.0.0",
-    "description": "CP-02 复用 R20 V1 报文。操作员仅选择耗材类型，客户端自动填充版本、唯一标识和发生时间。默认关闭，仅允许准入的设备和构建组合。",
+    "description": "CP-02 复用 R20 V1 报文。操作员仅选择耗材类型，客户端自动填充版本、唯一标识和发生时间。默认关闭，按证书绑定的设备 ID 准入。clientVersion 必填，仅校验格式，APP 升级无需更新名单。",
     "x-decision-versions": ["DEC-008@1.1.0", "DEC-011@1.0.0"],
     "x-decision-register-version": "1.46.0"
   },
@@ -76,7 +76,7 @@
             }
           },
           "403": {
-            "description": "设备生命周期或获准客户端组合不允许（FORBIDDEN）",
+            "description": "设备未列入准入名单或生命周期不允许（FORBIDDEN）",
             "content": {
               "application/json": {
                 "schema": {
