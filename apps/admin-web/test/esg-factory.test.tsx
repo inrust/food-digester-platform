@@ -153,6 +153,7 @@ function plantDevice(id: string, site: string) {
       serialNumber: id,
       customerId,
       siteId: site,
+      assignments: { create: { customerId, siteId: site, assignedBy: 'fixture', assignedAt: new Date(0) } },
       model: 'BNX-300',
       hardwareVersion: 'HW1',
       manufacturer: 'Local',
@@ -196,8 +197,14 @@ beforeAll(async () => {
       await message('telemetry', seq, { n2oPpm, powerConsumptionKw: 3 }, '2026-08-31T08:0' + seq + ':00Z'),
     );
   }
-  const worker = createAggregationWorker({ client: prisma });
-  for (let i = 0; i < 2; i++) assert.equal((await worker.recomputeWindow(period)).esgUpserted, 2);
+  const worker = createAggregationWorker({
+    client: prisma,
+    esg: { mode: 'observe', fromDay: '2026-01-01', limit: 100 },
+  });
+  assert.equal((await worker.recomputeWindow(period)).esgUpserted, 2);
+  const repeat = await worker.recomputeWindow(period);
+  assert.equal(repeat.esgUpserted, 0);
+  assert.equal(repeat.esg?.unchanged, 2);
 }, 60_000);
 afterAll(async () => {
   try {
@@ -444,7 +451,10 @@ test('上海 9 月 1 日只含 B、C 以及一个统计日，日表不再误收 
 
 test('迟到日报按归属跨上海日界重选，分页、设备页和两种 CSV 与日表同源', async () => {
   const prisma = db.prisma;
-  const worker = createAggregationWorker({ client: prisma });
+  const worker = createAggregationWorker({
+    client: prisma,
+    esg: { mode: 'observe', fromDay: '2026-01-01', limit: 100 },
+  });
   const id = 'ESG-MIXED';
   await plantDevice(id, siteId);
   await prisma.customer.create({ data: { id: 'other-customer', name: 'Other' } });
@@ -569,7 +579,10 @@ test('迟到日报按归属跨上海日界重选，分页、设备页和两种 C
 // 在全部常规断言结束后，使用即将销毁的本地数据库复测边界，输出可与方案逐项核对的实际值。
 async function compareBoundaries() {
   const prisma = db.prisma;
-  const worker = createAggregationWorker({ client: prisma });
+  const worker = createAggregationWorker({
+    client: prisma,
+    esg: { mode: 'observe', fromDay: '2026-01-01', limit: 100 },
+  });
   const baseline = await read();
   const localDay = await read(zonedDateRangeToUtc('2026-09-01', '2026-09-01', 'Asia/Shanghai')!);
   const window = aggregationWindow(new Date('2026-09-02T12:00:00Z'));
@@ -659,3 +672,69 @@ async function compareBoundaries() {
   assert.deepEqual(receipt.shanghaiSep1.summaryKg, [4.002]);
   process.stdout.write('ESG_LOCAL_COMPARISON ' + JSON.stringify(receipt) + '\n');
 }
+
+test('07-4 超窗日报的五项空业务量在日表、两页、日周月趋势及 CSV 中保持为空', async () => {
+  const prisma = db.prisma;
+  const id = 'late-empty-measures';
+  await plantDevice(id, siteId);
+  const scope = { deviceId: id, customerId, siteId };
+  const range = zonedDateRangeToUtc('2026-11-05', '2026-11-05', 'Asia/Shanghai')!;
+  const filters = { ...scope, ...range };
+  const report = await prisma.esgReport.create({
+    data: {
+      ...scope,
+      reportType: 'DAILY',
+      periodStartTime: new Date('2026-11-05T00:00:00Z'),
+      periodEndTime: new Date('2026-11-05T23:59:59Z'),
+      dataCompletenessPct: 100,
+    },
+  });
+  const detail = () => csv('REPORTS', { ...filters, reportType: 'EFFECTIVE' });
+  const original = await detail();
+  assert.lengthOf(original.rows, 1);
+  assert.equal(original.rows[0]!.reportId, report.id);
+  const worker = createAggregationWorker({
+    client: prisma,
+    esg: { mode: 'active', fromDay: '2026-11-01', limit: 100 },
+  });
+  await worker.recomputeWindow(aggregationWindow(new Date('2026-11-11T02:37:00Z')));
+  const h = api();
+  const daily = await h.listDailySummary({ ...request, query: filters });
+  const effective = await h.listReports({ ...request, query: { ...filters, reportType: 'EFFECTIVE' } });
+  assert.equal(daily.status, 200);
+  assert.equal(effective.status, 200);
+  const summary = (daily.body as { data: EsgDailySummaryView[] }).data;
+  const reports = (effective.body as { data: EsgReportView[] }).data;
+  assert.lengthOf(summary, 1);
+  assert.lengthOf(reports, 1);
+  assert.include(summary[0], { missingRecordCount: 0, dataCompletenessPct: 100 });
+  assert.include(reports[0], { missingRecordCount: null, calculationVersionId: null });
+  const output = await csv('DAILY_SUMMARY', filters);
+  assert.lengthOf(output.rows, 1);
+  assert.include(output.rows[0], { missingRecordCount: '0', dataCompletenessPct: '100.00' });
+  for (const metric of [
+    'feedingWeightKg',
+    'dischargeWeightKg',
+    'reductionWeightKg',
+    'powerConsumptionKwh',
+    'carbonReductionKg',
+  ] as const) {
+    assert.isNull(summary[0]![metric]);
+    assert.equal(output.rows[0]![metric], '');
+    for (const interval of ['day', 'week', 'month'] as const) {
+      assert.isNull(aggregateDailySummaries(summary, interval)[0]![metric]);
+      assert.isNull(aggregateDeviceReports(reports, interval)[0]![metric]);
+    }
+  }
+  const pages = renderPages(
+    { reports, summary, versions: [] },
+    { region: null, subregion: null, siteId, deviceId: id },
+    range,
+  );
+  for (const markup of [pages.overview, pages.devices]) {
+    assert.isAtLeast(markup.split('<td>—</td>').length - 1, 5);
+    assert.notInclude(markup, ' · 0.000');
+    assert.include(markup, '100.00%');
+  }
+  assert.deepEqual((await detail()).rows, original.rows);
+});

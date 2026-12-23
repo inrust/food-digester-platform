@@ -10,7 +10,7 @@
  */
 import { afterAll, beforeAll, describe, test } from 'vitest';
 import { assert } from 'vitest';
-import type { PrismaClient } from '@fdp/database';
+import { esgDailyTotals, type PrismaClient } from '@fdp/database';
 import { AGGREGATION_CALCULATION_VERSION, createAggregationWorker } from '../src/index.js';
 import { createTestDb } from '../../cloud-api/test/helpers.js';
 import { summaryOutputSha256 } from '../src/aggregation/worker.js';
@@ -53,6 +53,13 @@ async function ensureScopedDevice(deviceId: string): Promise<string> {
       lifecycleStatus: 'Active',
       customerId,
     },
+    update: {},
+  });
+  const siteId = 'site-' + deviceId;
+  await prisma.site.upsert({ where: { id: siteId }, create: { id: siteId, customerId, name: siteId }, update: {} });
+  await prisma.deviceAssignment.upsert({
+    where: { id: siteId },
+    create: { id: siteId, deviceId, siteId, customerId, assignedBy: 'fixture', assignedAt: new Date(0) },
     update: {},
   });
   return customerId;
@@ -117,6 +124,7 @@ async function plantReport(
     data: {
       deviceId,
       customerId,
+      siteId: 'site-' + deviceId,
       reportType: 'HOURLY',
       periodStartTime: new Date(periodStartTime),
       periodEndTime: new Date(Date.parse(periodStartTime) + 3_600_000),
@@ -153,7 +161,10 @@ describe('createAggregationWorker（BE-ESG-01）', () => {
     });
     await plantReport(deviceId, '2026-08-31T16:00:00Z', { ...values, feeding: 2 });
     await plantReport(deviceId, '2026-09-01T07:00:00Z', { ...values, feeding: 3, completeness: 1.01 });
-    const result = await createAggregationWorker({ client: prisma }).recomputeWindow({
+    const result = await createAggregationWorker({
+      client: prisma,
+      esg: { mode: 'observe', fromDay: '2026-01-01', limit: 100 },
+    }).recomputeWindow({
       from: new Date('2026-08-31T15:59:59.999Z'),
       to: new Date('2026-08-31T16:00:00Z'),
     });
@@ -172,7 +183,7 @@ describe('createAggregationWorker（BE-ESG-01）', () => {
     );
   });
 
-  test('重算命中旧 UTC 日值时按上海日界迁移，旧桶没有有效来源时移除', async () => {
+  test('旧 UTC 日值仍能预览上海日迁移，但定时任务不得删除受保护的 v2 日值', async () => {
     const deviceId = 'dev-esg-utc';
     const customerId = await ensureScopedDevice(deviceId);
     const old = await prisma.esgCalculationVersion.create({
@@ -186,6 +197,7 @@ describe('createAggregationWorker（BE-ESG-01）', () => {
       data: {
         deviceId,
         customerId,
+        siteId: 'site-' + deviceId,
         reportType: 'CYCLE',
         periodStartTime: at,
         periodEndTime: new Date('2026-11-09T20:00:00Z'),
@@ -196,21 +208,29 @@ describe('createAggregationWorker（BE-ESG-01）', () => {
       data: {
         deviceId,
         customerId,
+        siteId: 'site-' + deviceId,
         summaryDate: new Date('2026-11-09T00:00:00Z'),
         calculationVersionId: old.id,
         feedingWeightKg: 0,
       },
     });
-    const worker = createAggregationWorker({ client: prisma });
+    const worker = createAggregationWorker({
+      client: prisma,
+      esg: { mode: 'observe', fromDay: '2026-01-01', limit: 100 },
+    });
     const result = await worker.recomputeWindow({ from: at, to: at });
     const rows = await prisma.esgDailySummary.findMany({ where: { deviceId } });
     assert.lengthOf(rows, 1);
-    assert.equal(rows[0]!.summaryDate.toISOString().slice(0, 10), '2026-11-10');
-    assert.equal(rows[0]!.calculationVersionId, result.calculationVersionId);
-    assert.equal(rows[0]!.feedingWeightKg?.toNumber(), 0);
-    assert.isNull(rows[0]!.carbonReductionKg);
-    assert.isNull(rows[0]!.dataCompletenessPct);
-    assert.equal(rows[0]!.missingRecordCount, 0);
+    assert.equal(rows[0]!.summaryDate.toISOString().slice(0, 10), '2026-11-09');
+    assert.equal(rows[0]!.calculationVersionId, old.id);
+    assert.equal(result.esg?.reasons.PROTECTED_ROW, 1);
+    const [expired, next] = await esgDailyTotals(prisma, at, at);
+    assert.equal(expired.reportCount, 0);
+    assert.equal(next.summaryDate.toISOString().slice(0, 10), '2026-11-10');
+    assert.equal(next.feedingWeightKg?.toNumber(), 0);
+    assert.isNull(next.carbonReductionKg);
+    assert.isNull(next.dataCompletenessPct);
+    assert.equal(next.missingRecordCount, 0);
   });
 
   test('迟到日报跨日覆盖唯一小时报时清除失效日值，保留两条原始报告', async () => {
@@ -218,7 +238,10 @@ describe('createAggregationWorker（BE-ESG-01）', () => {
     const customerId = await ensureScopedDevice(deviceId);
     const from = new Date('2026-11-01T15:30:00Z');
     const to = new Date('2026-11-01T16:00:00Z');
-    const worker = createAggregationWorker({ client: prisma });
+    const worker = createAggregationWorker({
+      client: prisma,
+      esg: { mode: 'observe', fromDay: '2026-01-01', limit: 100 },
+    });
     await plantReport(deviceId, from.toISOString(), {
       feeding: 20,
       discharge: 0,
@@ -234,6 +257,7 @@ describe('createAggregationWorker（BE-ESG-01）', () => {
       data: {
         deviceId,
         customerId,
+        siteId: 'site-' + deviceId,
         reportType: 'DAILY',
         periodStartTime: to,
         periodEndTime: new Date('2026-11-02T16:00:00Z'),
@@ -266,7 +290,10 @@ describe('createAggregationWorker（BE-ESG-01）', () => {
       await plantHourly(deviceId, time.toISOString(), 1, {});
       await plantReceipt(deviceId, i + 1, time.toISOString());
     }
-    const worker = createAggregationWorker({ client: prisma });
+    const worker = createAggregationWorker({
+      client: prisma,
+      esg: { mode: 'observe', fromDay: '2026-01-01', limit: 100 },
+    });
     await worker.recomputeWindow({ from: times[0]!, to: times[2]! });
     const baseline = await snapshot(deviceId);
     // 同一设备的其他历史站点仅有窗口外记录，不应产生新汇总。
@@ -283,7 +310,8 @@ describe('createAggregationWorker（BE-ESG-01）', () => {
     });
     const partial = { from: new Date('2026-10-04T13:00:00Z'), to: new Date('2026-10-04T14:59:59.999Z') };
     const result = await worker.recomputeWindow(partial);
-    assert.equal(result.esgUpserted, 1);
+    assert.equal(result.esgUpserted, 0);
+    assert.equal(result.esg?.unchanged, 1);
     assert.equal(result.dailyUpserted, 1);
     assert.deepEqual(await snapshot(deviceId), baseline);
     await plantReport(deviceId, '2026-10-04T10:00:00Z', input(5));
@@ -334,7 +362,10 @@ describe('createAggregationWorker（BE-ESG-01）', () => {
       missing: 1,
     });
 
-    const worker = createAggregationWorker({ client: prisma });
+    const worker = createAggregationWorker({
+      client: prisma,
+      esg: { mode: 'observe', fromDay: '2026-01-01', limit: 100 },
+    });
     const result = await worker.recomputeWindow(WINDOW);
     assert.deepEqual(
       { hourlyEnriched: result.hourlyEnriched, dailyUpserted: result.dailyUpserted, esgUpserted: result.esgUpserted },
@@ -392,7 +423,10 @@ describe('createAggregationWorker（BE-ESG-01）', () => {
       missing: 2,
     });
 
-    const worker = createAggregationWorker({ client: prisma });
+    const worker = createAggregationWorker({
+      client: prisma,
+      esg: { mode: 'observe', fromDay: '2026-01-01', limit: 100 },
+    });
     await worker.recomputeWindow(WINDOW);
     const first = await snapshot(deviceId);
     await worker.recomputeWindow(WINDOW);
@@ -422,7 +456,10 @@ describe('createAggregationWorker（BE-ESG-01）', () => {
       missing: 1,
     });
 
-    const worker = createAggregationWorker({ client: prisma });
+    const worker = createAggregationWorker({
+      client: prisma,
+      esg: { mode: 'observe', fromDay: '2026-01-01', limit: 100 },
+    });
     await worker.recomputeWindow(WINDOW);
     const before = await prisma.telemetryHourly.findFirst({ where: { deviceId } });
     assert.equal(Number(before?.completenessPct), 75, 'seq {1,2,4}/期望4 → 75%（缺 seq 3）');
@@ -453,7 +490,10 @@ describe('createAggregationWorker（BE-ESG-01）', () => {
   });
 
   test('计算方法版本 ensure 幂等：重复运行不产生重复版本行', async () => {
-    const worker = createAggregationWorker({ client: prisma });
+    const worker = createAggregationWorker({
+      client: prisma,
+      esg: { mode: 'observe', fromDay: '2026-01-01', limit: 100 },
+    });
     const run1 = await worker.recomputeWindow(WINDOW);
     const run2 = await worker.recomputeWindow(WINDOW);
     assert.equal(run1.calculationVersionId, run2.calculationVersionId);
@@ -474,7 +514,10 @@ describe('createAggregationWorker（BE-ESG-01）', () => {
     await plantHourly(deviceId, '2026-08-27T10:00:00.000Z', 2, {
       chamberTempC: { avg: 50, min: 49, max: 51, count: 2 },
     });
-    await createAggregationWorker({ client: prisma }).recomputeWindow(WINDOW);
+    await createAggregationWorker({
+      client: prisma,
+      esg: { mode: 'observe', fromDay: '2026-01-01', limit: 100 },
+    }).recomputeWindow(WINDOW);
     const hourly = await prisma.telemetryHourly.findFirst({ where: { deviceId } });
     const daily = await prisma.telemetryDaily.findFirst({ where: { deviceId } });
     assert.equal(Number(hourly?.completenessPct), 66.67);
@@ -510,7 +553,10 @@ describe('createAggregationWorker（BE-ESG-01）', () => {
         },
       ],
     });
-    const worker = createAggregationWorker({ client: prisma });
+    const worker = createAggregationWorker({
+      client: prisma,
+      esg: { mode: 'observe', fromDay: '2026-01-01', limit: 100 },
+    });
     await Promise.all([worker.recomputeWindow(WINDOW), worker.recomputeWindow(WINDOW)]);
     const rows = await prisma.telemetryDaily.findMany({ where: { deviceId }, orderBy: { customerId: 'asc' } });
     assert.equal(rows.length, 2);
@@ -530,7 +576,10 @@ test('业务摘要关联绑定持久化日报和当前自然调度请求', async
   await plantReceipt(deviceId, 1, '2026-08-27T10:01:00.000Z');
   await plantHourly(deviceId, '2026-08-27T10:00:00.000Z', 1, { weight: { avg: 2, min: 1, max: 3, count: 1 } });
   const rows: Record<string, unknown>[] = [];
-  await createAggregationWorker({ client: prisma }).recomputeWindow(WINDOW, {
+  await createAggregationWorker({
+    client: prisma,
+    esg: { mode: 'observe', fromDay: '2026-01-01', limit: 100 },
+  }).recomputeWindow(WINDOW, {
     lambdaRequestId: 'request-own',
     eventId: 'event-own',
     eventTime: WINDOW.to.toISOString(),

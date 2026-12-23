@@ -1,12 +1,33 @@
 import { resolveDatabaseUrl } from '@fdp/aws-clients';
 import { createPreviewAwarePrismaClient } from '@fdp/aws-clients';
 import { createAggregationWorker } from '../aggregation/worker.js';
+import { esgPolicy } from '../aggregation/esg-schedule.js';
 import type { AggregationRunResult, AggregationWindow } from '../aggregation/worker.js';
 import type { AggregationRunObservation } from '../aggregation/worker.js';
 import { createRedactingLogger } from '@fdp/observability';
 const logger = createRedactingLogger(console);
 
 const DEFAULT_LOOKBACK_HOURS = 48;
+function publishMetrics(alert = true, backlog?: number) {
+  const values = { NeedsAttention: alert ? 1 : 0, ...(backlog === undefined ? {} : { Backlog: backlog }) };
+  // EMF needs one raw JSON object per line, without Lambda's console timestamp prefix.
+  process.stdout.write(
+    JSON.stringify({
+      _aws: {
+        Timestamp: Date.now(),
+        CloudWatchMetrics: [
+          {
+            Namespace: 'FDP/ESG',
+            Dimensions: [['Environment']],
+            Metrics: Object.keys(values).map((Name) => ({ Name })),
+          },
+        ],
+      },
+      Environment: process.env.ENV_NAME,
+      ...values,
+    }) + '\n',
+  );
+}
 
 const required = (name: string): string => {
   const value = process.env[name];
@@ -62,7 +83,17 @@ async function initialize() {
   const client = createPreviewAwarePrismaClient(
     await resolveDatabaseUrl({ secretArn: required('DB_SECRET_ARN'), region }),
   );
-  return createAggregationWorker({ client }).recomputeWindow;
+  return (window: AggregationWindow, observation?: AggregationRunObservation) => {
+    let esg;
+    try {
+      esg = esgPolicy(process.env);
+    } catch {
+      publishMetrics();
+      logger.info('ESG_SUMMARY_ALERT invalid configuration');
+      esg = { mode: 'paused' as const, limit: 1, fromDay: '' };
+    }
+    return createAggregationWorker({ client, esg }).recomputeWindow(window, observation);
+  };
 }
 
 export async function handler(
@@ -75,7 +106,11 @@ export async function handler(
   const eventTime = eventTimeOf(event),
     window = aggregationWindow(eventTime, lookbackHours);
   const observation = summaryObservation(event, eventTime, context, (row) => logger.info(JSON.stringify(row)));
-  const result = await recompute(window, observation);
+  const result = await recompute(window, observation).catch((error: unknown) => {
+    publishMetrics();
+    throw error;
+  });
+  if (result.esg && result.esg.mode !== 'paused') publishMetrics(result.esg.alert, result.esg.backlog);
   logger.info(
     JSON.stringify({
       event: 'summary.run.completed',
@@ -85,6 +120,8 @@ export async function handler(
       eventTime: observation.eventTime,
       source: observation.source,
       ruleName: observation.ruleName,
+      windowFrom: window.from.toISOString(),
+      windowTo: window.to.toISOString(),
       ...result,
     }),
   );

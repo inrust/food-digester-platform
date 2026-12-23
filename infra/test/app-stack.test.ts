@@ -35,6 +35,25 @@ function resourcesOfType(template: Template, type: string): Record<string, any> 
 
 describe('资源命名（环境前缀）', () => {
   const template = synthTemplate();
+  test('ESG 先观察新报告，保留 48 小时窗口与共享遥测调度', () => {
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'fdp-test-summary',
+      Environment: {
+        Variables: Match.objectLike({
+          SUMMARY_LOOKBACK_HOURS: '48',
+          ESG_SUMMARY_MODE: 'observe',
+          ESG_SUMMARY_FROM_DAY: '2026-12-23',
+          ESG_SUMMARY_LIMIT: '100',
+        }),
+      },
+    });
+    template.hasResourceProperties('AWS::CloudWatch::Alarm', { MetricName: 'NeedsAttention', Namespace: 'FDP/ESG' });
+    template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmName: 'fdp-test-esg-backlog-growth',
+      EvaluationPeriods: 2,
+    });
+    template.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmName: 'fdp-test-esg-ingress-dlq', Threshold: 1 });
+  });
 
   test('staging Stack 使用独立环境前缀，不包含测试环境的 APP 解密授权', () => {
     const app = new App();

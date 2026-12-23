@@ -1,6 +1,8 @@
 /** BE-ESG-01 event-time 聚合：历史归属、边界缺口与原子 upsert。 */
-import { esgDailyTotals, type DbClient } from '@fdp/database';
+import { type DbClient } from '@fdp/database';
+import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
+import { scheduledEsg, type EsgPolicy } from './esg-schedule.js';
 
 export const AGGREGATION_CALCULATION_VERSION = 'aggregator@3.0.0';
 export const AGGREGATION_FORMULA = {
@@ -14,6 +16,7 @@ export const AGGREGATION_FORMULA = {
 
 export interface AggregationWorkerDeps {
   readonly client: DbClient;
+  readonly esg: EsgPolicy;
   readonly calculationVersion?: string;
 }
 export interface AggregationWindow {
@@ -21,6 +24,7 @@ export interface AggregationWindow {
   readonly to: Date;
 }
 export interface AggregationRunResult {
+  readonly esg?: Awaited<ReturnType<typeof scheduledEsg>>;
   readonly hourlyEnriched: number;
   readonly dailyUpserted: number;
   readonly esgUpserted: number;
@@ -182,6 +186,12 @@ export function createAggregationWorker(deps: AggregationWorkerDeps) {
         status: 'ACTIVE',
       },
     });
+    if (
+      row.status !== 'ACTIVE' ||
+      !isDeepStrictEqual(row.formula, AGGREGATION_FORMULA) ||
+      row.effectiveFrom.toISOString() !== '2026-12-18T16:00:00.000Z'
+    )
+      throw Error('ESG_VERSION_MISMATCH');
     return row.id as string;
   }
   return {
@@ -189,7 +199,7 @@ export function createAggregationWorker(deps: AggregationWorkerDeps) {
       window: AggregationWindow,
       observation?: AggregationRunObservation,
     ): Promise<AggregationRunResult> {
-      const calculationVersionId = await ensureCalculationVersion();
+      const deadline = Date.now() + 240000;
       // 遥测回看窗口只决定要更新哪些桶。读齐首尾 UTC 日，避免用半日数据覆盖整日值。
       const fullDays = { gte: utcDay(window.from), lt: new Date(utcDay(window.to).getTime() + 86_400_000) };
       const inWindow = (time: Date) => time >= window.from && time <= window.to;
@@ -269,23 +279,19 @@ export function createAggregationWorker(deps: AggregationWorkerDeps) {
         dailyUpserted += 1;
       }
 
-      const summaries = await esgDailyTotals(deps.client, window.from, window.to);
-      let esgUpserted = 0;
-      for (const { deviceId, customerId, siteId, summaryDate, reportCount, ...totals } of summaries) {
-        const key = { deviceId, customerId, siteId, summaryDate };
-        if (!reportCount) {
-          await deps.client.esgDailySummary.deleteMany({ where: key });
-          continue;
-        }
-        const data = { ...totals, calculationVersionId };
-        await deps.client.esgDailySummary.upsert({
-          where: { deviceId_customerId_siteId_summaryDate: key },
-          update: data,
-          create: { ...key, ...data },
-        });
-        esgUpserted++;
-      }
-      return { hourlyEnriched, dailyUpserted, esgUpserted, calculationVersionId };
+      if (!deps.esg) throw Error('ESG_POLICY_REQUIRED');
+      const paused = deps.esg.mode === 'paused';
+      if (!paused && version !== AGGREGATION_CALCULATION_VERSION) throw Error('ESG_VERSION_MISMATCH');
+      const calculationVersionId = paused ? '' : await ensureCalculationVersion();
+      const esg = await scheduledEsg(
+        deps.client,
+        window,
+        deps.esg,
+        { id: calculationVersionId, version },
+        observation?.lambdaRequestId ?? undefined,
+        deadline,
+      );
+      return { hourlyEnriched, dailyUpserted, esgUpserted: esg.inserted + esg.updated, calculationVersionId, esg };
     },
   };
 }

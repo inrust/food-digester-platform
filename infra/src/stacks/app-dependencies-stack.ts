@@ -1193,12 +1193,60 @@ export class AppDependenciesStack extends Stack {
     });
 
     // Summary Worker：小时/日聚合（BE-ESG-01）
+    const esgFrom = this.config.esgSummaryFromDay ?? (this.config.envName === 'test' ? '2026-12-23' : undefined);
+    const esgMode = this.config.esgSummaryMode ?? (esgFrom ? 'observe' : 'paused');
+    if (esgMode !== 'paused' && !esgFrom) throw Error('ESG_FROM_DAY_REQUIRED');
+    if (this.config.envName === 'test' && esgFrom && esgFrom < '2026-12-23') throw Error('ESG_PROTECTED_HISTORY');
     const summary = mkFunction('SummaryFn', 'summary', {
       timeout: Duration.seconds(300),
-      environment: { DB_SECRET_ARN: dbSecret, SUMMARY_LOOKBACK_HOURS: '48' },
+      environment: {
+        DB_SECRET_ARN: dbSecret,
+        SUMMARY_LOOKBACK_HOURS: '48',
+        ESG_SUMMARY_MODE: esgMode,
+        ESG_SUMMARY_FROM_DAY: esgFrom ?? '9999-12-31',
+        ESG_SUMMARY_LIMIT: String(this.config.esgSummaryLimit ?? 100),
+      },
       entry: SUMMARY_ENTRY,
     });
     dbSecretGrant(summary);
+    new cloudwatch.Alarm(this, 'EsgSummaryAlert', {
+      alarmName: this.naming.name('esg-summary-attention'),
+      metric: new cloudwatch.Metric({
+        namespace: 'FDP/ESG',
+        metricName: 'NeedsAttention',
+        dimensionsMap: { Environment: this.config.envName },
+        period: Duration.hours(1),
+        statistic: 'Maximum',
+      }),
+      threshold: 1,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    const backlog = new cloudwatch.Metric({
+      namespace: 'FDP/ESG',
+      metricName: 'Backlog',
+      dimensionsMap: { Environment: this.config.envName },
+      period: Duration.hours(1),
+      statistic: 'Maximum',
+    });
+    new cloudwatch.Alarm(this, 'EsgBacklogGrowth', {
+      alarmName: this.naming.name('esg-backlog-growth'),
+      metric: new cloudwatch.MathExpression({
+        expression: 'DIFF(backlog)',
+        usingMetrics: { backlog },
+        period: Duration.hours(1),
+      }),
+      threshold: 1,
+      evaluationPeriods: 2,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    new cloudwatch.Alarm(this, 'EsgIngressDlq', {
+      alarmName: this.naming.name('esg-ingress-dlq'),
+      metric: messaging.ingressDlq.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5) }),
+      threshold: 1,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
     new events.Rule(this, 'SummarySchedule', {
       ruleName: this.naming.name('summary'),
       enabled: this.config.enableScheduledWorkers === true,

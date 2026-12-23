@@ -17,6 +17,8 @@
 
 ## 关键设计
 
+- **07-4 新报告待办**　第 62 条迁移安装后，`esg_reports` 的插入触发器为新增报告登记一个 `esg_summary_work` 待办。回执、报告、归档事件及待办同事务提交，重复报告不重复入队。登记失败会回滚该笔入库，需检查应用角色权限、队列重试和死信。[验收与故障处置](ESG-07-4-迟到报告与历史修复.md)。
+
 - **期间校验（Schema 之外的领域约束，QUARANTINE/INVALID_REPORT）**：
   - `periodEndTime < periodStartTime` → 拒绝（路径 `data.periodEndTime`）；
   - 同设备同类型、不同起点且区间相交 → 拒绝（路径 `data.periodStartTime`）；邻接（起点=既有终点）合法。
