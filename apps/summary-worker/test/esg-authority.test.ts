@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { certificateFingerprintFromPem } from '../../../packages/auth/src/device/mtls-context.js';
+import { certificateFingerprintFromPem } from '@fdp/auth';
 import { summaryStore, withLiveImageReadTransaction } from '@fdp/database';
 import { PostgresLiveImageAuthorization } from '../../cloud-api/src/live-image/postgres-authorization.js';
 import { createLiveImageLeaseHandlers, createLiveImageFrameHandler } from '../../cloud-api/src/live-image/handler.js';
