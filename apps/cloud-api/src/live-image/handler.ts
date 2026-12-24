@@ -1,3 +1,6 @@
+import { isDatabaseLockTimeout, withLiveImageRequest } from '@fdp/database';
+import { isLiveImageDynamoError } from '@fdp/aws-clients';
+import { createRedactingLogger } from '@fdp/observability';
 import { AuthError } from '@fdp/auth';
 import type { ActorContext, ClientCertIdentity } from '@fdp/auth';
 import type { AdminHttpRequest } from '../admin/onboarding/handler.js';
@@ -21,10 +24,15 @@ export interface LiveImageDeviceStateRequest {
 }
 
 function createLiveImageResponder(now: () => Date) {
-  return async (requestId: string, work: () => Promise<unknown>, status = 200): Promise<LiveImageLeaseResponse> => {
+  return async (
+    operation: string,
+    requestId: string,
+    work: () => Promise<unknown>,
+    status = 200,
+  ): Promise<LiveImageLeaseResponse> => {
     const headers: Record<string, string> = { 'Cache-Control': 'no-store' };
     try {
-      const data = await work();
+      const data = await withLiveImageRequest(operation, requestId, work);
       return {
         status,
         headers,
@@ -34,6 +42,24 @@ function createLiveImageResponder(now: () => Date) {
       const known = error instanceof AuthError || error instanceof LiveImageLeaseError;
       const code = known ? error.code : 'TEMPORARILY_UNAVAILABLE';
       const httpStatus = known ? error.httpStatus : 503;
+      if (httpStatus >= 500 || httpStatus === 401 || httpStatus === 403) {
+        const category = isDatabaseLockTimeout(error)
+          ? 'DB_LOCK_TIMEOUT'
+          : isLiveImageDynamoError(error)
+            ? 'DYNAMODB'
+            : httpStatus < 500
+              ? 'ACCESS_DENIED'
+              : 'UNAVAILABLE';
+        createRedactingLogger(console).warn(
+          JSON.stringify({
+            event: 'live-image.request.failed',
+            operation,
+            requestId: /^[A-Za-z0-9_+=-]{1,100}$/.test(requestId) ? requestId : 'unknown',
+            category,
+            httpStatus,
+          }),
+        );
+      }
       if (httpStatus === 429) headers['Retry-After'] = '1';
       return { status: httpStatus, headers, body: { error: { code, message: 'The request failed', requestId } } };
     }
@@ -51,13 +77,14 @@ export function createLiveImageLeaseHandlers(deps: LiveImageLeaseDeps) {
   const bodyError = () => new LiveImageLeaseError('VALIDATION_FAILED');
   return {
     renewViewer: (req: AdminHttpRequest) =>
-      execute(req.requestId, async () => {
+      execute('renewLiveImageViewer', req.requestId, async () => {
         const actor = actorOf(req);
         rejectRequestBody(req.body, bodyError);
         return service.renewViewer(actor, req.params?.deviceId ?? '', req.params?.viewerId ?? '');
       }),
     releaseViewer: (req: AdminHttpRequest) =>
       execute(
+        'releaseLiveImageViewer',
         req.requestId,
         async () => {
           const actor = actorOf(req);
@@ -67,7 +94,7 @@ export function createLiveImageLeaseHandlers(deps: LiveImageLeaseDeps) {
         204,
       ),
     getDeviceState: (req: LiveImageDeviceStateRequest) =>
-      execute(req.requestId, async () => {
+      execute('getDeviceLiveImageState', req.requestId, async () => {
         if (!req.identity?.clientCertPem) throw new LiveImageLeaseError('UNAUTHENTICATED');
         rejectRequestBody(req.body, bodyError);
         return service.getDeviceState(req.identity);
@@ -83,7 +110,7 @@ export function createLiveImageFrameHandler(deps: LiveImageFrameDeps) {
   const service = new LiveImageFrameService(deps);
   const execute = createLiveImageResponder(deps.now ?? (() => new Date()));
   return (req: LiveImageFrameRequest): Promise<LiveImageLeaseResponse> =>
-    execute(req.requestId, async () => {
+    execute('uploadDeviceLiveImageFrame', req.requestId, async () => {
       if (!req.identity?.clientCertPem) throw new LiveImageLeaseError('UNAUTHENTICATED');
       const contentType = Object.entries(req.headers).find(([key]) => key.toLowerCase() === 'content-type')?.[1];
       if (contentType?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
@@ -97,7 +124,7 @@ export function createLiveImageLatestHandler(deps: LiveImageLatestDeps) {
   const service = new LiveImageLatestService(deps);
   const execute = createLiveImageResponder(deps.now ?? (() => new Date()));
   return (req: AdminHttpRequest): Promise<LiveImageLeaseResponse> =>
-    execute(req.requestId, async () => {
+    execute('getLatestLiveImage', req.requestId, async () => {
       const actor = actorOf(req);
       rejectRequestBody(req.body, () => new LiveImageLeaseError('VALIDATION_FAILED'));
       return service.getLatest(actor, req.params?.deviceId ?? '', req.query?.viewerId ?? '', req.query?.knownFrameId);

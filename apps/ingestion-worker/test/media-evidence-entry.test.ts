@@ -52,8 +52,18 @@ test('partial processing failure rejects the tick so EventBridge retry/DLQ remai
   env();
   const worker = await import('../src/media/evidence-worker.js');
   vi.spyOn(worker, 'runMediaEvidenceWorker').mockResolvedValueOnce({
-    outbox: { claimed: 1, published: 0, retried: 1, failed: 0 },
-    scan: { pages: 1, visited: 0, linked: 0, unmatched: 0, pending: 0, skipped: 0, failed: 0, stop: 'IDLE' },
+    outbox: { claimed: 1, published: 0, retried: 1, failed: 0, diagnostics: worker.evidenceDiagnostics() },
+    scan: {
+      pages: 1,
+      visited: 0,
+      linked: 0,
+      unmatched: 0,
+      pending: 0,
+      skipped: 0,
+      failed: 0,
+      stop: 'IDLE',
+      diagnostics: worker.evidenceDiagnostics(),
+    },
   });
   const { handler } = await import('../src/runtime/media-evidence-entry.js');
   await expect(handler()).rejects.toThrow('MEDIA_EVIDENCE_BATCH_RETRY');

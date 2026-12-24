@@ -18,6 +18,11 @@ import type {
 } from '@fdp/domain';
 
 type Item = Record<string, AttributeValue>;
+// Preserve SDK exceptions for conditional conflict handling without logging their payload.
+const transportFailures = new WeakSet<object>();
+export function isLiveImageDynamoError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && transportFailures.has(error);
+}
 export type LiveImageDynamoCommand =
   GetItemCommand | PutItemCommand | TransactGetItemsCommand | TransactWriteItemsCommand;
 /** Deliberately small SDK port so local tests exercise actual DynamoDB wire commands. */
@@ -175,9 +180,14 @@ export class DynamoLiveImageStore implements LiveImageFrameStore, LiveImageLates
     )
       throw new Error('LIVE_IMAGE_ITEM_TOO_LARGE');
     const timed = AbortSignal.timeout(Math.max(1, Math.floor(timeout)));
-    const response = await this.transport.send(command, {
-      abortSignal: lifetime ? AbortSignal.any([timed, lifetime.signal]) : timed,
-    });
+    const response = await this.transport
+      .send(command, {
+        abortSignal: lifetime ? AbortSignal.any([timed, lifetime.signal]) : timed,
+      })
+      .catch((error: unknown) => {
+        if (error && typeof error === 'object') transportFailures.add(error);
+        throw error;
+      });
     liveImageIoLifetime();
     return response;
   }

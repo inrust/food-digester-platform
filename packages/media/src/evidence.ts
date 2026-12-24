@@ -7,23 +7,32 @@ export interface EvidenceResolverDeps {
   readonly now?: () => Date;
 }
 export type EvidenceResolution = 'LINKED' | 'UNMATCHED' | 'PENDING' | 'NOT_DUE' | 'TERMINAL' | 'NOT_FOUND';
+export type UnmatchedReason = 'SOURCE_TIMEOUT' | 'SOURCE_SCOPE_MISMATCH' | 'CLEARED_MESSAGE_REFERENCE';
 export const EVIDENCE_RETRY_MS = 60_000;
 
 export async function resolveMediaEvidence(
   deps: EvidenceResolverDeps,
   evidenceId: string,
 ): Promise<EvidenceResolution> {
+  return (await resolveMediaEvidenceDetailed(deps, evidenceId)).status;
+}
+
+/** Return only the newly committed outcome, never count a replay of a terminal row twice. */
+export async function resolveMediaEvidenceDetailed(
+  deps: EvidenceResolverDeps,
+  evidenceId: string,
+): Promise<{ status: EvidenceResolution; reason?: UnmatchedReason }> {
   const now = deps.now ?? (() => new Date());
   return withTransaction(deps.client, async (tx) => {
     // Registration never locks Evidence after locking a source. All resolvers use Evidence -> source KEY SHARE.
     await tx.$queryRawUnsafe('SELECT id FROM media_evidence WHERE id = $1 FOR UPDATE', evidenceId);
     const evidence = await tx.mediaEvidence.findUnique({ where: { id: evidenceId } });
-    if (!evidence) return 'NOT_FOUND';
-    if (evidence.status !== 'PENDING') return 'TERMINAL';
+    if (!evidence) return { status: 'NOT_FOUND' };
+    if (evidence.status !== 'PENDING') return { status: 'TERMINAL' };
     const at = now();
-    if (evidence.deadlineAt > at && evidence.nextAttemptAt && evidence.nextAttemptAt > at) return 'NOT_DUE';
+    if (evidence.deadlineAt > at && evidence.nextAttemptAt && evidence.nextAttemptAt > at) return { status: 'NOT_DUE' };
     let targetId: string | null = null;
-    let failureReason: string | null = null;
+    let failureReason: UnmatchedReason | null = null;
     if (evidence.deadlineAt <= at) failureReason = 'SOURCE_TIMEOUT';
     else {
       // Static SQL identifiers, parameterized messageId. KEY SHARE keeps the composite scope key stable until commit.
@@ -85,6 +94,6 @@ export async function resolveMediaEvidence(
       },
     });
     if (updated.count !== 1) throw new Error('MEDIA_EVIDENCE_CONCURRENT_UPDATE');
-    return status;
+    return failureReason ? { status, reason: failureReason } : { status };
   });
 }

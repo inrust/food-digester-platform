@@ -1,8 +1,8 @@
 import {
   Prisma,
-  esgSourceComponent,
-  esgTotalsForReports,
-  withTransaction,
+  type esgSourceComponent,
+  type SummaryGroup,
+  summaryStore,
   type DbClient,
   type DailyTotals,
 } from '@fdp/database';
@@ -67,29 +67,14 @@ function blockReason(rows: Component, fromDay: string) {
 }
 const image = (row: unknown) => (row ? JSON.parse(JSON.stringify(row)) : Prisma.DbNull);
 async function processGroup(
-  tx: DbClient,
+  tx: SummaryGroup,
+  rows: Component,
   seed: Candidate,
   policy: EsgPolicy,
   version: { id: string; version: string },
   runId: string,
 ) {
-  await tx.$executeRaw`SET LOCAL lock_timeout = '1s'`;
-  await tx.$executeRaw`SET LOCAL statement_timeout = '6s'`;
-  await tx.$executeRaw`SET LOCAL TIME ZONE 'UTC'`;
-  // Never wait behind ingestion, and never claim part of a component.
-  const [lock] = await tx.$queryRaw<
-    { ok: boolean }[]
-  >`SELECT pg_try_advisory_xact_lock(hashtextextended(${'ingestion:' + seed.deviceId + ':report'},0)) AS ok`;
-  if (!lock?.ok) return;
-  const first = await esgSourceComponent(tx, seed.id);
-  if (!first.length) return;
-  const ids = first.map((x) => x.id);
-  await lockSources(tx, seed.deviceId, seed.siteId, ids);
-  const locked = await tx.$queryRaw<
-    { report_id: string }[]
-  >`SELECT report_id FROM esg_summary_work WHERE report_id IN (${Prisma.join(ids)}) ORDER BY report_id FOR UPDATE SKIP LOCKED`;
-  const rows = await esgSourceComponent(tx, seed.id);
-  if (locked.length !== rows.filter((x) => x.status).length || digest(ids) !== digest(rows.map((r) => r.id))) return;
+  const ids = rows.map((row) => row.id);
   const open = rows.filter((r) => r.status === 'PENDING' || r.status === 'RETRY');
   if (open.some((r) => !r.due) || (!seed.recent && !open.length)) return;
   const sourceDigest = digest(rows.map((r) => r.source));
@@ -104,13 +89,13 @@ async function processGroup(
     completed: 0,
     reason: null as string | null,
   };
-  const where = { reportId: { in: open.map((x) => x.id) } };
+  const openIds = open.map((x) => x.id);
   let reason = blockReason(rows, policy.fromDay);
   const plans = [];
   if (!reason) {
-    for (const t of await esgTotalsForReports(tx, ids)) {
+    for (const t of await tx.totals()) {
       const key = dailyKey(t);
-      const before = await tx.esgDailySummary.findUnique({ where: { deviceId_customerId_siteId_summaryDate: key } });
+      const before = await tx.find(key);
       const day = t.summaryDate.toISOString().slice(0, 10);
       if (
         day < policy.fromDay ||
@@ -125,8 +110,7 @@ async function processGroup(
   }
   if (reason) {
     summary.reason = reason;
-    if (!preview && open.length)
-      await tx.esgSummaryWork.updateMany({ where, data: { status: 'REVIEW', reason, runId, digest: sourceDigest } });
+    if (!preview && open.length) await tx.mark(openIds, { status: 'REVIEW', reason, runId, digest: sourceDigest });
     return summary;
   }
   for (const { t, key, before } of plans) {
@@ -149,22 +133,22 @@ async function processGroup(
     let after = null;
     // No effective source is distinct from an effective report with all null measures.
     if (!t.reportCount) {
-      await tx.esgDailySummary.delete({ where: { id: before!.id } });
+      await tx.remove(before!.id);
     } else {
-      after = before
-        ? await tx.esgDailySummary.update({ where: { id: before.id }, data: values })
-        : await tx.esgDailySummary.create({ data: { ...key, ...values } });
+      after = await tx.save(key, values, before?.id);
     }
-    await tx.esgSummaryChange.create({
-      data: { ...key, runId, sourceDigest, version: version.version, before: image(before), after: image(after) },
+    await tx.audit({
+      ...key,
+      runId,
+      sourceDigest,
+      version: version.version,
+      before: image(before),
+      after: image(after),
     });
   }
   if (!preview && open.length) {
     summary.completed = (
-      await tx.esgSummaryWork.updateMany({
-        where,
-        data: { status: 'DONE', reason: null, runId, digest: sourceDigest, finishedAt: new Date() },
-      })
+      await tx.mark(openIds, { status: 'DONE', reason: null, runId, digest: sourceDigest, finishedAt: new Date() })
     ).count;
   }
   return summary;
@@ -197,6 +181,7 @@ export async function scheduledEsg(
     reasons: {} as Record<string, number>,
   };
   if (policy.mode === 'paused') return stats;
+  const summaries = summaryStore(client);
   const queued = await client.$queryRaw<Candidate[]>`
  SELECT r.id,r.device_id AS "deviceId",r.site_id AS "siteId",w.attempts,
    r.period_start_time BETWEEN ${window.from} AND ${window.to} AS recent
@@ -222,9 +207,7 @@ export async function scheduledEsg(
     seen.add(seed.id);
     stats.discovered++;
     try {
-      const group = await withTransaction(client, (tx) => processGroup(tx, seed, policy, version, runId), {
-        timeout: 10000,
-      });
+      const group = await summaries.withGroup(seed, (tx, rows) => processGroup(tx, rows, seed, policy, version, runId));
       if (!group) {
         stats.skipped++;
         continue;
@@ -243,15 +226,12 @@ export async function scheduledEsg(
       if (seed.attempts === null || (!seed.recent && policy.mode === 'observe')) continue;
       // The previous transaction rolled back. Never demote a concurrent success.
       const attempts = seed.attempts + 1;
-      await client.esgSummaryWork.updateMany({
-        where: { reportId: seed.id, status: { in: ['PENDING', 'RETRY'] }, attempts: seed.attempts },
-        data: {
-          status: attempts >= 3 ? 'REVIEW' : 'RETRY',
-          attempts,
-          retryAt: new Date(Date.now() + 60000),
-          reason: failure,
-          runId,
-        },
+      await summaries.retry(seed.id, seed.attempts, {
+        status: attempts >= 3 ? 'REVIEW' : 'RETRY',
+        attempts,
+        retryAt: new Date(Date.now() + 60000),
+        reason: failure,
+        runId,
       });
     }
   }

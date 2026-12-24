@@ -1,5 +1,5 @@
 /** BE-ESG-01 event-time 聚合：历史归属、边界缺口与原子 upsert。 */
-import { type DbClient } from '@fdp/database';
+import { type DbClient, summaryStore } from '@fdp/database';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { scheduledEsg, type EsgPolicy } from './esg-schedule.js';
@@ -70,12 +70,12 @@ interface HourlyRow {
   readonly sampleCount: number;
   readonly metrics: unknown;
 }
-interface MetricAggregate {
+type MetricAggregate = {
   readonly avg: number;
   readonly min: number;
   readonly max: number;
   readonly count: number;
-}
+};
 
 function asNumber(value: unknown): number | null {
   if (typeof value === 'number') return value;
@@ -173,19 +173,10 @@ function groupBy<T>(rows: readonly T[], keyOf: (row: T) => string): Map<string, 
 
 export function createAggregationWorker(deps: AggregationWorkerDeps) {
   const version = deps.calculationVersion ?? AGGREGATION_CALCULATION_VERSION;
-  const db = deps.client as unknown as Record<string, any>;
+  const db = deps.client;
+  const summaries = summaryStore(db);
   async function ensureCalculationVersion(): Promise<string> {
-    const row = await db.esgCalculationVersion.upsert({
-      where: { version },
-      update: {},
-      create: {
-        version,
-        description: 'BE-ESG-01 event-time + historical dimension rollup',
-        formula: AGGREGATION_FORMULA,
-        effectiveFrom: new Date('2026-12-19T00:00:00+08:00'),
-        status: 'ACTIVE',
-      },
-    });
+    const row = await summaries.version(version, AGGREGATION_FORMULA, new Date('2026-12-19T00:00:00+08:00'));
     if (
       row.status !== 'ACTIVE' ||
       !isDeepStrictEqual(row.formula, AGGREGATION_FORMULA) ||
@@ -228,7 +219,7 @@ export function createAggregationWorker(deps: AggregationWorkerDeps) {
           previous !== null && previous !== undefined && previous < min ? previous + 1 : firstIndex === 0 ? 1 : min;
         const expectedEnd = next !== null && next !== undefined && next > max ? next - 1 : max;
         const complete = completenessOf(seqs, expectedStart, expectedEnd);
-        const updated = await db.telemetryHourly.updateMany({
+        const updated = await summaries.enrich({
           where: { deviceId, customerId, siteId, bucketStart: new Date(hourIso) },
           data: { completenessPct: complete.pct, missingRecordCount: complete.missing },
         });
@@ -256,7 +247,7 @@ export function createAggregationWorker(deps: AggregationWorkerDeps) {
           missingRecordCount: complete.missing,
           metrics: rollupMetrics(rows),
         };
-        await db.telemetryDaily.upsert({
+        await summaries.rollup({
           where: { deviceId_customerId_siteId_bucketDate: { deviceId, customerId, siteId, bucketDate } },
           update: data,
           create: { deviceId, customerId, siteId, bucketDate, ...data },

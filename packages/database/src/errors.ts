@@ -7,6 +7,18 @@ export class DbError extends Error {
   override readonly name: string = 'DbError';
 }
 
+/** Prisma P2010 covers all raw SQL failures. Only a PostgreSQL lock conflict is retryable here. */
+export function isDatabaseLockTimeout(error: unknown): boolean {
+  const e = error as {
+    code?: string;
+    meta?: { code?: string; driverAdapterError?: { cause?: { originalCode?: string } } };
+  } | null;
+  return (
+    e?.code === '55P03' ||
+    (e?.code === 'P2010' && (e.meta?.code === '55P03' || e.meta?.driverAdapterError?.cause?.originalCode === '55P03'))
+  );
+}
+
 /** Customer 业务查询缺少 customer scope（编程错误；API 层身份上下文必须注入）。 */
 export class ScopeRequiredError extends DbError {
   override readonly name = 'ScopeRequiredError';

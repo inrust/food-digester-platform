@@ -5,8 +5,43 @@ import { createAdminRoute, createAdminLambdaHandler } from '../src/runtime/admin
 import type { AdminOnboardingRouteSet } from '../src/runtime/admin-lambda.js';
 import { generateTestKeySet, signToken, testConfig } from '../../../packages/auth/test/helpers.js';
 import { withAdminCors } from '../src/runtime/admin-cors.js';
-import { createLiveImageFrameHandler } from '../src/live-image/handler.js';
-import { fixture } from './live-image-fixtures.js';
+import { createLiveImageFrameHandler, createLiveImageLeaseHandlers } from '../src/live-image/handler.js';
+import { DynamoLiveImageStore } from '@fdp/aws-clients';
+import { fixture, cert } from './live-image-fixtures.js';
+
+test('preview fails closed and classifies lock, access and DynamoDB errors without logging their contents', async () => {
+  const f = fixture();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const request = { identity: cert, requestId: 'preview-test' };
+    const store = new DynamoLiveImageStore({
+      controlTable: 'test-control',
+      payloadTable: 'test-payload',
+      transport: {
+        send: async () => {
+          throw Error('sensitive control data');
+        },
+      },
+    });
+    const { getDeviceState } = createLiveImageLeaseHandlers({ ...f.deps, store });
+    expect((await getDeviceState(request)).status).toBe(503);
+    vi.spyOn(f.authorization, 'withRead').mockRejectedValueOnce({
+      code: 'P2010',
+      meta: { code: '55P03' },
+      message: 'sensitive sql',
+    });
+    expect((await getDeviceState(request)).status).toBe(503);
+    f.authorization.certificateActive = false;
+    expect((await getDeviceState(request)).status).toBe(401);
+    const rows = warn.mock.calls.map(([line]) => JSON.parse(String(line)));
+    expect(rows.map((row) => row.category)).toEqual(['DYNAMODB', 'DB_LOCK_TIMEOUT', 'ACCESS_DENIED']);
+    for (const row of rows)
+      expect(row).toMatchObject({ operation: 'getDeviceLiveImageState', requestId: 'preview-test' });
+    expect(JSON.stringify(rows)).not.toMatch(/sensitive|test-certificate/);
+  } finally {
+    warn.mockRestore();
+  }
+});
 const deviceRoutes = (extra: Partial<DeviceRouteSet>): DeviceRouteSet => {
   const unused = vi.fn(async () => ({ status: 200, body: {} }));
   return {

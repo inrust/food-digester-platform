@@ -573,12 +573,61 @@ describe('IMG-12 durable routing and bounded scan', () => {
     f.advance(30000);
     const result = await scanPendingMediaEvidence(f.deps);
     expect(result.unmatched).toBeGreaterThanOrEqual(1);
+    expect(result.diagnostics.unmatchedReasons.SOURCE_TIMEOUT).toBeGreaterThanOrEqual(1);
     expect(await f.get(e.id)).toMatchObject({
       status: 'UNMATCHED',
       failureReason: 'SOURCE_TIMEOUT',
       nextAttemptAt: null,
     });
   });
+
+  test.each([
+    { failures: 1, code: '55P03', budget: true, expected: 2, success: true },
+    { failures: 2, code: '55P03', budget: true, expected: 2, success: false },
+    { failures: 1, code: '55P03', budget: false, expected: 1, success: false },
+    { failures: 1, code: '23505', budget: true, expected: 1, success: false },
+  ])(
+    'only retry a confirmed lock conflict once with budget: %o',
+    async ({ failures, code, budget, expected, success }) => {
+      const f = await fixture();
+      const row = await f.register();
+      await f.source('EVENT', row.messageId);
+      let calls = 0;
+      const client = new Proxy(db.prisma, {
+        get(target, key) {
+          if (key === 'mediaEvidence') return { findMany: async () => [row] };
+          if (key === '$transaction')
+            return (fn: Parameters<typeof target.$transaction>[0]) => {
+              calls++;
+              if (calls <= failures)
+                return Promise.reject({
+                  code: 'P2010',
+                  meta: { driverAdapterError: { cause: { originalCode: code } } },
+                });
+              return target.$transaction(fn);
+            };
+          return Reflect.get(target, key);
+        },
+      });
+      const result = await scanPendingMediaEvidence(
+        { ...f.deps, client },
+        { shouldContinue: () => budget || calls === 0 },
+      );
+      expect(calls).toBe(expected);
+      expect(result).toMatchObject({
+        visited: 1,
+        linked: success ? 1 : 0,
+        failed: success ? 0 : 1,
+        diagnostics: { lockRetries: expected - 1 },
+      });
+      if (!success) expect(result.diagnostics.failures[code === '55P03' ? 'DB_LOCK_TIMEOUT' : 'DB_ERROR']).toBe(1);
+      expect(await f.get(row.id)).toMatchObject({
+        attemptCount: success ? 1 : 0,
+        status: success ? 'LINKED' : 'PENDING',
+        deadlineAt: row.deadlineAt,
+      });
+    },
+  );
 
   test('budget stop and invalid scan limits are explicit; missing IDs are harmless', async () => {
     const f = await fixture(),

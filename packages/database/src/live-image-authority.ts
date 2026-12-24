@@ -3,14 +3,41 @@
  */
 import { withLiveImageIoLifetime } from './live-image-io.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { createRedactingLogger } from '@fdp/observability';
+import { isDatabaseLockTimeout } from './errors.js';
 import type { PrismaClient, Prisma } from './generated/client.js';
 import type { DbClient } from './transaction.js';
+import { createSummaryStore } from './summary-store.js';
+export type { SummaryGroup } from './summary-store.js';
 
 export const LIVE_IMAGE_AUTHORITY_LOCK = 'fdp:live-image:authority:v1';
+const requestContext = new AsyncLocalStorage<{ operation: string; requestId: string }>();
+export function withLiveImageRequest<T>(operation: string, requestId: string, work: () => Promise<T>) {
+  return requestContext.run(
+    { operation, requestId: /^[A-Za-z0-9_+=-]{1,100}$/.test(requestId) ? requestId : 'unknown' },
+    work,
+  );
+}
 export async function lockLiveImageAuthority(tx: DbClient, mode: 'read' | 'write'): Promise<void> {
   await tx.$executeRawUnsafe("SET LOCAL lock_timeout = '1000ms'");
   const fn = mode === 'read' ? 'pg_advisory_xact_lock_shared' : 'pg_advisory_xact_lock';
-  await tx.$queryRawUnsafe(`SELECT ${fn}(hashtextextended($1, 0)) IS NULL AS acquired`, LIVE_IMAGE_AUTHORITY_LOCK);
+  const start = performance.now();
+  try {
+    await tx.$queryRawUnsafe(`SELECT ${fn}(hashtextextended($1, 0)) IS NULL AS acquired`, LIVE_IMAGE_AUTHORITY_LOCK);
+  } catch (error) {
+    if (isDatabaseLockTimeout(error)) {
+      createRedactingLogger(console).warn(
+        JSON.stringify({
+          event: 'live-image.lock.timeout',
+          category: 'DB_LOCK_TIMEOUT',
+          mode,
+          waitMs: Math.round(performance.now() - start),
+          ...(requestContext.getStore() ?? { operation: 'authority-transaction' }),
+        }),
+      );
+    }
+    throw error;
+  }
 }
 
 export interface AuthorityMutation {
@@ -25,6 +52,12 @@ export interface AuthorityWriterHooks {
 type Callable = (...args: unknown[]) => unknown;
 type Dynamic = Record<string, Callable | object>;
 const authorityClients = new WeakMap<object, PrismaClient>();
+/** Keep sharing the configured pool. Only fixed summary operations can bypass the authority barrier. */
+export function summaryStore(client: DbClient) {
+  const db = authorityClients.get(client) ?? client;
+  if (!('$connect' in db)) throw new Error('SUMMARY_REQUIRES_ROOT_CLIENT');
+  return createSummaryStore(db);
+}
 export function withLiveImageReadTransaction<T>(
   client: DbClient,
   work: (tx: Prisma.TransactionClient) => Promise<T>,

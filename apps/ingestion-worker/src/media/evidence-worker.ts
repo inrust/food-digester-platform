@@ -1,11 +1,52 @@
 /** Durable evidence Outbox route plus bounded keyset retry scan. No image/S3/IoT access is needed. */
-import type { DbClient } from '@fdp/database';
-import { evidenceOutboxKey, MEDIA_EVIDENCE_REGISTERED, resolveMediaEvidence } from '@fdp/media';
+import { setTimeout as delay } from 'node:timers/promises';
+import { isDatabaseLockTimeout, type DbClient } from '@fdp/database';
+import { evidenceOutboxKey, MEDIA_EVIDENCE_REGISTERED, resolveMediaEvidenceDetailed } from '@fdp/media';
 import type { EvidenceResolverDeps } from '@fdp/media';
 import { createLeasedOutboxPublisher } from '../outbox/leased-publisher.js';
 import type { OutboxRow } from '../outbox/leased-publisher.js';
 
-export async function consumeMediaEvidenceOutbox(deps: EvidenceResolverDeps, event: OutboxRow): Promise<void> {
+export function evidenceDiagnostics() {
+  return {
+    lockRetries: 0,
+    failures: { DB_LOCK_TIMEOUT: 0, DB_ERROR: 0, CONCURRENT_UPDATE: 0, OTHER: 0 },
+    unmatchedReasons: { SOURCE_TIMEOUT: 0, SOURCE_SCOPE_MISMATCH: 0, CLEARED_MESSAGE_REFERENCE: 0 },
+  };
+}
+type Diagnostics = ReturnType<typeof evidenceDiagnostics>;
+
+// Retry a rolled-back resolver transaction once. Never replay the lease, registration or delivery.
+async function resolveRow(deps: EvidenceResolverDeps, id: string, stats: Diagnostics, canContinue?: () => boolean) {
+  try {
+    const result = await resolveMediaEvidenceDetailed(deps, id).catch(async (error: unknown) => {
+      if (!isDatabaseLockTimeout(error) || canContinue?.() === false) throw error;
+      await delay(100);
+      if (canContinue?.() === false) throw error;
+      stats.lockRetries++;
+      return resolveMediaEvidenceDetailed(deps, id);
+    });
+    if (result.reason) stats.unmatchedReasons[result.reason]++;
+    return result.status;
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    const category = isDatabaseLockTimeout(error)
+      ? 'DB_LOCK_TIMEOUT'
+      : error instanceof Error && error.message === 'MEDIA_EVIDENCE_CONCURRENT_UPDATE'
+        ? 'CONCURRENT_UPDATE'
+        : typeof code === 'string' && /^P\d{4}$/.test(code)
+          ? 'DB_ERROR'
+          : 'OTHER';
+    stats.failures[category]++;
+    throw error;
+  }
+}
+
+export async function consumeMediaEvidenceOutbox(
+  deps: EvidenceResolverDeps,
+  event: OutboxRow,
+  stats = evidenceDiagnostics(),
+  canContinue?: () => boolean,
+): Promise<void> {
   // Read the durable event rather than accepting queue/body supplied scope or target IDs.
   const stored = await deps.client.outboxEvent.findUnique({ where: { id: event.id } });
   const payload = stored?.payload as { schemaVersion?: unknown; evidenceId?: unknown } | null;
@@ -20,7 +61,7 @@ export async function consumeMediaEvidenceOutbox(deps: EvidenceResolverDeps, eve
   const evidence = await deps.client.mediaEvidence.findUnique({ where: { id: stored.aggregateId } });
   if (!evidence || stored.idempotencyKey !== evidenceOutboxKey(evidence.triggerId))
     throw new Error('INVALID_MEDIA_EVIDENCE_EVENT');
-  await resolveMediaEvidence(deps, evidence.id);
+  await resolveRow(deps, evidence.id, stats, canContinue);
 }
 
 export interface EvidenceScanOptions {
@@ -29,6 +70,7 @@ export interface EvidenceScanOptions {
   readonly shouldContinue?: () => boolean;
 }
 export interface EvidenceScanResult {
+  diagnostics: Diagnostics;
   pages: number;
   visited: number;
   linked: number;
@@ -56,6 +98,7 @@ export async function scanPendingMediaEvidence(
   const cutoff = deps.now?.() ?? new Date();
   let cursor: { nextAttemptAt: Date; id: string } | undefined;
   const result: EvidenceScanResult = {
+    diagnostics: evidenceDiagnostics(),
     pages: 0,
     visited: 0,
     linked: 0,
@@ -90,7 +133,7 @@ export async function scanPendingMediaEvidence(
       cursor = { id: row.id, nextAttemptAt: row.nextAttemptAt! };
       result.visited++;
       try {
-        const outcome = await resolveMediaEvidence(deps, row.id);
+        const outcome = await resolveRow(deps, row.id, result.diagnostics, options.shouldContinue);
         if (outcome === 'LINKED') result.linked++;
         else if (outcome === 'UNMATCHED') result.unmatched++;
         else if (outcome === 'PENDING') result.pending++;
@@ -116,14 +159,16 @@ export async function runMediaEvidenceWorker(
 ) {
   const clock = options.clock ?? (() => performance.now());
   const started = clock();
+  const diagnostics = evidenceDiagnostics();
+  const canPublish = () => options.shouldContinue?.() !== false && clock() - started < 15000;
   // One time-bounded Outbox batch leaves a separate scan budget even under permanent publishing backlog.
   const outbox = await createLeasedOutboxPublisher({
     ...deps,
     batchSize: 50,
     eventTypes: [MEDIA_EVIDENCE_REGISTERED],
-    send: (event) => consumeMediaEvidenceOutbox(deps, event),
-    shouldContinue: () => options.shouldContinue?.() !== false && clock() - started < 15000,
+    send: (event) => consumeMediaEvidenceOutbox(deps, event, diagnostics, canPublish),
+    shouldContinue: canPublish,
   }).publishPendingBatch();
   const scan = await scanPendingMediaEvidence(deps, options);
-  return { outbox, scan };
+  return { outbox: { ...outbox, diagnostics }, scan };
 }

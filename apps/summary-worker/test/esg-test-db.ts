@@ -36,6 +36,9 @@ export async function createEsgDb() {
     sql('postgres', 'DROP DATABASE ' + name);
   };
   try {
+    // Each psql command and Prisma connection is a new session. Keep the fixture's UTC baseline
+    // across all connections, even when initdb inherited a non-UTC workstation time zone.
+    sql('postgres', 'ALTER DATABASE ' + name + " SET timezone = 'UTC'");
     sql(name, readAllMigrationSql());
     const connect = () =>
       createPrismaClient('postgresql://fdp_local@localhost:54734/' + name + '?host=' + encodeURIComponent(socket));
