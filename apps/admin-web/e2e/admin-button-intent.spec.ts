@@ -289,13 +289,15 @@ for (const language of ['zh-CN', 'en']) {
           await page.setViewportSize({ width, height: 900 });
         }
         expect(await layoutViolations(page)).toEqual([]);
-        await Promise.all([
-          page.waitForRequest(
-            (request) =>
-              request.method() === 'GET' && new URL(request.url()).pathname === '/api/v1/admin/devices/dev-p0/console',
+        const [refreshed] = await Promise.all([
+          page.waitForResponse(
+            (response) =>
+              response.request().method() === 'GET' &&
+              new URL(response.url()).pathname === '/api/v1/admin/devices/dev-p0/console',
           ),
           refresh.press('Space'),
         ]);
+        expect(refreshed.status()).toBe(200);
       }
 
       const heating = page.getByTestId('quick-heating');
@@ -304,6 +306,8 @@ for (const language of ['zh-CN', 'en']) {
         localized('含高风险命令', 'Includes high-risk commands'),
       );
       await expect(page.getByTestId('quick-reboot')).not.toContainText(localized('高风险', 'High risk'));
+      // 刷新同时加载设备详情和控制台，两个请求都就绪后快捷键才可用。
+      await expect(heating).toBeEnabled();
       await heating.press('Enter');
       await expect(page.getByTestId('command-select')).toHaveValue('HEATING_ON');
       await expect(page.getByTestId('command-submit')).toBeDisabled();
