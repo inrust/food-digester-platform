@@ -6,6 +6,7 @@
  * allowInsecureDeviceEndpointForLocal 时才可为离线开发保留默认入口。
  */
 import type { App } from 'aws-cdk-lib';
+import { consumableParameter, type ConsumableParameter } from './device-parameters.js';
 
 /** Device API mTLS 自定义域名配置（三项必须同时提供）。 */
 export interface DeviceApiDomainConfig {
@@ -32,8 +33,8 @@ export interface InfraConfig {
   readonly enableQa09ContractObserverCost?: boolean;
   readonly enableImmediateCommandPublish?: boolean;
   readonly deviceApiDomain?: DeviceApiDomainConfig;
-  /** 精确匹配设备 ID 与已验证的上位机构建。缺省关闭耗材申请。 */
-  readonly deviceConsumableRequestTargets?: Readonly<Record<string, string>>;
+  /** 仅保留固定版本的 SSM 引用。缺省关闭耗材申请。 */
+  readonly deviceConsumableRequestParameter?: ConsumableParameter;
   /** 仅 local/test 可显式打开的无 mTLS execute-api 开发入口。 */
   readonly allowInsecureDeviceEndpointForLocal?: true;
   readonly adminWebOrigin?: string;
@@ -42,6 +43,9 @@ export interface InfraConfig {
   readonly enableAdminBootstrapRunner?: boolean;
   /** EventBridge 定时任务；真实 test 初始部署默认关闭，迁移验收后再显式启用。 */
   readonly enableScheduledWorkers?: boolean;
+  readonly esgSummaryMode?: 'paused' | 'observe' | 'active';
+  readonly esgSummaryFromDay?: string;
+  readonly esgSummaryLimit?: number;
   readonly deploymentAccount?: string;
   readonly deploymentRegion?: string;
   readonly adminApiDomain?: { readonly domainName: string; readonly certificateArn: string };
@@ -57,27 +61,6 @@ export function validateEnvName(envName: string): string {
     );
   }
   return envName;
-}
-
-function consumableTargets(value: unknown): Readonly<Record<string, string>> | undefined {
-  if (value === undefined) return undefined;
-  const targets: unknown = typeof value === 'string' ? JSON.parse(value) : value;
-  if (!targets || typeof targets !== 'object' || Array.isArray(targets)) {
-    throw new Error('deviceConsumableRequestTargets 必须是设备 ID 到客户端版本的映射');
-  }
-  const entries = Object.entries(targets);
-  for (const [id, build] of entries) {
-    if (
-      !/^[a-zA-Z0-9_.:-]{1,128}$/.test(id) ||
-      typeof build !== 'string' ||
-      !build ||
-      build.length > 100 ||
-      build !== build.trim()
-    ) {
-      throw new Error('deviceConsumableRequestTargets 含无效设备 ID 或版本');
-    }
-  }
-  return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
 /** 从 CDK App context 解析配置；非法组合立即失败。 */
@@ -144,6 +127,23 @@ export function resolveConfig(app: App): InfraConfig {
   const enableMigrationRunner = ['true', true].includes(app.node.tryGetContext('enableMigrationRunner'));
   const enableAdminBootstrapRunner = ['true', true].includes(app.node.tryGetContext('enableAdminBootstrapRunner'));
   const enableScheduledWorkers = ['true', true].includes(app.node.tryGetContext('enableScheduledWorkers'));
+  const esgSummaryMode = app.node.tryGetContext('esgSummaryMode');
+  const esgSummaryFromDay = app.node.tryGetContext('esgSummaryFromDay');
+  const esgSummaryLimit = app.node.tryGetContext('esgSummaryLimit');
+  if (esgSummaryMode !== undefined && !['paused', 'observe', 'active'].includes(esgSummaryMode))
+    throw Error('INVALID_ESG_MODE');
+  if (
+    esgSummaryFromDay !== undefined &&
+    (!/^\d{4}-\d\d-\d\d$/.test(esgSummaryFromDay) ||
+      !Number.isFinite(Date.parse(esgSummaryFromDay)) ||
+      new Date(esgSummaryFromDay).toISOString().slice(0, 10) !== esgSummaryFromDay)
+  )
+    throw Error('INVALID_ESG_DATE');
+  if (
+    esgSummaryLimit !== undefined &&
+    (!Number.isInteger(Number(esgSummaryLimit)) || Number(esgSummaryLimit) < 1 || Number(esgSummaryLimit) > 1000)
+  )
+    throw Error('INVALID_ESG_LIMIT');
   const deploymentAccount = app.node.tryGetContext('deploymentAccount') as string | undefined;
   const deploymentRegion = app.node.tryGetContext('deploymentRegion') as string | undefined;
   if (!!deploymentAccount !== !!deploymentRegion || (deploymentAccount && !/^\d{12}$/u.test(deploymentAccount))) {
@@ -177,8 +177,13 @@ export function resolveConfig(app: App): InfraConfig {
   ) {
     throw new Error('公共 API ACM 证书必须属于部署账号与区域');
   }
+  const deviceConsumableRequestParameter = consumableParameter(app.node.getAllContext());
+  if (deviceConsumableRequestParameter && !deploymentAccount) throw new Error('CP02_REQUIRES_MTLS_DEPLOYMENT');
   const deployment = {
-    deviceConsumableRequestTargets: consumableTargets(app.node.tryGetContext('deviceConsumableRequestTargets')),
+    ...(esgSummaryMode !== undefined ? { esgSummaryMode } : {}),
+    ...(esgSummaryFromDay !== undefined ? { esgSummaryFromDay } : {}),
+    ...(esgSummaryLimit !== undefined ? { esgSummaryLimit: Number(esgSummaryLimit) } : {}),
+    deviceConsumableRequestParameter,
     adminWebOrigin,
     enableMigrationRunner,
     enableAdminBootstrapRunner,

@@ -655,6 +655,7 @@ test('D/T11 R19 authenticated devices pull versioned JSON and only matching rece
     }),
   );
   assert.equal(parseVerifiedDeviceClientTargets('{ malformed').size, 0);
+  assert.equal(parseVerifiedDeviceClientTargets(JSON.stringify([a.deviceId])).size, 0);
   assert.equal(parseVerifiedDeviceClientTargets(JSON.stringify({ '*': clientVersion })).size, 0);
   const protocol = { configurationProtocol: { schemaVersion: 1, clientVersion } };
   const ajv = createAjv();

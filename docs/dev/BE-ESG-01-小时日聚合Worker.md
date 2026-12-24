@@ -4,13 +4,15 @@
 
 ## 范围
 
-按 event time、device、历史 Customer/Site 维度重算 `telemetry_hourly`、`telemetry_daily` 和 `esg_daily_summary`，持久化完整率、缺失数与计算版本。乱序和迟到记录在回看窗口内重算收敛。不承担正式碳核证，也不重新定义设备侧指标。
+按 event time、device、历史 Customer/Site 维度重算 `telemetry_hourly`、`telemetry_daily` 和 `esg_daily_summary`，持久化完整率、缺失数与计算版本。遥测保留原窗口，ESG 在窗口外另消费新报告待办。不承担正式碳核证，也不重新定义设备侧指标。
 
 ## 实现
 
 | 文件 | 职责 |
 | --- | --- |
 | [worker.ts](../../apps/summary-worker/src/aggregation/worker.ts) | event-time 分桶、维度分组、完整率/缺失数、确定性 rollup 与事务内原子 upsert |
+| [esg-schedule.ts](../../apps/summary-worker/src/aggregation/esg-schedule.ts) | 窗口与待办去重、历史归属及关联日保护、分组事务、变更留痕和重试 |
+| [第 62 条迁移](../../packages/database/prisma/migrations/20261223200000_esg_summary_work/migration.sql) | 新报告同事务入队、待办状态与索引、自动变更前后值 |
 | [summary-entry.ts](../../apps/summary-worker/src/runtime/summary-entry.ts) | EventBridge 入口，根据 UTC 当前时刻和回看窗口执行重算 |
 | [schema.prisma](../../packages/database/prisma/schema.prisma) | receipt 的 occurredAt/customerId/siteId 快照及三张聚合表的历史维度键 |
 | [correctness migration](../../packages/database/prisma/migrations/20260907143000_archive_replay_esg_correctness/migration.sql) | event time、历史维度、缺失数和唯一键迁移 |
@@ -22,7 +24,7 @@
 - Daily 按相同历史维度汇总 hourly；数值指标用 count 加权平均、min-of-min、max-of-max。ESG daily 对报告字段求和、完整率求均值、缺失数求和并关联 ACTIVE 计算版本。
 - 遥测读齐 UTC 日内的小时数据与回执。ESG 从 `aggregator@3.0.0` 起按 `periodStartTime` 所在的上海自然日汇总，跨日不拆分。`summaryDate` 保存上海日期标签。
 - [报告选择与日汇总](../../packages/database/src/esg-reports.ts)按设备、客户、历史站点取日报优先，其次小时报、周期报。低优先级报告与已选时段部分或完全重叠时整条排除，首尾相接可补位。原始报告全部保留。数值字段使用数据库十进制求和，完整率在日汇总落库时四舍五入至两位。
-- 窗口命中的报告按完整上海日重算。高优先级报告跨日影响的其他日期、命中的旧版 UTC 日值也一并重算。按归属和日期更新汇总，无有效来源时移除对应的失效汇总，不改动无关站点。未命中的历史时段需另行补算对账。
+- 普通窗口和待办读取相同历史归属下的完整上海日及跨日重叠来源。只有整段分配可证明、所有影响日均在许可范围且无需改动旧版行时才写入。旧版 UTC 日值、待审关联日和归属疑问阻断整组写入。有效报告数为零时可按完整键移除失效 v3 行，有效报告五项业务量全空时保留该行。
 - Summary Lambda 与每小时 EventBridge 调度已进入生产组合根，当前回看窗口由 `SUMMARY_LOOKBACK_HOURS` 配置。
 
 ## 验收证据
@@ -33,5 +35,5 @@
 
 ## 运维边界
 
-- 当前按配置的回看窗口重算，不维护无限期增量游标；窗口外迟到数据需受控扩大窗口补算。
+- [07-4 本地验收与操作条件](ESG-07-4-迟到报告与历史修复.md)记录了观察、启用、暂停三种模式及独立历史工具。旧报告不自动入队，不扩大窗口或回拨事件时间做历史修复。
 - 迁移必须先在目标环境演练、备份并观察锁表时间，本地 PGlite 通过不等同于生产 PostgreSQL 验收。

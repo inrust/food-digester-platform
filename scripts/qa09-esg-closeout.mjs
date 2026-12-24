@@ -23,7 +23,8 @@ const fields = {
   dataCompletenessPct: 'data_completeness_pct',
   missingRecordCount: 'missing_record_count',
 };
-export function assertConsistency(frame, telemetry, reports, devices, customers) {
+export function assertConsistency(frame, telemetry, reports, devices, customers, expectedSites = new Map()) {
+  const expectedSite = (deviceId) => expectedSites.get(deviceId) ?? '__UNASSIGNED__';
   const prefix = devices?.[0]?.slice(0, -3);
   if (
     !/^qa09-[a-f0-9]{16}$/.test(prefix ?? '') ||
@@ -103,7 +104,7 @@ export function assertConsistency(frame, telemetry, reports, devices, customers)
         (r) =>
           r.device_id + '/' + date(daily ? r.bucket_date : r.bucket_start) === key &&
           r.customer_id === c &&
-          r.site_id === '__UNASSIGNED__',
+          r.site_id === expectedSite(t.deviceId),
       );
       if (matches.length !== 1) throw Error('AGGREGATE_SCOPE_DRIFT');
       const r = matches[0];
@@ -140,14 +141,14 @@ export function assertConsistency(frame, telemetry, reports, devices, customers)
       (r) =>
         r.device_id === p.deviceId &&
         r.customer_id === c &&
-        r.site_id === '__UNASSIGNED__' &&
+        r.site_id === expectedSite(p.deviceId) &&
         r.source_message_id === p.messageId,
     );
     const summaries = frame.esg_daily_summary.filter(
       (r) =>
         r.device_id === p.deviceId &&
         r.customer_id === c &&
-        r.site_id === '__UNASSIGNED__' &&
+        r.site_id === expectedSite(p.deviceId) &&
         date(r.summary_date) === esgSummaryDate(new Date(p.data.periodStartTime)).toISOString(),
     );
     if (matches.length !== 1 || summaries.length !== 1) throw Error('ESG_REPORT_SCOPE_DRIFT');

@@ -210,8 +210,7 @@ export async function createDeviceConsumableRequest(
   auth: DeviceAuthContext,
   input: DeviceConsumableSubmissionInput,
 ): Promise<OpenRequestResult> {
-  // Client software can be upgraded while an offline request is queued. The build is an admission check,
-  // while the normalized business fields form the retry identity.
+  // Offline requests can outlive an app upgrade. Keep clientVersion out of the retry identity.
   const payloadHash = createHash('sha256')
     .update(
       JSON.stringify([input.schemaVersion, input.consumableType, input.occurredAt.toISOString(), input.note ?? null]),

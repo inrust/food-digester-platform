@@ -833,8 +833,44 @@ model EsgReport {
 
   calculationVersion EsgCalculationVersion? @relation(fields: [calculationVersionId], references: [id])
 
+  summaryWork EsgSummaryWork?
+
   @@unique([deviceId, customerId, siteId, reportType, periodStartTime], map: "esg_reports_device_id_customer_id_site_id_report_type_perio_key")
   @@map("esg_reports")
+}
+
+// One outbox entry per new report. Acknowledged in the same transaction as the daily changes.
+model EsgSummaryWork {
+  reportId   String    @id @map("report_id")
+  queuedAt   DateTime  @default(now()) @map("queued_at") @db.Timestamptz
+  status     String    @default("PENDING")
+  attempts   Int       @default(0)
+  retryAt    DateTime  @default(now()) @map("retry_at") @db.Timestamptz
+  reason     String?
+  runId      String?   @map("run_id")
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz
+  digest     String?
+  report     EsgReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@index([status, retryAt, queuedAt, reportId])
+  @@map("esg_summary_work")
+}
+
+model EsgSummaryChange {
+  id           String   @id @default(uuid())
+  runId        String   @map("run_id")
+  deviceId     String   @map("device_id")
+  customerId   String   @map("customer_id")
+  siteId       String   @map("site_id")
+  summaryDate  DateTime @map("summary_date") @db.Date
+  sourceDigest String   @map("source_digest")
+  version      String
+  before       Json?
+  after        Json?
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([runId])
+  @@map("esg_summary_changes")
 }
 
 model EsgDailySummary {

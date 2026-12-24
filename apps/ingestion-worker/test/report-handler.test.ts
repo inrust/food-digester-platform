@@ -8,7 +8,7 @@
  * - 保留 audit.hash 与计算方法版本（carbonReductionMethod），不宣称第三方核证。
  */
 import { afterAll, beforeAll, describe, test } from 'vitest';
-import { assert } from 'vitest';
+import { assert, expect } from 'vitest';
 import type { PrismaClient } from '@fdp/database';
 import { createReportHandler, IngestError } from '../src/index.js';
 import type { ValidatedMessage } from '../src/index.js';
@@ -261,6 +261,23 @@ describe('createReportHandler（BE-IOT-06）', () => {
 
     assert.equal(await prisma.esgReport.count({ where: { deviceId: ctx.deviceId } }), 1);
     assert.equal(await prisma.outboxEvent.count({ where: { aggregateId: ctx.deviceId } }), 1, '归档事件仍恰好一个');
+    assert.equal(await prisma.esgSummaryWork.count({ where: { report: { deviceId: ctx.deviceId } } }), 1);
+  });
+
+  test('待办登记失败时回执、报告、归档同时回滚，同一消息可以重试', async () => {
+    const ctx = await plantDevice();
+    const msg = reportMessage(ctx, { seq: 1 });
+    await pg.exec('ALTER TABLE esg_summary_work ADD CONSTRAINT test_enqueue_failure CHECK (false) NOT VALID');
+    try {
+      await expect(createReportHandler({ client: prisma })(msg)).rejects.toThrow(/test_enqueue_failure/);
+      assert.equal(await prisma.esgReport.count({ where: { deviceId: ctx.deviceId } }), 0);
+      assert.equal(await prisma.ingestionReceipt.count({ where: { deviceId: ctx.deviceId } }), 0);
+      assert.equal(await prisma.outboxEvent.count({ where: { aggregateId: ctx.deviceId } }), 0);
+    } finally {
+      await pg.exec('ALTER TABLE esg_summary_work DROP CONSTRAINT test_enqueue_failure');
+    }
+    assert.equal((await createReportHandler({ client: prisma })(msg)).reportStatus, 'created');
+    assert.equal(await prisma.esgSummaryWork.count({ where: { report: { deviceId: ctx.deviceId } } }), 1);
   });
 
   test('HOURLY/DAILY 类型各自入库；可选缺省列不落', async () => {

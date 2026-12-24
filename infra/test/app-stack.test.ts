@@ -35,6 +35,25 @@ function resourcesOfType(template: Template, type: string): Record<string, any> 
 
 describe('资源命名（环境前缀）', () => {
   const template = synthTemplate();
+  test('ESG 先观察新报告，保留 48 小时窗口与共享遥测调度', () => {
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'fdp-test-summary',
+      Environment: {
+        Variables: Match.objectLike({
+          SUMMARY_LOOKBACK_HOURS: '48',
+          ESG_SUMMARY_MODE: 'observe',
+          ESG_SUMMARY_FROM_DAY: '2026-12-23',
+          ESG_SUMMARY_LIMIT: '100',
+        }),
+      },
+    });
+    template.hasResourceProperties('AWS::CloudWatch::Alarm', { MetricName: 'NeedsAttention', Namespace: 'FDP/ESG' });
+    template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmName: 'fdp-test-esg-backlog-growth',
+      EvaluationPeriods: 2,
+    });
+    template.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmName: 'fdp-test-esg-ingress-dlq', Threshold: 1 });
+  });
 
   test('staging Stack 使用独立环境前缀，不包含测试环境的 APP 解密授权', () => {
     const app = new App();
@@ -307,6 +326,35 @@ describe('验收：IAM 最小权限', () => {
         },
       },
     ]);
+  });
+
+  test('Device API 下载角色的身份策略允许读取 OTA 包的指定版本', () => {
+    const role = template.getResourceId('AWS::IAM::Role', { Properties: { RoleName: 'fdp-test-device-api-role' } });
+    const fn = template.getResourceId('AWS::Lambda::Function', {
+      Properties: { FunctionName: 'fdp-test-device-api-handler', Role: { 'Fn::GetAtt': [role, 'Arn'] } },
+    });
+    const bucket = resourcesOfType(template, 'AWS::Lambda::Function')[fn].Properties.Environment.Variables
+      .OTA_BUCKET_NAME;
+    const objectArn = { 'Fn::Join': ['', [{ 'Fn::GetAtt': [bucket.Ref, 'Arn'] }, '/firmware-packages/*']] };
+    template.hasResourceProperties('AWS::IAM::Policy', {
+      Roles: [{ Ref: role }],
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Effect: 'Allow',
+            Action: Match.arrayWith(['s3:GetObject*']),
+            Resource: Match.arrayWith([objectArn]),
+          }),
+        ]),
+      },
+    });
+  });
+
+  test('应用栈不重复创建独立 OTA 日志栈或既有日志组的资源', () => {
+    template.resourceCountIs('AWS::IoT::Logging', 0);
+    template.resourceCountIs('AWS::IoT::ResourceSpecificLogging', 0);
+    assert.isEmpty(template.findResources('AWS::Logs::LogGroup', { Properties: { LogGroupName: 'AWSIotLogsV2' } }));
+    assert.isEmpty(template.findResources('AWS::IAM::Role', { Properties: { RoleName: 'fdp-test-iot-ota-logging' } }));
   });
 
   test('Command/OTA/Notification 三个独立 Publisher 各自收敛到单一 Topic 模式', () => {

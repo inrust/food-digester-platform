@@ -10,21 +10,82 @@ import {
 
 const root = resolve(import.meta.dirname, '..');
 
-test('only the test APP verifier can read pinned versions under the OTA upload prefix', () => {
+test('only the test APP verifier and Device API can read pinned versions under the OTA upload prefix', () => {
   const policy = JSON.parse(readFileSync(resolve(root, 'iam/FDP-ServiceBoundary.json'), 'utf8'));
   const grants = policy.Statement.filter(
     (s: { Effect: string; Action: string | string[] }) =>
       s.Effect === 'Allow' &&
       [s.Action].flat().some((action) => matchesGlob('s3:getobjectversion', action.toLowerCase())),
   );
-  assert.deepEqual(grants, [
-    {
-      Sid: 'AllowTestAppVerifierReadUploadedApkVersion',
-      Effect: 'Allow',
-      Action: ['s3:GetObjectVersion'],
-      Resource: ['arn:aws:s3:::fdp-test-ota-065986019555/firmware-packages/*/APP/uploads/*'],
-      Condition: { ArnEquals: { 'aws:PrincipalArn': 'arn:aws:iam::065986019555:role/fdp-test-app-verifier-role' } },
+  const expected = [
+    ['AllowTestAppVerifierReadUploadedApkVersion', 'fdp-test-app-verifier-role'],
+    ['AllowTestDeviceApiReadUploadedApkVersion', 'fdp-test-device-api-role'],
+  ].map(([Sid, role]) => ({
+    Sid,
+    Effect: 'Allow',
+    Action: ['s3:GetObjectVersion'],
+    Resource: ['arn:aws:s3:::fdp-test-ota-065986019555/firmware-packages/*/APP/uploads/*'],
+    Condition: { ArnEquals: { 'aws:PrincipalArn': `arn:aws:iam::065986019555:role/${role}` } },
+  }));
+  assert.sameDeepMembers(grants, expected);
+});
+
+test('the independent test IoT stack enables INFO only for the OTA client and reuses the existing log group', () => {
+  const { Resources, Parameters } = JSON.parse(
+    readFileSync(resolve(root, 'ota/fdp-test-ota-iot-logging.template.json'), 'utf8'),
+  );
+  assert.deepEqual(Object.keys(Parameters), ['OtaLogClientId']);
+  const input = Parameters.OtaLogClientId;
+  assert.equal(input.Type, 'String');
+  assert.equal(input.NoEcho, true);
+  assert.notProperty(input, 'Default');
+  assert.include(input.Description, '/fdp/test/ota/log-client-id');
+  const pattern = new RegExp(input.AllowedPattern);
+  const sample = ['a'.repeat(8), 'aaaa', '4aaa', '8aaa', 'a'.repeat(12)].join('-');
+  assert.match(sample, pattern);
+  for (const invalid of ['', '*', 'device-test', ' ' + sample, sample + ',' + sample])
+    assert.notMatch(invalid, pattern);
+  const retention = JSON.parse(readFileSync(resolve(root, 'ota/fdp-test-ota-iot-retention.json'), 'utf8'));
+  assert.deepEqual(retention, { logGroupName: 'AWSIotLogsV2', retentionInDays: 7 });
+  assert.sameMembers(Object.keys(Resources), ['DeliveryLogRole', 'IoTLogging', 'CanaryClientLogging']);
+  assert.deepEqual(Resources.IoTLogging, {
+    Type: 'AWS::IoT::Logging',
+    Properties: {
+      AccountId: { Ref: 'AWS::AccountId' },
+      DefaultLogLevel: 'DISABLED',
+      RoleArn: { 'Fn::GetAtt': ['DeliveryLogRole', 'Arn'] },
     },
+  });
+  assert.deepEqual(Resources.CanaryClientLogging, {
+    Type: 'AWS::IoT::ResourceSpecificLogging',
+    DependsOn: 'IoTLogging',
+    Properties: { TargetType: 'CLIENT_ID', TargetName: { Ref: 'OtaLogClientId' }, LogLevel: 'INFO' },
+  });
+
+  const role = Resources.DeliveryLogRole;
+  assert.equal(role.Type, 'AWS::IAM::Role');
+  assert.equal(role.Properties.RoleName, 'fdp-test-iot-ota-logging');
+  assert.equal(role.Properties.PermissionsBoundary, `arn:aws:iam::065986019555:policy/${FDP_SERVICE_BOUNDARY_NAME}`);
+  assert.deepEqual(role.Properties.AssumeRolePolicyDocument.Statement, [
+    {
+      Effect: 'Allow',
+      Principal: { Service: 'iot.amazonaws.com' },
+      Action: 'sts:AssumeRole',
+      Condition: { StringEquals: { 'aws:SourceAccount': '065986019555' } },
+    },
+  ]);
+  assert.isUndefined(role.Properties.ManagedPolicyArns);
+  const group = `arn:aws:logs:ap-southeast-1:065986019555:log-group:${retention.logGroupName}`;
+  assert.lengthOf(role.Properties.Policies, 1);
+  const [policy] = role.Properties.Policies;
+  assert.equal(policy.PolicyName, 'IoTDeliveryLogsOnly');
+  assert.sameDeepMembers(policy.PolicyDocument.Statement, [
+    {
+      Effect: 'Allow',
+      Action: ['logs:CreateLogGroup', 'logs:PutMetricFilter', 'logs:PutRetentionPolicy'],
+      Resource: group,
+    },
+    { Effect: 'Allow', Action: ['logs:CreateLogStream', 'logs:PutLogEvents'], Resource: `${group}:log-stream:*` },
   ]);
 });
 

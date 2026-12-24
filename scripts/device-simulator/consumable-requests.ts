@@ -47,7 +47,7 @@ export function openConsumableOutbox(root: string, transport: Transport) {
       const file = key + '.json';
       const original = JSON.parse(readFileSync(join(directory, file), 'utf8')) as Application;
       if (original.requestKey !== key) throw new Error('Mismatched request key');
-      // An upgraded client may resume an older queue. Only its admission version changes.
+      // Report the current build while preserving the original queued request across upgrades.
       const result = await transport.post(path, { ...original, clientVersion });
       if (result.status !== 200 && result.status !== 201) return result;
       const receipt = (result.body as { data?: Record<string, unknown> } | null)?.data;

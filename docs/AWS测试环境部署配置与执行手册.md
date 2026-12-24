@@ -52,6 +52,34 @@ Bootstrap 模板位于 `infra/bootstrap/fdp-test-bootstrap-template.yaml`，Stac
 
 `FDP-InfraSetup` 当前权限只允许管理小写 `policy/fdp-*`，并把角色边界固定为既有 `FDP-PermissionsBoundary`，无法创建上述三份策略或使用新部署边界。IAM Identity Center 管理员须把 `infra/iam/FDP-InfraSetup-bootstrap-additions.json` 合并到该 Permission Set；该补充仅允许三个精确策略 ARN、五个精确角色 ARN及向 CloudFormation 传递 execution role。应用后须重新登录 SSO，再执行 Bootstrap。
 
+### 3.1 OTA 下载与 IoT 投递日志
+
+以下配置仅用于测试账号 `065986019555` 的 `ap-southeast-1`。常规发布只部署 `AppDependencies`，权限边界和独立日志栈分别维护。
+
+| 配置 | 仓库来源 | 变更前后核对 |
+|---|---|---|
+| 设备下载与 APP 校验 | [FDP-ServiceBoundary](../infra/iam/FDP-ServiceBoundary.json) | 比对线上默认版本的全部声明。该边界仅对 `fdp-test-device-api-role` 和 `fdp-test-app-verifier-role` 放行 `s3:GetObjectVersion`，范围为 `arn:aws:s3:::fdp-test-ota-065986019555/firmware-packages/*/APP/uploads/*`。保留已有 QA09 等授权。 |
+| IoT 投递日志 | [fdp-test-ota-iot-logging](../infra/ota/fdp-test-ota-iot-logging.template.json) | 沿用同名 CloudFormation 栈、执行角色 `fdp-test-cloudformation-execution-role` 和标签 `Environment=test`、`Purpose=OTA-DeliveryLogs`。默认级别为 `DISABLED`，全局关停开关 `disableAllLogs` 为 `false`。仅为独立参数 `OtaLogClientId` 指定的单个客户端开启 `INFO`。 |
+| 日志保留期 | [CloudWatch Logs 保留策略输入](../infra/ota/fdp-test-ota-iot-retention.json) | 复用栈外的 `AWSIotLogsV2` 日志组，保留 7 天。该文件是 `logs put-retention-policy` 的 `--cli-input-json` 输入。日志组由同区域的 IoT 日志共享，变更前先核对其他使用方。 |
+
+设备下载服务对校验时固定的 S3 对象版本执行 HEAD，再为同一版本生成预签名 GET 地址，供设备下载。应用栈已通过 `grantRead` 为设备角色配置身份策略，另需上表中的权限边界允许版本读取。只校验普通的 `s3:GetObject` 会漏掉这个条件。
+
+本轮只同步日志模板，保留已部署的独立栈。将来更新时，先核对日志组和保留期，再对独立栈检查变更集。保留 `DeliveryLogRole`、`IoTLogging`、`CanaryClientLogging` 三个逻辑 ID，避免在应用栈重复声明账号级日志配置、角色或日志组。更换 `TargetName` 涉及资源替换，须单独审核。日志级别控制观测范围，不会创建升级任务。
+
+### 3.2 设备标识与非公开参数
+
+仓库只保存参数路径、启用状态和版本。下列参数在测试账号的 `ap-southeast-1` 分别维护。设备标识使用 IAM 控制访问的 SSM `String`。有权限的人员仍可查看参数及解析后的资源配置。不得将密码、凭据或私钥存入这两个参数。
+
+| 用途 | 参数路径 | 值与使用范围 |
+|---|---|---|
+| CP-02 耗材申请 | `/fdp/test/cp02/device-ids` | 单个已核准设备 UUID 组成的 JSON 数组。由 CloudFormation 在部署时解析固定版本，只有 Device API 接收 `DEVICE_CONSUMABLE_REQUEST_TARGETS`。 |
+| OTA 日志 | `/fdp/test/ota/log-client-id` | 单个 MQTT 客户端 UUID。日后单独更新日志栈时，在私有操作环境读取已批准版本，向无默认值的 `OtaLogClientId` 传参。模板使用 `NoEcho`，不在输出或标签中引用。 |
+
+1. 第 03-3 项仅做离线验证。[测试环境配置](../infra/environments/esgiot-test.json)的 `deviceConsumableRequestParameterVersion` 暂定为首版 1。第 03-6 项按授权分别创建和回读参数，核对证书归属、实际 MQTT 客户端及两个版本。版本不符时停止发布，另行更新候选配置并复验。不要删除重建同名参数来复用版本号。
+2. 首次发布前，在私有环境按两个指定版本读取 SSM，将 `GetParameters` 的 JSON 回执直接通过标准输入传给 `node scripts/check-device-parameters.mjs <已批准的OTA版本号>`。脚本只检查输入，不访问 AWS。校验账号、区域、参数路径、类型、两个版本、单机名单及本批两项标识一致性。另行核对真实设备身份。非零退出或缺少验收记录时停止发布。
+3. 此检查由发布人员在非公开环境完成。GitHub Actions、PR、CDK 上下文及合成模板均不接收设备原值。避免把回执、真实值或未脱敏差异带入命令行、日志、制品和截图。普通应用发布不更新 OTA 独立栈。
+4. `enableDeviceConsumableRequests` 为 `true` 时必须同时配置批准路径和正整数版本。省略开关或设为 `false` 时须移除路径和版本，设备申请入口默认关闭。回退时按审批恢复上一个有效引用或关闭入口并重新部署，保留原参数版本以备回滚。仅修改 SSM 内容不会切换已发布的 Lambda 环境变量。
+
 ## 4. CORS 行为与验收
 
 仅 `/api/v1/admin/*`、`/api/v1/customer/*` 开放 `https://admin.bio-nexa.com`。允许 GET/POST/PUT/PATCH/DELETE/OPTIONS，以及 Authorization、Content-Type、If-Match、Idempotency-Key、X-Request-Id；不使用 `*`、不开放 cookie credentials。

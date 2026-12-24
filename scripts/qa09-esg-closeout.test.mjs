@@ -59,8 +59,12 @@ test('actual PostgreSQL telemetry/report handlers, aggregation, archive manifest
       report: createReportHandler({ client: prisma }),
       heartbeat: createHeartbeatHandler({ client: prisma }),
     };
+    const expectedSites = new Map();
     for (const [i, id] of devices.entries()) {
       const customerId = customers[i < 5 ? 0 : 1].id;
+      const siteId = 'test-' + id;
+      expectedSites.set(id, siteId);
+      await prisma.site.create({ data: { id: siteId, customerId, name: siteId } });
       await prisma.device.create({
         data: {
           id,
@@ -71,6 +75,8 @@ test('actual PostgreSQL telemetry/report handlers, aggregation, archive manifest
           manufactureDate: new Date('2026-01-01'),
           lifecycleStatus: 'Onboarded',
           customerId,
+          siteId,
+          assignments: { create: { customerId, siteId, assignedBy: 'fixture', assignedAt: new Date(0) } },
         },
       });
       let now = new Date('2026-10-13T00:59:00Z');
@@ -121,7 +127,7 @@ test('actual PostgreSQL telemetry/report handlers, aggregation, archive manifest
           device: {
             deviceId: id,
             customerId,
-            siteId: null,
+            siteId,
             lifecycleStatus: 'Onboarded',
             certificateId: 'cert',
             certificateFingerprint: 'a'.repeat(64),
@@ -142,7 +148,10 @@ test('actual PostgreSQL telemetry/report handlers, aggregation, archive manifest
         }
       }
     }
-    await createAggregationWorker({ client: prisma }).recomputeWindow({
+    await createAggregationWorker({
+      client: prisma,
+      esg: { mode: 'observe', fromDay: '2026-01-01', limit: 100 },
+    }).recomputeWindow({
       from: new Date('2026-10-13T00:00:00Z'),
       to: new Date('2026-10-13T23:59:59Z'),
     });
@@ -152,7 +161,7 @@ test('actual PostgreSQL telemetry/report handlers, aggregation, archive manifest
     });
     const frame = await executeFixture(client, plan('consistency-observe'));
     assert.equal(
-      assertConsistency(frame, telemetry, reports, devices, customers).gate,
+      assertConsistency(frame, telemetry, reports, devices, customers, expectedSites).gate,
       'PASS_REAL_MQTT_DAILY_ARCHIVE_ESG_CONSISTENCY',
     );
     for (const mutate of [
@@ -165,6 +174,9 @@ test('actual PostgreSQL telemetry/report handlers, aggregation, archive manifest
       },
       (f) => {
         f.telemetry_daily[0].customer_id = randomUUID();
+      },
+      (f) => {
+        f.esg_daily_summary[0].site_id = '__UNASSIGNED__';
       },
       (f) => {
         f.esg_daily_summary[0].carbon_reduction_kg = '999';
@@ -190,7 +202,10 @@ test('actual PostgreSQL telemetry/report handlers, aggregation, archive manifest
     ]) {
       const bad = structuredClone(frame);
       mutate(bad);
-      assert.throws(() => assertConsistency(bad, telemetry, reports, devices, customers), String(mutate));
+      assert.throws(
+        () => assertConsistency(bad, telemetry, reports, devices, customers, expectedSites),
+        String(mutate),
+      );
     }
     const objects = new Map();
     const worker = createArchiveWorker({

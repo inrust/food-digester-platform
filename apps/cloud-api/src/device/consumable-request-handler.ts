@@ -7,7 +7,7 @@ import { AdminConsumableError, consumableValidationFailed } from '../consumable/
 import { parseConsumableRequestTime, parseOptionalConsumableNote } from '../consumable/request-policy.js';
 import { createDeviceConsumableRequest } from '../consumable/request-service.js';
 import type { ConsumableRequestDeps } from '../consumable/request-service.js';
-import { isVerifiedClientVersion, parseVerifiedDeviceClientTargets } from './verified-client-targets.js';
+import { isVerifiedClientVersion, parseConsumableDeviceIds } from './verified-client-targets.js';
 
 interface DeviceConsumableRequest {
   readonly identity?: ClientCertIdentity;
@@ -17,14 +17,14 @@ interface DeviceConsumableRequest {
 
 /** Missing, empty or malformed admission settings leave the published route disabled. */
 export function deviceConsumableRoutes(deps: ConsumableRequestDeps, rawTargets: string | undefined) {
-  const verifiedTargets = parseVerifiedDeviceClientTargets(rawTargets);
-  return verifiedTargets.size
-    ? { submitConsumableRequest: createDeviceConsumableSubmissionHandler({ ...deps, verifiedTargets }) }
+  const allowedDeviceIds = parseConsumableDeviceIds(rawTargets);
+  return allowedDeviceIds.size
+    ? { submitConsumableRequest: createDeviceConsumableSubmissionHandler({ ...deps, allowedDeviceIds }) }
     : {};
 }
 
 function createDeviceConsumableSubmissionHandler(
-  deps: ConsumableRequestDeps & { readonly verifiedTargets: ReadonlyMap<string, string> },
+  deps: ConsumableRequestDeps & { readonly allowedDeviceIds: ReadonlySet<string> },
 ) {
   const now = deps.now ?? (() => new Date());
   return async (req: DeviceConsumableRequest) => {
@@ -39,8 +39,8 @@ function createDeviceConsumableSubmissionHandler(
       );
       if (body.schemaVersion !== 1) throw consumableValidationFailed('Unsupported consumable request schemaVersion');
       if (!isVerifiedClientVersion(body.clientVersion)) throw consumableValidationFailed('clientVersion is invalid');
-      if (deps.verifiedTargets.get(auth.deviceId) !== body.clientVersion) {
-        throw forbidden('This device and client version are not enabled for consumable requests');
+      if (!deps.allowedDeviceIds.has(auth.deviceId)) {
+        throw forbidden('This device is not enabled for consumable requests');
       }
       if (typeof body.requestKey !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(body.requestKey)) {
         throw consumableValidationFailed('requestKey is invalid');

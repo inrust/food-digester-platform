@@ -15,7 +15,18 @@ import { databaseCapacity } from '../database-capacity.js';
  * 功能边界（本 Stack 明确不做）：生产 Multi-AZ、备份、告警、Dashboard、Budget、
  * WAF、扩缩容和发布流水线。
  */
-import { ArnFormat, Aws, CfnOutput, Duration, RemovalPolicy, Size, Stack, Tags } from 'aws-cdk-lib';
+import {
+  ArnFormat,
+  Aws,
+  CfnDynamicReference,
+  CfnDynamicReferenceService,
+  CfnOutput,
+  Duration,
+  RemovalPolicy,
+  Size,
+  Stack,
+  Tags,
+} from 'aws-cdk-lib';
 import type { StackProps } from 'aws-cdk-lib';
 import * as acm from 'aws-cdk-lib/aws-certificatemanager';
 import * as apigw from 'aws-cdk-lib/aws-apigateway';
@@ -1182,12 +1193,60 @@ export class AppDependenciesStack extends Stack {
     });
 
     // Summary Worker：小时/日聚合（BE-ESG-01）
+    const esgFrom = this.config.esgSummaryFromDay ?? (this.config.envName === 'test' ? '2026-12-23' : undefined);
+    const esgMode = this.config.esgSummaryMode ?? (esgFrom ? 'observe' : 'paused');
+    if (esgMode !== 'paused' && !esgFrom) throw Error('ESG_FROM_DAY_REQUIRED');
+    if (this.config.envName === 'test' && esgFrom && esgFrom < '2026-12-23') throw Error('ESG_PROTECTED_HISTORY');
     const summary = mkFunction('SummaryFn', 'summary', {
       timeout: Duration.seconds(300),
-      environment: { DB_SECRET_ARN: dbSecret, SUMMARY_LOOKBACK_HOURS: '48' },
+      environment: {
+        DB_SECRET_ARN: dbSecret,
+        SUMMARY_LOOKBACK_HOURS: '48',
+        ESG_SUMMARY_MODE: esgMode,
+        ESG_SUMMARY_FROM_DAY: esgFrom ?? '9999-12-31',
+        ESG_SUMMARY_LIMIT: String(this.config.esgSummaryLimit ?? 100),
+      },
       entry: SUMMARY_ENTRY,
     });
     dbSecretGrant(summary);
+    new cloudwatch.Alarm(this, 'EsgSummaryAlert', {
+      alarmName: this.naming.name('esg-summary-attention'),
+      metric: new cloudwatch.Metric({
+        namespace: 'FDP/ESG',
+        metricName: 'NeedsAttention',
+        dimensionsMap: { Environment: this.config.envName },
+        period: Duration.hours(1),
+        statistic: 'Maximum',
+      }),
+      threshold: 1,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    const backlog = new cloudwatch.Metric({
+      namespace: 'FDP/ESG',
+      metricName: 'Backlog',
+      dimensionsMap: { Environment: this.config.envName },
+      period: Duration.hours(1),
+      statistic: 'Maximum',
+    });
+    new cloudwatch.Alarm(this, 'EsgBacklogGrowth', {
+      alarmName: this.naming.name('esg-backlog-growth'),
+      metric: new cloudwatch.MathExpression({
+        expression: 'DIFF(backlog)',
+        usingMetrics: { backlog },
+        period: Duration.hours(1),
+      }),
+      threshold: 1,
+      evaluationPeriods: 2,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    new cloudwatch.Alarm(this, 'EsgIngressDlq', {
+      alarmName: this.naming.name('esg-ingress-dlq'),
+      metric: messaging.ingressDlq.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5) }),
+      threshold: 1,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
     new events.Rule(this, 'SummarySchedule', {
       ruleName: this.naming.name('summary'),
       enabled: this.config.enableScheduledWorkers === true,
@@ -1565,12 +1624,18 @@ export class AppDependenciesStack extends Stack {
     });
 
     // Device API：AUTH-03 mTLS 白名单后的证书查询/轮换、同步与退役确认。
+    const admission = this.config.deviceConsumableRequestParameter;
     const deviceApi = mkFunction('DeviceApiFn', 'device-api-handler', {
       timeout: Duration.seconds(30),
       memorySize: 512,
       environment: {
-        ...(this.config.deviceConsumableRequestTargets
-          ? { DEVICE_CONSUMABLE_REQUEST_TARGETS: JSON.stringify(this.config.deviceConsumableRequestTargets) }
+        ...(admission
+          ? {
+              DEVICE_CONSUMABLE_REQUEST_TARGETS: new CfnDynamicReference(
+                CfnDynamicReferenceService.SSM,
+                `${admission.name}:${admission.version}`,
+              ).toString(),
+            }
           : {}),
         DB_SECRET_ARN: dbSecret,
         CERT_PACKAGE_KEY_ARN: storage.certPackageKey.keyArn,
